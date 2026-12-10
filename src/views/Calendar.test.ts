@@ -142,6 +142,25 @@ describe("Calendar day dialog: Enter and Edit (REC-110)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("a reminder still to enter that can't be entered here keeps it open (#73)", async () => {
+    // Payee 2's schedule has an earlier occurrence still due, so this one
+    // can't be entered yet: it is still to enter all the same.
+    occurrences = [item(1, { actionable: true }), item(2, { actionable: false })];
+    enterNow.mockImplementation((schedule: number) => {
+      occurrences = (occurrences as { schedule: number }[]).map((o) =>
+        o.schedule === schedule ? { ...o, status: "entered", actionable: false, txn: 50 + schedule } : o,
+      );
+    });
+    render(Calendar);
+    const cell = await screen.findByRole("gridcell", { name: displayDate("2026-09-24") });
+    await fireEvent.click(await within(cell).findByText(/Payee 1/));
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(within(dialog).getAllByRole("option")[0].textContent).toContain("Entered"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+  });
+
   it("skipping the last one closes the dialog too (#73)", async () => {
     skip.mockImplementation(() => {
       occurrences = [item(1, { status: "skipped" })];

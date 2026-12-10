@@ -64,7 +64,9 @@
 
   const sel = $derived(items.find((v) => keyOf(v) === selected));
   /** Something on the day can still be entered or skipped. */
-  const anyLeft = () => items.some((v) => v.occ != null && v.status === "pending" && v.actionable);
+  // Every reminder still pending counts, even one that can't be entered
+  // from here yet (an earlier one of its schedule is still due) (#73).
+  const anyLeft = () => items.some((v) => v.occ != null && v.status === "pending");
   const canAct = $derived(sel?.occ != null && sel.status === "pending" && sel.actionable);
   const why = $derived(
     sel === undefined
