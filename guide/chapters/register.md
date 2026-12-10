@@ -132,7 +132,7 @@ A split is one transaction with more than one category: a store
 receipt that was part groceries and part household goods, or a
 paycheck with salary, taxes, and a 401(k) contribution.
 
-Click the **Split** button at the end of the entry line, or choose
+Click the **Split** icon at the end of the entry line, or choose
 `--Split--` as the category. The split panel opens.
 
 ::: {.shot id="split-panel"}
@@ -151,7 +151,7 @@ in it.
 
 With **First split line category** set in **Settings > Register**
 (say Tax:Sales), a new split starts with it on line 1 and the cursor
-on its amount. With the Split button, the category you'd chosen moves
+on its amount. With the Split icon, the category you'd chosen moves
 to line 2.
 
 **Remainder** shows what's left to assign. When the lines add up to

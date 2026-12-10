@@ -39,14 +39,17 @@ the account it came from (see [The Register](register.md)):
 - Type the date, the payee, the amount, and the category, then press
   **Enter**.
 
-The second time you type a payee, Kansha fills in the category,
-memo, and amount from the last time. Most entries then take a few
-keystrokes.
+Kansha finishes a payee you've used before as you type it, in any
+case; press Tab to take it. If that payee has a bill due (see
+reminders below), Kansha asks whether this is that payment, and
+**Yes** fills in the rest. Most entries then take a few keystrokes.
 
 ::: tip
 A grocery run that was partly household goods is a split: one
-transaction, two categories. Click the **Split** button at the end
-of the entry line and give each part its own line. See [The
+transaction, two categories. Click the **Split** icon at the end
+of the entry line and give each part its own line. If many of your
+splits start with the same line, such as sales tax, set **First
+split line category** in **Settings > Register**. See [The
 Register](register.md).
 :::
 
