@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
-  import { dateExample, datePattern, displayDate, parseDate } from "../lib/format/date";
+  import { completeDate, dateExample, datePattern, displayDate, parseDate } from "../lib/format/date";
   import { formatMoney, isZeroMoney, parseMoney, splitPaymentDeposit } from "../lib/format/money";
   import AccountBalance from "../lib/components/AccountBalance.svelte";
   import { buildStart, emptyStartForm, isReconcilable, reconcileLabels } from "../lib/reconcile/form";
@@ -88,6 +88,10 @@
   }
 
   // ---- Start form --------------------------------------------------------
+
+  /** A date left with only month and day gets the current year, as the
+   * register's does (#71); empty or unreadable text stays as typed. */
+  const complete = (text: string) => completeDate(text.trim(), listsState.today);
 
   let form = $state(emptyStartForm());
   let formError = $state<string | null>(null);
@@ -276,7 +280,7 @@
     {@const rec = session.reconciliation}
     <div class="summary">
       <form onsubmit={updateStatement} class="statement">
-        <label>Statement date <input bind:value={editDate} size="10" /></label>
+        <label>Statement date <input bind:value={editDate} size="10" onblur={() => (editDate = complete(editDate))} /></label>
         <label>Ending balance <input bind:value={editBalance} size="12" class="num" /></label>
         <button type="submit" disabled={reconcileState.busy}>Update</button>
         {#if editError}<span class="err">{editError}</span>{/if}
@@ -299,9 +303,17 @@
 
     {#if !session.opening_check.matches}{@render openingWarning(session.opening_check)}{/if}
 
+    <!-- Mirrored (#72): Finish, the way out, on the right. -->
     <div class="actions">
-      <button type="button" disabled={!ready || reconcileState.busy} onclick={() => void reconcileState.finish()}>
-        Finish
+      <button type="button" disabled={reconcileState.busy} onclick={() => void reconcileState.abandon()}>
+        Abandon
+      </button>
+      <button
+        type="button"
+        disabled={ready || reconcileState.busy}
+        onclick={() => void reconcileState.adjust()}
+      >
+        Balance Adjustment…
       </button>
       <button
         type="button"
@@ -311,15 +323,8 @@
       >
         New
       </button>
-      <button
-        type="button"
-        disabled={ready || reconcileState.busy}
-        onclick={() => void reconcileState.adjust()}
-      >
-        Balance Adjustment…
-      </button>
-      <button type="button" disabled={reconcileState.busy} onclick={() => void reconcileState.abandon()}>
-        Abandon
+      <button type="button" disabled={!ready || reconcileState.busy} onclick={() => void reconcileState.finish()}>
+        Finish
       </button>
     </div>
 
@@ -336,7 +341,7 @@
       {:else if oc}
         <p class="dim">Opening balance: {formatMoney(oc.expected)}</p>
       {/if}
-      <label>Statement date <input bind:value={form.statementDate} size="10" placeholder={datePattern()} /></label>
+      <label>Statement date <input bind:value={form.statementDate} size="10" placeholder={datePattern()} onblur={() => (form.statementDate = complete(form.statementDate))} /></label>
       <label>
         Ending balance
         <input bind:value={form.balance} size="12" class="num" placeholder="0.00" />
@@ -345,7 +350,7 @@
       <fieldset>
         <legend>{names.interest} (optional)</legend>
         <label>Amount <input bind:value={form.interest.amount} size="10" class="num" /></label>
-        <label>Date <input bind:value={form.interest.date} size="10" placeholder="statement date" /></label>
+        <label>Date <input bind:value={form.interest.date} size="10" placeholder="statement date" onblur={() => (form.interest.date = complete(form.interest.date))} /></label>
         <label>
           Category
           <select bind:value={form.interest.category}>
@@ -357,7 +362,7 @@
       <fieldset>
         <legend>Service charge (optional)</legend>
         <label>Amount <input bind:value={form.service.amount} size="10" class="num" /></label>
-        <label>Date <input bind:value={form.service.date} size="10" placeholder="statement date" /></label>
+        <label>Date <input bind:value={form.service.date} size="10" placeholder="statement date" onblur={() => (form.service.date = complete(form.service.date))} /></label>
         <label>
           Category
           <select bind:value={form.service.category}>

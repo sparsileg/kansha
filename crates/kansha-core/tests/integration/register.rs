@@ -471,11 +471,11 @@ fn account_balances_current_and_ending() {
 }
 
 #[test]
-fn payee_quickfill_search_and_first_time_memorize() {
-    let mut f = fixture();
+fn payee_search_by_prefix_ignoring_case() {
+    let f = fixture();
     let conn = f.book.conn();
     let names = |prefix: &str| -> Vec<String> {
-        payees::search(conn, prefix, 10)
+        payees::search(conn, prefix, 10, None)
             .unwrap()
             .into_iter()
             .map(|p| p.fields.name)
@@ -485,47 +485,42 @@ fn payee_quickfill_search_and_first_time_memorize() {
     assert_eq!(names("CO"), vec!["Costco"]);
     assert_eq!(names("x"), Vec::<String>::new());
     assert_eq!(names("").len(), 2);
-    assert_eq!(payees::search(conn, "c", 1).unwrap().len(), 1);
+    assert_eq!(payees::search(conn, "c", 1, None).unwrap().len(), 1);
     assert_eq!(names("100%"), Vec::<String>::new()); // no wildcard meaning
+}
 
-    // Memorize: first save fills defaults; later saves never overwrite.
+/// REG-120 (#77): completion offers payees used or added since the
+/// cutoff, and any payee with a schedule however old.
+#[test]
+fn payee_search_offers_only_recent_or_scheduled_payees() {
+    let mut f = fixture();
     let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
-    let dining = f.book.find_category("Food:Dining").unwrap().unwrap();
-    let mut e = f
-        .book
-        .entry(f.chk, date("2026-03-01"))
+    f.book
+        .entry(f.chk, date("2027-03-01"))
         .payee("Aldi")
-        .memo("weekly")
         .amount(m("-55.00"))
         .category(groceries)
-        .build()
+        .save()
         .unwrap();
-    let changed = f
-        .book
-        .write(|tx| {
-            ledger::create_entry(tx, &e)?;
-            ledger::memorize_payee(tx, &e)
-        })
-        .unwrap();
-    assert!(changed);
-    let aldi = payees::find_by_name(f.book.conn(), "Aldi")
-        .unwrap()
-        .unwrap();
-    assert_eq!(aldi.fields.default_category, Some(groceries));
-    assert_eq!(aldi.fields.default_memo, "weekly");
-    assert_eq!(aldi.fields.default_amount, Some(m("-55.00")));
+    let names = |f: &Fixture, since: Option<&str>| -> Vec<String> {
+        payees::search(f.book.conn(), "", 10, since.map(date))
+            .unwrap()
+            .into_iter()
+            .map(|p| p.fields.name)
+            .collect()
+    };
+    assert_eq!(names(&f, None), vec!["Aldi", "Cafe", "Costco"]);
+    // The fixture's payees were added 2026-06-30 and last used before.
+    assert_eq!(
+        names(&f, Some("2026-06-30")),
+        vec!["Aldi", "Cafe", "Costco"]
+    );
+    assert_eq!(names(&f, Some("2027-01-01")), vec!["Aldi"]);
+    assert_eq!(names(&f, Some("2027-03-02")), Vec::<String>::new());
 
-    e.lines[0].target = Target::Category(dining);
-    e.memo = "other".into();
-    let changed = f.book.write(|tx| ledger::memorize_payee(tx, &e)).unwrap();
-    assert!(!changed);
-    let aldi2 = payees::get(f.book.conn(), aldi.id).unwrap();
-    assert_eq!(aldi2.fields, aldi.fields);
-
-    // No payee: nothing to memorize.
-    let mut e2 = e.clone();
-    e2.payee = None;
-    assert!(!f.book.write(|tx| ledger::memorize_payee(tx, &e2)).unwrap());
+    let months = |m: i64| kansha_core::settings::suggest_since(m, date("2027-03-31"));
+    assert_eq!(months(0), None);
+    assert_eq!(months(1), Some(date("2027-02-28")));
 }
 
 #[test]
@@ -546,7 +541,11 @@ fn memorized_payee_shows_its_last_use() {
     f.book
         .write(|tx| {
             ledger::create_entry(tx, &e)?;
-            ledger::memorize_payee(tx, &e)
+            let mut aldi = payees::find_by_name(tx.conn(), "Aldi")?.unwrap();
+            aldi.fields.default_category = Some(groceries);
+            aldi.fields.default_memo = "weekly".into();
+            aldi.fields.default_amount = Some(m("-55.00"));
+            payees::update(tx, aldi.id, &aldi.fields)
         })
         .unwrap();
     let shown = |book: &Book| {
@@ -595,8 +594,8 @@ fn memorized_payee_shows_its_last_use() {
         .unwrap();
     assert_eq!(shown(&f.book).1, "party");
 
-    // QuickFill search sees the same values.
-    let found = payees::search(f.book.conn(), "al", 5).unwrap();
+    // Search sees the same values.
+    let found = payees::search(f.book.conn(), "al", 5, None).unwrap();
     assert_eq!(found[0].fields.default_amount, Some(m("-80.00")));
 
     // A split has no single category.
@@ -786,29 +785,6 @@ fn entry_sound_is_off_by_default_and_saves() {
 }
 
 #[test]
-fn auto_memorize_setting_turns_memorizing_off() {
-    let mut f = fixture();
-    set_settings(&mut f, |s| s.auto_memorize_payees = false);
-    let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
-    let e = f
-        .book
-        .entry(f.chk, date("2026-03-01"))
-        .payee("Aldi")
-        .amount(m("-55.00"))
-        .category(groceries)
-        .build()
-        .unwrap();
-    let changed = f
-        .book
-        .write(|tx| {
-            ledger::create_entry(tx, &e)?;
-            ledger::memorize_payee(tx, &e)
-        })
-        .unwrap();
-    assert!(!changed);
-}
-
-#[test]
 fn warnings_flag_old_far_future_and_reused_check_numbers() {
     let mut f = fixture();
     let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
@@ -903,51 +879,20 @@ fn atm_and_dep_are_not_check_numbers() {
 }
 
 #[test]
-fn stale_payee_defaults_are_forgotten_after_the_set_months() {
+fn suggest_months_and_first_split_category_save() {
     let mut f = fixture();
     let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
-    let mut e = f
-        .book
-        .entry(f.chk, date("2026-03-01"))
-        .payee("Aldi")
-        .amount(m("-55.00"))
-        .category(groceries)
-        .build()
-        .unwrap();
-    f.book
-        .write(|tx| {
-            ledger::create_entry(tx, &e)?;
-            ledger::memorize_payee(tx, &e)
-        })
-        .unwrap();
-    // The fixture's payees are made "now" (2026-06-30); judge from later.
-    let later = date("2027-01-31");
-    assert_eq!(
-        f.book
-            .write(|tx| ledger::forget_stale_payees(tx, later))
-            .unwrap(),
-        0
-    ); // off
-    set_settings(&mut f, |s| s.purge_payees_months = 6);
-    // Used 2026-03-01; six months before 2026-08-31 is 2026-02-28: in use.
-    assert_eq!(
-        f.book
-            .write(|tx| ledger::forget_stale_payees(tx, date("2026-08-31")))
-            .unwrap(),
-        0
-    );
-    e.date = date("2026-03-01");
-    assert_eq!(
-        f.book
-            .write(|tx| ledger::forget_stale_payees(tx, later))
-            .unwrap(),
-        1
-    );
-    let aldi = payees::find_by_name(f.book.conn(), "Aldi")
-        .unwrap()
-        .unwrap();
-    assert_eq!(aldi.fields.default_category, None);
-    assert_eq!(aldi.fields.default_amount, None);
+    let load = |f: &Fixture| kansha_core::settings::load(f.book.conn()).unwrap();
+    assert_eq!(load(&f).suggest_payees_months, 0);
+    assert_eq!(load(&f).first_split_category, None);
+    set_settings(&mut f, |s| {
+        s.suggest_payees_months = 6;
+        s.first_split_category = Some(groceries);
+    });
+    assert_eq!(load(&f).suggest_payees_months, 6);
+    assert_eq!(load(&f).first_split_category, Some(groceries));
+    set_settings(&mut f, |s| s.first_split_category = None);
+    assert_eq!(load(&f).first_split_category, None);
 }
 
 #[test]

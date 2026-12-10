@@ -135,23 +135,6 @@ pub fn list(conn: &Connection) -> Result<Vec<Payee>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Payees with memorized defaults that no transaction on or after
-/// `cutoff` uses, and that were made before it (REG-120).
-pub fn stale_memorized(conn: &Connection, cutoff: Date) -> Result<Vec<Payee>> {
-    let sql = format!(
-        "SELECT {COLUMNS} FROM payee
-         WHERE (default_category_id IS NOT NULL OR default_tag_id IS NOT NULL
-                OR default_memo <> '' OR default_amount IS NOT NULL)
-           AND substr(created_at, 1, 10) < ?1
-           AND NOT EXISTS (SELECT 1 FROM txn t
-                           WHERE t.payee_id = payee.id AND t.txn_date >= ?1)
-         ORDER BY id"
-    );
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map([cutoff], from_row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
 /// Replace a payee's fields (rename, memorized defaults, hide).
 pub fn update(tx: &Tx<'_>, id: PayeeId, f: &PayeeFields) -> Result<Payee> {
     validate(f)?;
@@ -287,13 +270,27 @@ pub fn merge(tx: &Tx<'_>, source: PayeeId, target: PayeeId) -> Result<Merged> {
 }
 
 /// Visible payees whose name starts with `prefix`, ignoring case, by name
-/// (register QuickFill, PAY-020). An empty prefix lists the first `limit`.
-pub fn search(conn: &Connection, prefix: &str, limit: i64) -> Result<Vec<Payee>> {
+/// (register payee completion, PAY-020). An empty prefix lists the first
+/// `limit`. With `since`, only payees used or added on or after that date,
+/// or with a schedule, are offered (REG-120).
+pub fn search(
+    conn: &Connection,
+    prefix: &str,
+    limit: i64,
+    since: Option<Date>,
+) -> Result<Vec<Payee>> {
     let sql = last_use_select(
-        "WHERE hidden = 0 AND substr(name, 1, length(?1)) = ?1 COLLATE NOCASE",
+        "WHERE hidden = 0 AND substr(name, 1, length(?1)) = ?1 COLLATE NOCASE
+           AND (?3 IS NULL OR substr(created_at, 1, 10) >= ?3
+                OR EXISTS (SELECT 1 FROM txn t
+                           WHERE t.payee_id = payee.id AND t.txn_date >= ?3)
+                OR EXISTS (SELECT 1 FROM schedule s WHERE s.payee_id = payee.id))",
         "ORDER BY name COLLATE NOCASE, id LIMIT ?2",
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(rusqlite::params![prefix.trim_start(), limit], from_row)?;
+    let rows = stmt.query_map(
+        rusqlite::params![prefix.trim_start(), limit, since],
+        from_row,
+    )?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }

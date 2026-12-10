@@ -1,7 +1,6 @@
 <script lang="ts">
   import "./manager.css";
   import { call, commands } from "../api";
-  import { formatMoney } from "../format/money";
   import { hiddenLast } from "../manage/order";
   import { confirmState } from "../state/confirm.svelte";
   import { listsState } from "../state/lists.svelte";
@@ -15,16 +14,10 @@
   let showAll = $state(false);
   let error = $state<string | null>(null);
 
-  /** A memorized payee has defaults; they show its last use (PAY-020). */
-  const memorized = (p: Payee) =>
-    p.default_category !== null ||
-    p.default_tag !== null ||
-    p.default_memo !== "" ||
-    p.default_amount !== null;
-
+  /** Every payee (PAY-025); hidden ones on request, last. */
   const shown = $derived(
     hiddenLast(
-      listsState.payees.filter((p) => showAll || memorized(p) || p.id === selected?.id),
+      listsState.payees.filter((p) => showAll || !p.hidden || p.id === selected?.id),
       (p) => p.name,
     ),
   );
@@ -49,7 +42,7 @@
       error = "Payees are created by entering a transaction; select one to edit.";
       return;
     }
-    // The defaults travel unchanged; they come from the last use, not from here.
+    // Stored defaults (no longer used) travel unchanged.
     const fields = {
       name,
       default_category: selected.default_category,
@@ -94,17 +87,14 @@
 
 <div class="mgr">
   <div>
-    <label class="check"><input type="checkbox" bind:checked={showAll} /> Show all payees</label>
+    <label class="check"><input type="checkbox" bind:checked={showAll} /> Show hidden payees</label>
     <div class="list">
       <table>
-        <thead><tr><th>Payee</th><th>Category</th><th>Memo</th><th class="num">Amount</th></tr></thead>
+        <thead><tr><th>Payee</th></tr></thead>
         <tbody>
           {#each shown as p (p.id)}
             <tr class:sel={selected?.id === p.id} class:dim={p.hidden} onclick={() => pick(p)}>
               <td>{p.name}</td>
-              <td>{p.default_category != null ? listsState.categoryPath(p.default_category) : ""}</td>
-              <td>{p.default_memo}</td>
-              <td class="num">{p.default_amount != null ? formatMoney(p.default_amount) : ""}</td>
             </tr>
           {/each}
         </tbody>
@@ -131,7 +121,7 @@
       <div class="row"><button type="button" disabled={!mergeInto} onclick={merge}>Merge</button></div>
       <p class="note">Delete works only for an unused payee; hide it otherwise.</p>
     {:else}
-      <p class="note">The list shows payees you have memorized, with the category, memo, and amount of their last use. Payees are created when you enter a transaction.</p>
+      <p class="note">Payees are created when you enter a transaction. A hidden payee is not suggested in the register.</p>
     {/if}
   </form>
 </div>

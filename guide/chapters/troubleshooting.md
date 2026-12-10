@@ -33,10 +33,9 @@ transaction.
 category.** The name isn't in the list. Say no and pick the right one,
 or yes to make it.
 
-**The payee didn't fill in the category.** QuickFill fills only an
-empty field, only on a new transaction, and only for a payee it has
-memorized. Check **Recall memorized payees** in **Settings >
-Register**, and that the payee isn't hidden.
+**The payee isn't offered as I type.** It may be hidden (**Tools >
+Payees**), or unused for longer than **Suggest payees used in last**
+in **Settings > Register**.
 
 **The transaction won't save: a split.** The split lines must add up
 to the amount. **Remainder** shows what's left; add a line or fix an

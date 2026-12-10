@@ -167,8 +167,8 @@ export const commands = {
 	categoryMerge: (source: CategoryId, target: CategoryId) => typedError<Merged, IpcError>(__TAURI_INVOKE("category_merge", { source, target })),
 	payeeList: () => typedError<Payee[], IpcError>(__TAURI_INVOKE("payee_list")),
 	/**
-	 *  Visible payees starting with `prefix`, ignoring case (PAY-020
-	 *  QuickFill). Each carries its memorized defaults.
+	 *  Visible payees starting with `prefix`, ignoring case, for payee
+	 *  completion (PAY-020), limited by the suggest setting (REG-120).
 	 */
 	payeeSearch: (prefix: string, limit: number) => typedError<Payee[], IpcError>(__TAURI_INVOKE("payee_search", { prefix, limit })),
 	/**  Change a payee's name, memorized defaults, or visibility. */
@@ -207,8 +207,7 @@ export const commands = {
 	/**
 	 *  Save a new transaction. `payee_name`, when given, is looked up (or
 	 *  created) in the same transaction and replaces `entry.payee`; an empty
-	 *  name clears the payee. A first-time payee learns its defaults
-	 *  (PAY-020). Returns the new transaction ID.
+	 *  name clears the payee. Returns the new transaction ID.
 	 */
 	entryCreate: (entry: Entry, payeeName: string | null) => typedError<TxnId, IpcError>(__TAURI_INVOKE("entry_create", { entry, payeeName })),
 	/**
@@ -222,11 +221,6 @@ export const commands = {
 	 *  transaction being edited, `None` for a new one.
 	 */
 	entryWarnings: (entry: Entry, txn: number | null) => typedError<EntryWarning[], IpcError>(__TAURI_INVOKE("entry_warnings", { entry, txn })),
-	/**
-	 *  Forget memorized payees not used lately, per the setting (REG-120);
-	 *  returns how many were cleared. Runs when a book opens.
-	 */
-	payeesForgetStale: () => typedError<number, IpcError>(__TAURI_INVOKE("payees_forget_stale")),
 	txnVoid: (txn: TxnId, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("txn_void", { txn, confirmed })),
 	txnDelete: (txn: TxnId, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("txn_delete", { txn, confirmed })),
 	/**  Mark the posting to `account` unmarked or cleared (the Clr column). */
@@ -3662,17 +3656,19 @@ export type Settings = {
 	backup_timeout_minutes: number,
 	/**  Reconciled register rows are shown gray (REG-070). */
 	gray_reconciled: boolean,
-	/**  A memorized payee fills in its category, memo, and amount (REG-100). */
-	recall_payees: boolean,
 	/**  Payee and category names are capitalized as they are entered (REG-110). */
 	capitalize_names: boolean,
-	/**  A new payee is memorized from its first transaction (REG-100). */
-	auto_memorize_payees: boolean,
 	/**
-	 *  Memorized payees not used in this many months are removed when the
-	 *  book opens (REG-120); 0 = never.
+	 *  Payee completion offers only payees used (or added) in this many
+	 *  months, plus any with a schedule (REG-120); 0 = all. Stored under
+	 *  the old `purge_payees_months` key.
 	 */
-	purge_payees_months: number,
+	suggest_payees_months: number,
+	/**
+	 *  The category a new split's first line starts with (REG-085, #75);
+	 *  `None` = none.
+	 */
+	first_split_category: CategoryId | null,
 	/**
 	 *  Warn about a transaction dated over 30 days past or ahead
 	 *  (REG-130).

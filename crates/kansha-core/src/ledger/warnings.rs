@@ -6,10 +6,9 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::{Entry, Target, TxnId};
-use crate::categories::PayeeFields;
 use crate::date::Date;
 use crate::error::Result;
-use crate::persistence::{Tx, categories, ledger as repo, payees};
+use crate::persistence::{categories, ledger as repo};
 use crate::settings;
 
 /// Something to confirm before an entry is saved.
@@ -80,31 +79,4 @@ const FUTURE_DAYS: i64 = 30;
 fn is_out_of_date(today: Date, date: Date) -> bool {
     let days = (date.naive() - today.naive()).num_days();
     !(-PAST_DAYS..=FUTURE_DAYS).contains(&days)
-}
-
-/// Clear the memorized defaults of payees no transaction has used for the
-/// number of months the setting names (0 = never). The payees stay, so
-/// old transactions keep their names. Returns how many were cleared.
-pub fn forget_stale_payees(tx: &Tx<'_>, today: Date) -> Result<usize> {
-    let months = settings::load(tx.conn())?.purge_payees_months;
-    let Some(cutoff) = u32::try_from(months)
-        .ok()
-        .filter(|m| *m > 0)
-        .and_then(|m| today.naive().checked_sub_months(chrono::Months::new(m)))
-        .map(Date::from_naive)
-    else {
-        return Ok(0);
-    };
-    let stale = payees::stale_memorized(tx.conn(), cutoff)?;
-    for p in &stale {
-        let fields = PayeeFields {
-            default_category: None,
-            default_tag: None,
-            default_memo: String::new(),
-            default_amount: None,
-            ..p.fields.clone()
-        };
-        payees::update(tx, p.id, &fields)?;
-    }
-    Ok(stale.len())
 }

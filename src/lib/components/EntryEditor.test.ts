@@ -11,6 +11,7 @@ vi.mock("../api", async (orig) => {
       entryWarnings: vi.fn(() => Promise.resolve({ status: "ok", data: [] })),
       entryGet: vi.fn(),
       payeeSearch: vi.fn(),
+      schedulePrefill: vi.fn(),
       payeeList: vi.fn(),
       splitRemainder: vi.fn(),
       amountEval: vi.fn(),
@@ -24,8 +25,12 @@ vi.mock("../api", async (orig) => {
 });
 
 import { commands } from "../api";
+import { bookSettings } from "../state/booksettings.svelte";
+import { confirmState } from "../state/confirm.svelte";
 import { listsState } from "../state/lists.svelte";
 import { registerState } from "../state/register.svelte";
+import { scheduleState } from "../state/schedule.svelte";
+import type { Entry, OccurrenceView } from "../types/bindings";
 import EntryEditor from "./EntryEditor.svelte";
 
 const c = vi.mocked(commands, true);
@@ -53,6 +58,17 @@ beforeEach(() => {
   c.registerSummary.mockImplementation(() => ok({ current: "0.00", cleared: "0.00", ending: "0.00", available_credit: null }));
   c.accountBar.mockImplementation(() => ok({ balances: [], section_totals: [], net_worth: "0.00" }));
   c.splitRemainder.mockImplementation(() => ok("0.00"));
+  scheduleState.due = [];
+  scheduleState.rows = [];
+  bookSettings.value = { ...bookSettings.value, first_split_category: null };
+  confirmState.answer(false);
+});
+
+/** Costco's scheduled transaction, as the register gets it. */
+const costcoEntry = (memo = "bulk"): Entry => ({
+  account: 1, date: "2026-09-24", payee: 1, check_num: "", memo, notes: "",
+  amount: "-40.00", cleared: "unmarked", tags: [],
+  lines: [{ target: { kind: "category", id: 5 }, amount: "-40.00", memo: "", cleared: "unmarked", tags: [] }],
 });
 
 /** Type into a Category box and take the top match with Enter. */
@@ -241,25 +257,52 @@ describe("EntryEditor keyboard entry (REG-030)", () => {
     expect(field("Payment").value).toBe("");
   });
 
-  it("QuickFill fills empty fields from the payee's defaults (PAY-020)", async () => {
+  it("a known payee fills in only its name, in its own spelling (#76, #77)", async () => {
     render(EntryEditor, { account: 1 });
     await fireEvent.input(field("Payee"), { target: { value: "costco" } });
     await fireEvent.change(field("Payee"));
-    await waitFor(() => expect(field("Payment").value).toBe("40.00"));
-    expect(field("Memo").value).toBe("bulk");
-    expect((screen.getByLabelText("Category") as HTMLInputElement).value).toBe("Food");
+    expect(field("Payee").value).toBe("Costco");
+    expect(field("Payment").value).toBe("");
+    expect(field("Memo").value).toBe("");
+    expect((screen.getByLabelText("Category") as HTMLInputElement).value).toBe("");
+    expect(confirmState.message).toBeNull();
   });
 });
 
 describe("Payee completion (PAY-020)", () => {
-  it("Tab on a unique memorized match takes it, fills defaults, and moves on", async () => {
+  it("Tab on a unique match takes its name and nothing else", async () => {
     render(EntryEditor, { account: 1 });
     const payee = field("Payee");
     await fireEvent.input(payee, { target: { value: "cost" } });
     await fireEvent.keyDown(payee, { key: "Tab" });
     expect(payee.value).toBe("Costco");
-    expect(field("Payment").value).toBe("40.00");
-    expect((screen.getByLabelText("Category") as HTMLInputElement).value).toBe("Food");
+    expect(field("Payment").value).toBe("");
+    expect((screen.getByLabelText("Category") as HTMLInputElement).value).toBe("");
+  });
+
+  it("an exact match wins over longer names, ignoring case (#76)", async () => {
+    listsState.payees = [
+      ...listsState.payees,
+      { id: 2, name: "Costco Gas", default_category: null, default_tag: null, default_memo: "", default_amount: null, hidden: false, created_at: "" },
+    ];
+    render(EntryEditor, { account: 1 });
+    const payee = field("Payee");
+    await fireEvent.input(payee, { target: { value: "COSTCO" } });
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe("Costco");
+  });
+
+  it("typing completes the name, the rest selected; deleting does not (#76)", async () => {
+    c.payeeSearch.mockImplementation(() => ok(listsState.payees));
+    render(EntryEditor, { account: 1 });
+    const payee = field("Payee");
+    payee.focus();
+    await fireEvent.input(payee, { target: { value: "cos" }, inputType: "insertText" });
+    await waitFor(() => expect(payee.value).toBe("Costco"));
+    expect([payee.selectionStart, payee.selectionEnd]).toEqual([3, 6]);
+    await fireEvent.input(payee, { target: { value: "co" }, inputType: "deleteContentBackward" });
+    await waitFor(() => expect(c.payeeSearch).toHaveBeenLastCalledWith("co", 10));
+    expect(payee.value).toBe("co");
   });
 
   it("Enter takes it and moves to Payment without saving", async () => {
@@ -500,12 +543,11 @@ describe("foreign amounts (REG-036)", () => {
   });
 
   const costco = async () => {
-    await fireEvent.input(field("Payee"), { target: { value: "Costco" } });
-    await fireEvent.change(field("Payee"));
+    registerState.prefill = { entry: costcoEntry(), schedule: 9, due: "2026-09-24" };
     await waitFor(() => expect(field("Memo").value).toBe("bulk"));
   };
 
-  it("the note replaces a memo QuickFill recalled", async () => {
+  it("the note replaces a memo a scheduled transaction filled in", async () => {
     render(EntryEditor, { account: 1 });
     await costco();
     await fireEvent.input(field("Payment"), { target: { value: "85 eur" } });
@@ -514,7 +556,7 @@ describe("foreign amounts (REG-036)", () => {
     expect(field("Memo").value).toBe("EUR 85.00 @ 1.1193");
   });
 
-  it("a recalled memo that was changed stays, with the note after it", async () => {
+  it("a filled-in memo that was changed stays, with the note after it", async () => {
     render(EntryEditor, { account: 1 });
     await costco();
     await fireEvent.input(field("Memo"), { target: { value: "bulk paper" } });
@@ -524,7 +566,7 @@ describe("foreign amounts (REG-036)", () => {
     expect(field("Memo").value).toBe("bulk paper; EUR 85.00 @ 1.1193");
   });
 
-  it("dollars leave a recalled memo alone", async () => {
+  it("dollars leave a filled-in memo alone", async () => {
     c.fxConvert.mockImplementation(() => ok({ amount: "85.00", memo: "" }) as never);
     render(EntryEditor, { account: 1 });
     await costco();
@@ -724,6 +766,61 @@ describe("split amounts offer what is left", () => {
   });
 });
 
+describe("the filled-in split line follows the others (#74)", () => {
+  beforeEach(() => {
+    c.splitRemainder.mockImplementation(rustRemainder);
+  });
+
+  async function thirtySeventy() {
+    render(EntryEditor, { account: 1 });
+    await fireEvent.input(field("Payment"), { target: { value: "100" } });
+    await pick("Category", "split");
+    await waitFor(() => expect(field("Split 1 amount").value).toBe("100.00"));
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "30" } });
+    await fireEvent.focusIn(screen.getByLabelText("Split line 2"));
+    await waitFor(() => expect(field("Split 2 amount").value).toBe("70.00"));
+  }
+
+  it("changing an earlier line refills it", async () => {
+    await thirtySeventy();
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "40" } });
+    await waitFor(() => expect(field("Split 2 amount").value).toBe("60.00"));
+    await screen.findByText(/Remainder: ✓ 0\.00/);
+  });
+
+  it("changing the total refills it", async () => {
+    await thirtySeventy();
+    await fireEvent.input(field("Payment"), { target: { value: "120" } });
+    await waitFor(() => expect(field("Split 2 amount").value).toBe("90.00"));
+  });
+
+  it("an earlier line taking it all leaves it empty", async () => {
+    await thirtySeventy();
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "100" } });
+    await waitFor(() => expect(field("Split 2 amount").value).toBe(""));
+  });
+
+  it("a line the user typed in is never refilled", async () => {
+    await thirtySeventy();
+    await fireEvent.input(field("Split 2 amount"), { target: { value: "50" } });
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "40" } });
+    await screen.findByText(/Remainder: ✗ -10\.00/);
+    expect(field("Split 2 amount").value).toBe("50");
+  });
+
+  it("works for a deposit too", async () => {
+    render(EntryEditor, { account: 1 });
+    await fireEvent.input(field("Deposit"), { target: { value: "100" } });
+    await pick("Category", "split");
+    await waitFor(() => expect(field("Split 1 amount").value).toBe("100.00"));
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "25" } });
+    await fireEvent.focusIn(screen.getByLabelText("Split line 2"));
+    await waitFor(() => expect(field("Split 2 amount").value).toBe("75.00"));
+    await fireEvent.input(field("Split 1 amount"), { target: { value: "35" } });
+    await waitFor(() => expect(field("Split 2 amount").value).toBe("65.00"));
+  });
+});
+
 describe("split panel placement", () => {
   async function open() {
     render(EntryEditor, { account: 1 });
@@ -868,5 +965,102 @@ describe("split remainder validation (TXN-020)", () => {
     await fireEvent.submit(field("Date").closest("form")!);
     await waitFor(() => expect(c.entryCreate).toHaveBeenCalledTimes(1));
     expect(c.entryCreate.mock.calls[0][0].lines.map((l) => l.tags)).toEqual([[], [3]]);
+  });
+});
+
+describe("a payee's due scheduled transaction (#77, REC-110)", () => {
+  const due = (over: Partial<OccurrenceView> = {}): OccurrenceView => ({
+    schedule: 9, nominal: "2026-09-24", date: "2026-09-24", amount: "-40.00", direction: "outflow",
+    status: "pending", account: 1, payee: 1, estimated: false, mode: "remind", overridden: false,
+    txn: null, needs_review: false, overdue: false, actionable: true, ...over,
+  }) as OccurrenceView;
+
+  async function typeCostco() {
+    await fireEvent.input(field("Payee"), { target: { value: "costco" } });
+    await fireEvent.change(field("Payee"));
+  }
+
+  it("asks; Yes fills the entry from the schedule with the cursor on the amount", async () => {
+    scheduleState.due = [due()];
+    c.schedulePrefill.mockImplementation(() => ok(costcoEntry()));
+    render(EntryEditor, { account: 1 });
+    await typeCostco();
+    await waitFor(() => expect(confirmState.message).toBe("Is this the scheduled payment to Costco due 09/24/2026 for 40.00?"));
+    expect(confirmState.choices).toEqual(["Yes", "No"]);
+    confirmState.answer("Yes");
+    await waitFor(() => expect(field("Payment").value).toBe("40.00"));
+    expect(c.schedulePrefill).toHaveBeenCalledWith(9, "2026-09-24");
+    expect(field("Memo").value).toBe("bulk");
+    await waitFor(() => expect(document.activeElement).toBe(field("Payment")));
+  });
+
+  it("No keeps just the name", async () => {
+    scheduleState.due = [due()];
+    render(EntryEditor, { account: 1 });
+    await typeCostco();
+    await waitFor(() => expect(confirmState.message).not.toBeNull());
+    confirmState.answer("No");
+    await Promise.resolve();
+    expect(c.schedulePrefill).not.toHaveBeenCalled();
+    expect(field("Payee").value).toBe("Costco");
+    expect(field("Payment").value).toBe("");
+  });
+
+  it("several due: a list to choose from, with None of these", async () => {
+    scheduleState.due = [due(), due({ schedule: 10, nominal: "2026-09-30", date: "2026-09-30", amount: "-55.00" })];
+    c.schedulePrefill.mockImplementation(() => ok(costcoEntry()));
+    render(EntryEditor, { account: 1 });
+    await typeCostco();
+    await waitFor(() => expect(confirmState.message).toBe("Is this one of the scheduled payments to Costco?"));
+    expect(confirmState.choices).toEqual(["Due 09/24/2026 for 40.00", "Due 09/30/2026 for 55.00", "None of these"]);
+    confirmState.answer("Due 09/30/2026 for 55.00");
+    await waitFor(() => expect(c.schedulePrefill).toHaveBeenCalledWith(10, "2026-09-30"));
+  });
+
+  it("no question for another account, a later occurrence, or when editing", async () => {
+    scheduleState.due = [due({ account: 2 }), due({ actionable: false })];
+    render(EntryEditor, { account: 1 });
+    await typeCostco();
+    await Promise.resolve();
+    expect(confirmState.message).toBeNull();
+  });
+});
+
+describe("first split line category (#75)", () => {
+  beforeEach(() => {
+    bookSettings.value = { ...bookSettings.value, first_split_category: 6 };
+    c.splitRemainder.mockImplementation(rustRemainder);
+  });
+
+  it("--Split-- starts line 1 with it, the cursor on its amount", async () => {
+    render(EntryEditor, { account: 1 });
+    await fireEvent.input(field("Payment"), { target: { value: "100" } });
+    await pick("Category", "split");
+    await screen.findByLabelText("Split 2 amount");
+    expect(field("Split 1 category").value).toBe("Fuel");
+    expect(field("Split 2 category").value).toBe("");
+    await waitFor(() => expect(document.activeElement).toBe(field("Split 1 amount")));
+  });
+
+  it("the Split button moves the chosen category to line 2", async () => {
+    render(EntryEditor, { account: 1 });
+    await fireEvent.input(field("Payment"), { target: { value: "100" } });
+    await pick("Category", "food");
+    await fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    await screen.findByLabelText("Split 2 amount");
+    expect(field("Split 1 category").value).toBe("Fuel");
+    expect(field("Split 2 category").value).toBe("Food");
+    await waitFor(() => expect(field("Split 1 amount").value).toBe("100.00"));
+    const a = field("Split 1 amount");
+    expect(document.activeElement).toBe(a);
+    expect([a.selectionStart, a.selectionEnd]).toEqual([0, 6]);
+  });
+
+  it("a hidden or missing category is left out", async () => {
+    bookSettings.value = { ...bookSettings.value, first_split_category: 99 };
+    render(EntryEditor, { account: 1 });
+    await pick("Category", "split");
+    await screen.findByLabelText("Split 2 amount");
+    expect(field("Split 1 category").value).toBe("");
   });
 });

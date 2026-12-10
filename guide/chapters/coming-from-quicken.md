@@ -198,7 +198,7 @@ first.
 |:---|:---|
 | Data file | Book |
 | Class | Tag |
-| QuickFill, memorized payee | Memorized payee |
+| QuickFill, memorized payee | Payee completion; a scheduled bill asks |
 | Scheduled bill or deposit | Schedule (Reminders) |
 | Bills and Income Reminders | Due and overdue |
 | Home page | Insights |

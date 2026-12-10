@@ -50,10 +50,9 @@ bar balances, and Rows shown on spending cards.
 |:---|:---|
 | Allow currency rate lookup (internet) | Lets a foreign amount such as `85 eur` fetch that day's rate |
 | Gray reconciled transactions | Shows reconciled rows in gray |
-| Recall memorized payees | Fills in from a payee's last use |
-| Automatically memorize new payees | Remembers new payees as you enter them |
 | Capitalize payees and categories | Capitalizes words as you type |
-| Remove memorized payees not used in last (months, 0 = never) | Clears out old payees |
+| Suggest payees used in last (months, 0 = all) | Offers only payees used lately, and any with a schedule |
+| First split line category | The category a new split's first line starts with, such as Tax:Sales |
 | Play a sound when a transaction is entered | A short ding when you save a transaction (new or edited) or enter one from a reminder; off at first |
 
 ### Notifications

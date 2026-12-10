@@ -86,8 +86,8 @@ pub fn payee_list(state: State<'_, AppState>) -> CmdResult<Vec<Payee>> {
     state.read(|db, _| payees::list(db.conn()))
 }
 
-/// Visible payees starting with `prefix`, ignoring case (PAY-020
-/// QuickFill). Each carries its memorized defaults.
+/// Visible payees starting with `prefix`, ignoring case, for payee
+/// completion (PAY-020), limited by the suggest setting (REG-120).
 #[tauri::command]
 #[specta::specta]
 pub fn payee_search(
@@ -95,7 +95,15 @@ pub fn payee_search(
     prefix: String,
     limit: i64,
 ) -> CmdResult<Vec<Payee>> {
-    state.read(|db, _| payees::search(db.conn(), &prefix, limit))
+    state.read(|db, today| {
+        let months = settings::load(db.conn())?.suggest_payees_months;
+        payees::search(
+            db.conn(),
+            &prefix,
+            limit,
+            settings::suggest_since(months, today),
+        )
+    })
 }
 
 /// Change a payee's name, memorized defaults, or visibility.

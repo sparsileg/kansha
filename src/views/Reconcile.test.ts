@@ -85,6 +85,38 @@ describe("Reconcile view", () => {
     expect(screen.getByText("≠ Not yet zero")).toBeTruthy();
   });
 
+  it("the session buttons run Abandon, Balance Adjustment, New, Finish (#72)", () => {
+    reconcileState.session = session("500.00");
+    render(Reconcile);
+    const actions = screen.getByRole("button", { name: "Finish" }).parentElement as HTMLElement;
+    const names = within(actions).getAllByRole("button").map((b) => b.textContent?.trim());
+    expect(names).toEqual(["Abandon", "Balance Adjustment…", "New", "Finish"]);
+  });
+
+  it("a statement date left as month and day gets the year (#71)", async () => {
+    reconcileState.opening = { expected: "0.00", actual: "0.00", changed: [], matches: true };
+    render(Reconcile);
+    const date = screen.getByLabelText("Statement date") as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "1/31" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("01/31/2026");
+    const [interest, service] = screen.getAllByLabelText("Date") as HTMLInputElement[];
+    await fireEvent.blur(interest);
+    expect(interest.value).toBe("");
+    await fireEvent.input(service, { target: { value: "nope" } });
+    await fireEvent.blur(service);
+    expect(service.value).toBe("nope");
+  });
+
+  it("the session's statement date gets the year too (#71)", async () => {
+    reconcileState.session = session("500.00");
+    render(Reconcile);
+    const date = screen.getByLabelText("Statement date") as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "2/5" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("02/05/2026");
+  });
+
   it("a zero difference is ready to finish and has nothing to adjust", () => {
     reconcileState.session = session("0.00");
     render(Reconcile);

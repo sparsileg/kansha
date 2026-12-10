@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   SPLIT,
-  applyQuickFill,
   buildEntry,
   dateFieldKey,
   draftFromEntry,
@@ -13,7 +12,7 @@ import {
   splitTagValue,
   type Draft,
 } from "./draft";
-import type { Entry, Payee } from "../types/bindings";
+import type { Entry } from "../types/bindings";
 
 const today = "2026-09-24";
 const base = () => ({ ...newDraft(today), category: "c:5" });
@@ -183,24 +182,6 @@ describe("splits", () => {
     expect(d.splits.map(splitCleared)).toEqual(["R", ""]);
     const r = buildEntry(d, 1, today);
     expect(r.ok && r.entry.lines.map((l) => l.cleared)).toEqual(["reconciled", "unmarked"]);
-  });
-});
-
-describe("applyQuickFill (PAY-020)", () => {
-  const payee = {
-    id: 1, name: "Acme", default_category: 9, default_tag: 4,
-    default_memo: "usual", default_amount: "-25.00", hidden: false, created_at: "",
-  } as Payee;
-
-  it("fills empty fields", () => {
-    const d = applyQuickFill(newDraft(today), payee);
-    expect(d).toMatchObject({ category: "c:9", tag: "4", memo: "usual", payment: "25.00", deposit: "" });
-  });
-
-  it("keeps what the user typed", () => {
-    const typed = { ...newDraft(today), category: "c:1", memo: "mine", deposit: "3" };
-    const d = applyQuickFill(typed, payee);
-    expect(d).toMatchObject({ category: "c:1", memo: "mine", deposit: "3", payment: "" });
   });
 });
 

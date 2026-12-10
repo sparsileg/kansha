@@ -16,7 +16,6 @@ import type {
   Cleared,
   Entry,
   EntryLine,
-  Payee,
   TagId,
   Target,
 } from "../types/bindings";
@@ -207,27 +206,6 @@ export function splitParts(
     parts.push(a);
   }
   return { total, parts };
-}
-
-/**
- * Fill empty fields from a payee's memorized defaults (PAY-020). Never
- * overwrites what the user has typed.
- */
-export function applyQuickFill(d: Draft, p: Payee): Draft {
-  const out = { ...d };
-  if (out.category === "" && p.default_category !== null) {
-    out.category = `c:${p.default_category}`;
-  }
-  if (out.tag === "" && p.default_tag !== null) out.tag = String(p.default_tag);
-  if (out.memo === "" && p.default_memo) out.memo = p.default_memo;
-  if (out.payment.trim() === "" && out.deposit.trim() === "") {
-    if (p.default_amount !== null) {
-      const { payment, deposit } = splitPaymentDeposit(p.default_amount);
-      out.payment = payment;
-      out.deposit = deposit;
-    }
-  }
-  return out;
 }
 
 /** Typing in Payment clears Deposit and vice versa (D-10). */

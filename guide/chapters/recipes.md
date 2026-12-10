@@ -73,7 +73,7 @@ One **Undo** reverses it (see [The Register](register.md)).
 
 ## Clean Up Duplicate Payees
 
-**Tools > Memorized Payees**, click the misspelled one, and **Merge**
+**Tools > Payees**, click the misspelled one, and **Merge**
 it into the right one. Every transaction moves across.
 
 ## Give Shares to Charity

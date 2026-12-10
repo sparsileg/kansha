@@ -14,7 +14,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::LotMethod;
-use crate::date::Timestamp;
+use crate::categories::CategoryId;
+use crate::date::{Date, Timestamp};
 use crate::error::{Error, Result};
 use crate::persistence::{Tx, settings as repo};
 use crate::securities::DEFAULT_STALE_DAYS;
@@ -97,15 +98,15 @@ pub struct Settings {
     pub backup_timeout_minutes: i64,
     /// Reconciled register rows are shown gray (REG-070).
     pub gray_reconciled: bool,
-    /// A memorized payee fills in its category, memo, and amount (REG-100).
-    pub recall_payees: bool,
     /// Payee and category names are capitalized as they are entered (REG-110).
     pub capitalize_names: bool,
-    /// A new payee is memorized from its first transaction (REG-100).
-    pub auto_memorize_payees: bool,
-    /// Memorized payees not used in this many months are removed when the
-    /// book opens (REG-120); 0 = never.
-    pub purge_payees_months: i64,
+    /// Payee completion offers only payees used (or added) in this many
+    /// months, plus any with a schedule (REG-120); 0 = all. Stored under
+    /// the old `purge_payees_months` key.
+    pub suggest_payees_months: i64,
+    /// The category a new split's first line starts with (REG-085, #75);
+    /// `None` = none.
+    pub first_split_category: Option<CategoryId>,
     /// Warn about a transaction dated over 30 days past or ahead
     /// (REG-130).
     pub warn_out_of_date: bool,
@@ -149,10 +150,9 @@ impl Default for Settings {
             backup_keep_months: 12,
             backup_timeout_minutes: 5,
             gray_reconciled: true,
-            recall_payees: true,
             capitalize_names: false,
-            auto_memorize_payees: true,
-            purge_payees_months: 0,
+            suggest_payees_months: 0,
+            first_split_category: None,
             warn_out_of_date: true,
             warn_check_reuse: true,
             confirm_save_change: false,
@@ -172,7 +172,17 @@ pub const KEEP_MONTHS: std::ops::RangeInclusive<i64> = 0..=120;
 pub const TIMEOUT_MINUTES: std::ops::RangeInclusive<i64> = 0..=1440;
 /// A dragged panel width, in pixels (or 0 for the stock width).
 pub const PANEL_WIDTH: std::ops::RangeInclusive<i64> = 160..=800;
-pub const PURGE_MONTHS: std::ops::RangeInclusive<i64> = 0..=120;
+pub const SUGGEST_MONTHS: std::ops::RangeInclusive<i64> = 0..=120;
+
+/// The first date a payee must have been used or added on to be offered
+/// in completion (REG-120): `months` before `today`; `None` for 0 (all).
+pub fn suggest_since(months: i64, today: Date) -> Option<Date> {
+    u32::try_from(months)
+        .ok()
+        .filter(|m| *m > 0)
+        .and_then(|m| today.naive().checked_sub_months(chrono::Months::new(m)))
+        .map(Date::from_naive)
+}
 
 fn get<T: std::str::FromStr>(conn: &Connection, key: &str, default: T) -> Result<T> {
     Ok(repo::get(conn, key)?
@@ -239,15 +249,16 @@ pub fn load(conn: &Connection) -> Result<Settings> {
             d.backup_timeout_minutes,
         )?,
         gray_reconciled: get(conn, "gray_reconciled", d.gray_reconciled)?,
-        recall_payees: get(conn, "recall_payees", d.recall_payees)?,
         capitalize_names: get(conn, "capitalize_names", d.capitalize_names)?,
-        auto_memorize_payees: get(conn, "auto_memorize_payees", d.auto_memorize_payees)?,
-        purge_payees_months: get_in(
+        suggest_payees_months: get_in(
             conn,
             "purge_payees_months",
-            PURGE_MONTHS,
-            d.purge_payees_months,
+            SUGGEST_MONTHS,
+            d.suggest_payees_months,
         )?,
+        first_split_category: get_text(conn, "first_split_category")?
+            .and_then(|v| v.parse().ok())
+            .map(CategoryId),
         warn_out_of_date: get(conn, "warn_out_of_date", d.warn_out_of_date)?,
         warn_check_reuse: get(conn, "warn_check_reuse", d.warn_check_reuse)?,
         confirm_save_change: get(conn, "confirm_save_change", d.confirm_save_change)?,
@@ -294,9 +305,9 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
         TIMEOUT_MINUTES,
     )?;
     check_range(
-        "Months before a payee is removed",
-        s.purge_payees_months,
-        PURGE_MONTHS,
+        "Suggest payees used in last (months)",
+        s.suggest_payees_months,
+        SUGGEST_MONTHS,
     )?;
     if s.account_panel_width != 0 {
         check_range("Account list width", s.account_panel_width, PANEL_WIDTH)?;
@@ -338,9 +349,7 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
     )?;
     for (key, v) in [
         ("gray_reconciled", s.gray_reconciled),
-        ("recall_payees", s.recall_payees),
         ("capitalize_names", s.capitalize_names),
-        ("auto_memorize_payees", s.auto_memorize_payees),
         ("warn_out_of_date", s.warn_out_of_date),
         ("warn_check_reuse", s.warn_check_reuse),
         ("confirm_save_change", s.confirm_save_change),
@@ -354,7 +363,12 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
     repo::set(
         tx,
         "purge_payees_months",
-        &s.purge_payees_months.to_string(),
+        &s.suggest_payees_months.to_string(),
+    )?;
+    put_text(
+        tx,
+        "first_split_category",
+        s.first_split_category.map(|c| c.0.to_string()).as_deref(),
     )?;
     Ok(())
 }

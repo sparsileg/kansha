@@ -12,8 +12,7 @@ use super::{
 use crate::accounts::{Account, AccountId, AccountStatus, AccountType};
 use crate::date::Date;
 use crate::error::{Error, Result};
-use crate::persistence::{Origin, Tx, accounts, categories, invest, ledger as repo, payees};
-use crate::settings;
+use crate::persistence::{Origin, Tx, accounts, categories, invest, ledger as repo};
 
 /// Create a transaction. Its source follows the write's origin: UI →
 /// manual, import → that batch, system → system. Scheduled entries go
@@ -396,38 +395,4 @@ fn validate(
         ));
     }
     Ok(())
-}
-
-/// Memorize a payee's defaults from a saved entry (PAY-020), the first
-/// time only: a payee with no defaults gets the entry's category (when one
-/// category takes the whole amount), first tag, memo, and amount. Existing
-/// defaults are never overwritten silently (AUD-030); the user changes
-/// them by editing the payee. Returns whether the payee changed.
-pub fn memorize_payee(tx: &Tx<'_>, entry: &Entry) -> Result<bool> {
-    let Some(payee_id) = entry.payee else {
-        return Ok(false);
-    };
-    if !settings::load(tx.conn())?.auto_memorize_payees {
-        return Ok(false);
-    }
-    let payee = payees::get(tx.conn(), payee_id)?;
-    let f = &payee.fields;
-    if f.default_category.is_some()
-        || f.default_tag.is_some()
-        || !f.default_memo.is_empty()
-        || f.default_amount.is_some()
-    {
-        return Ok(false);
-    }
-    let mut fields = f.clone();
-    if let [line] = entry.lines.as_slice()
-        && let Target::Category(c) = line.target
-    {
-        fields.default_category = Some(c);
-    }
-    fields.default_tag = entry.tags.first().copied();
-    fields.default_memo = entry.memo.clone();
-    fields.default_amount = Some(entry.amount);
-    payees::update(tx, payee_id, &fields)?;
-    Ok(true)
 }

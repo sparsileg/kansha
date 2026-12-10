@@ -13,7 +13,6 @@
   import { amountLabels } from "../register/columns";
   import {
     SPLIT,
-    applyQuickFill,
     buildEntry,
     dateFieldKey,
     draftFromEntry,
@@ -33,7 +32,7 @@
   import { listsState } from "../state/lists.svelte";
   import { registerState } from "../state/register.svelte";
   import { scheduleState } from "../state/schedule.svelte";
-  import type { AccountId, Entry, Payee } from "../types/bindings";
+  import type { AccountId, Entry, OccurrenceView, Payee } from "../types/bindings";
   import { SPLIT_ICON } from "../shell/icons";
   import TagPicker, { tagsSettled } from "./TagPicker.svelte";
   import TargetCombo from "./TargetCombo.svelte";
@@ -60,12 +59,17 @@
   let status = $state<string | null>(null);
   let suggestions = $state<Payee[]>([]);
   let remainder = $state<string | null>(null);
+  /** The split line `prefill` filled, and what it holds, while the user
+   * has not changed it: it follows the other lines and the total (#74). */
+  let auto = $state<{ line: number; value: string } | null>(null);
+  let refillSeq = 0;
   let dateInput: HTMLInputElement;
   let seq = 0;
   let formEl: HTMLFormElement | undefined;
   /** The draft as loaded, to tell an untouched edit from a changed one. */
   let original = "";
-  /** The memo QuickFill put in this new entry, if any. */
+  /** The memo a scheduled transaction put in this new entry, if any: a
+   * currency note replaces it rather than following it. */
   let recalledMemo = "";
 
   const listId = `payees-${Math.random().toString(36).slice(2)}`;
@@ -95,7 +99,9 @@
 
   async function startFromReconcile() {
     d = { ...newDraft(listsState.today), date: "", cleared: "cleared" };
+    auto = null;
     occ = null;
+    offered = null;
     error = null;
     status = "From Reconcile: enter the statement's date; it saves cleared.";
     await tick();
@@ -106,7 +112,9 @@
   async function applyPrefill(p: NonNullable<typeof registerState.prefill>) {
     const name = p.entry.payee ? (listsState.payee(p.entry.payee)?.name ?? "") : "";
     d = draftFromEntry(p.entry, name);
+    auto = null;
     occ = { schedule: p.schedule, due: p.due };
+    recalledMemo = d.memo;
     error = null;
     status = "Scheduled transaction: change anything needed (usually the amount), then Enter.";
     await tick();
@@ -177,6 +185,49 @@
     }
   }
 
+  /** What the filled-in line must follow: the total and the other lines,
+   * as one comparable key (memo or category changes do not count). */
+  const refillKey = $derived.by(() => {
+    if (!isSplit || auto === null) return null;
+    const snap = $state.snapshot(d) as Draft;
+    const line = snap.splits[auto.line];
+    if (!line || line.amount !== auto.value) return null;
+    const others = { ...snap, splits: snap.splits.map((s, j) => (j === auto!.line ? { ...s, amount: "" } : s)) };
+    const parts = splitParts(others);
+    return parts === null ? null : JSON.stringify([auto.line, parts.total, parts.parts]);
+  });
+
+  // The filled-in line is what the others leave, worked out by Rust
+  // (#74, TXN-020); nothing is added up here. Latest answer wins.
+  $effect(() => {
+    const key = refillKey;
+    if (key === null) return;
+    const [line, total, parts] = JSON.parse(key) as [number, string, string[]];
+    const mine = ++refillSeq;
+    void call(commands.splitRemainder(total, parts)).then(
+      (r) => {
+        if (mine !== refillSeq || auto?.line !== line) return;
+        const s = d.splits[line];
+        if (!s || s.amount !== auto.value) return;
+        const value = isZeroMoney(r) || r.startsWith("-") !== total.startsWith("-") ? "" : r.replace(/^-/, "");
+        if (value === s.amount) return;
+        s.amount = value;
+        auto = { line, value };
+      },
+      () => {
+        /* the remainder line shows the problem */
+      },
+    );
+  });
+
+  /** Remove a split line; the filled-in one keeps following its line. */
+  function removeSplit(i: number) {
+    d.splits = d.splits.filter((_, j) => j !== i);
+    if (auto === null) return;
+    if (auto.line === i) auto = null;
+    else if (auto.line > i) auto = { ...auto, line: auto.line - 1 };
+  }
+
   function onDateKey(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const next = dateFieldKey(e.key, d.date, listsState.today);
@@ -186,8 +237,14 @@
     }
   }
 
-  async function onPayeeInput() {
-    const text = d.payee.trim();
+  /** Deleting, not typing: no completion is offered (#76). */
+  let completing = false;
+
+  async function onPayeeInput(e: Event) {
+    const typed = d.payee;
+    const text = typed.trim();
+    const input = e.currentTarget as HTMLInputElement;
+    completing = (e as InputEvent).inputType?.startsWith("insert") ?? false;
     if (!text) {
       suggestions = [];
       return;
@@ -196,46 +253,55 @@
       suggestions = await call(commands.payeeSearch(text, 10));
     } catch {
       suggestions = [];
+      return;
     }
+    // Type-ahead (#76): the first match, in its own spelling, with the
+    // part not typed selected, so typing on replaces it.
+    if (!completing || d.payee !== typed || typed !== typed.trimStart()) return;
+    const hit = suggestions.find((p) => p.name.toLowerCase().startsWith(typed.toLowerCase()));
+    if (!hit || hit.name.length <= typed.length) return;
+    d.payee = hit.name;
+    await tick();
+    if (document.activeElement === input) input.setSelectionRange(typed.length, hit.name.length);
   }
 
-  function quickFill(p: Payee) {
-    const before = d.memo;
-    d = applyQuickFill($state.snapshot(d) as Draft, p);
-    if (d.memo !== before) recalledMemo = d.memo;
-  }
-
-  /** QuickFill (PAY-020): only when adding, and only into empty fields. */
-  function onPayeeChange() {
-    if (txn !== null || !bookSettings.value.recall_payees) return;
+  /** A visible payee whose name is the text typed, ignoring case. */
+  function exactPayee(): Payee | null {
     const name = d.payee.trim().toLowerCase();
-    const p =
+    if (!name) return null;
+    return (
       suggestions.find((x) => x.name.toLowerCase() === name) ??
-      listsState.payees.find((x) => x.name.toLowerCase() === name);
-    if (p) quickFill(p);
+      listsState.payees.find((x) => !x.hidden && x.name.toLowerCase() === name) ??
+      null
+    );
   }
 
-  /** Hidden payees are not offered; prefix match, as `payee_search` does. */
-  function uniquePayeeMatch(): Payee | null {
+  /** The payee typed: an exact match (any case), else the only one whose
+   * name starts with the text (#76). Hidden payees are not offered. */
+  function matchedPayee(): Payee | null {
+    const exact = exactPayee();
+    if (exact) return exact;
     const t = d.payee.trim().toLowerCase();
     if (!t) return null;
-    const hits = listsState.payees.filter(
-      (p) => !p.hidden && p.name.toLowerCase().startsWith(t),
-    );
+    const hits = listsState.payees.filter((p) => !p.hidden && p.name.toLowerCase().startsWith(t));
     return hits.length === 1 ? hits[0] : null;
   }
 
-  /**
-   * Tab or Enter on a payee with exactly one memorized match takes it
-   * (QuickFill included) and moves on to the next field (PAY-020).
-   */
-  function onPayeeKey(e: KeyboardEvent) {
-    if ((e.key !== "Tab" && e.key !== "Enter") || e.shiftKey) return;
-    if (!bookSettings.value.recall_payees) return;
-    const p = uniquePayeeMatch();
+  /** Leaving Payee on a known payee: its own spelling, then the offer of
+   * its due scheduled transaction (#76, #77). */
+  function onPayeeChange() {
+    const p = exactPayee();
     if (!p) return;
     d.payee = p.name;
-    if (txn === null) quickFill(p);
+    void offerScheduled(p);
+  }
+
+  /** Tab or Enter on a known payee takes it and moves on (PAY-020, #76). */
+  function onPayeeKey(e: KeyboardEvent) {
+    if ((e.key !== "Tab" && e.key !== "Enter") || e.shiftKey) return;
+    const p = matchedPayee();
+    if (!p) return;
+    d.payee = p.name;
     if (e.key === "Enter") {
       e.preventDefault();
       e.stopPropagation();
@@ -244,6 +310,54 @@
         ?.querySelector<HTMLElement>(".c-pay")
         ?.focus();
     }
+    void offerScheduled(p);
+  }
+
+  /** Whose offer was last made, so Tab then change does not ask twice. */
+  let offered: number | null = null;
+
+  /**
+   * A payee with a due scheduled transaction on this account (#77, REC-110):
+   * ask whether this is it. Yes fills the entry from the schedule and
+   * saving records it entered; No keeps just the name.
+   */
+  async function offerScheduled(p: Payee) {
+    if (txn !== null || occ !== null || offered === p.id) return;
+    offered = p.id;
+    const due = scheduleState.due.filter(
+      (v) =>
+        v.payee === p.id &&
+        v.account === account &&
+        v.status === "pending" &&
+        v.actionable &&
+        !scheduleOnInvestment(v),
+    );
+    if (due.length === 0) return;
+    const what = (v: OccurrenceView) =>
+      `due ${displayDate(v.date)} for ${formatMoney(v.amount).replace(/^-/, "")}${v.estimated ? " (an estimate)" : ""}`;
+    let pick: OccurrenceView | undefined;
+    if (due.length === 1) {
+      const a = await confirmState.choose(`Is this the scheduled payment to ${p.name} ${what(due[0])}?`, ["Yes", "No"]);
+      if (a === "Yes") pick = due[0];
+    } else {
+      const labels = due.map((v) => what(v).replace(/^due/, "Due"));
+      const a = await confirmState.choose(`Is this one of the scheduled payments to ${p.name}?`, [...labels, "None of these"]);
+      pick = a === null ? undefined : due[labels.indexOf(a)];
+    }
+    if (!pick || d.payee !== p.name) return;
+    try {
+      const entry = await call(commands.schedulePrefill(pick.schedule, pick.nominal));
+      await applyPrefill({ entry, schedule: pick.schedule, due: pick.nominal });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /** Cash in or out of an investment account is entered from the
+   * schedule, not here (REC-110). */
+  function scheduleOnInvestment(v: OccurrenceView): boolean {
+    const row = scheduleState.row(v.schedule);
+    return row !== undefined && scheduleState.movesInvestmentCash(row.schedule.fields);
   }
 
   function addSplit() {
@@ -265,6 +379,8 @@
       const clean = sanitizeSumInput(e.currentTarget.value, true);
       if (clean !== e.currentTarget.value) e.currentTarget.value = clean;
       d.splits[i].amount = clean;
+      // Typed in: the line is the user's now.
+      if (auto?.line === i) auto = null;
     };
   }
 
@@ -357,7 +473,9 @@
       const r = await call(commands.splitRemainder(parts.total, parts.parts));
       if (isZeroMoney(r) || r.startsWith("-") !== parts.total.startsWith("-")) return;
       if (d.splits[i] && d.splits[i].amount.trim() === "") {
-        d.splits[i].amount = r.replace(/^-/, "");
+        const value = r.replace(/^-/, "");
+        d.splits[i].amount = value;
+        auto = { line: i, value };
       }
     } catch {
       /* the remainder line shows the problem */
@@ -386,25 +504,48 @@
     focusSplit(i + 1);
   }
 
-  /** The Split button: the category chosen so far becomes the first
-   * split line, which is offered the whole amount. */
-  async function startSplit() {
-    if (isSplit) return;
-    const first = d.category;
-    d.category = SPLIT;
-    d.splits = [{ ...emptySplit(), target: first }, emptySplit()];
-    await tick();
-    await prefill(0);
-    focusSplit(0);
+  /** The book's first split line category (#75), while it exists and
+   * is shown; else null. */
+  function firstSplitTarget(): string | null {
+    const id = bookSettings.value.first_split_category;
+    if (id == null) return null;
+    const cat = listsState.categories.find((c) => c.id === id);
+    return cat && !cat.hidden ? `c:${id}` : null;
   }
 
+  /** Line `i`'s amount, focused with its text selected to type over. */
+  function focusSplitAmount(i: number) {
+    const el = formEl?.querySelector<HTMLInputElement>(`[aria-label="Split ${i + 1} amount"]`);
+    el?.focus();
+    el?.select();
+  }
+
+  /** Open two split lines. With a first split line category set (#75) it
+   * takes line 1, `chosen` moves to line 2, and the cursor goes to line
+   * 1's amount; otherwise `chosen` takes line 1. Line 1 is offered the
+   * whole amount. */
+  async function openSplit(chosen: string) {
+    const lead = firstSplitTarget();
+    d.category = SPLIT;
+    d.splits =
+      lead !== null && lead !== chosen
+        ? [{ ...emptySplit(), target: lead }, { ...emptySplit(), target: chosen }]
+        : [{ ...emptySplit(), target: chosen }, emptySplit()];
+    await tick();
+    await prefill(0);
+    if (lead !== null && lead !== chosen) focusSplitAmount(0);
+    else focusSplit(0);
+  }
+
+  /** The Split button: the category chosen so far goes into the split. */
+  async function startSplit() {
+    if (isSplit) return;
+    await openSplit(d.category);
+  }
+
+  /** --Split-- chosen in Category. */
   async function onCategoryChange() {
-    if (d.category === SPLIT && d.splits.length === 0) {
-      d.splits = [emptySplit(), emptySplit()];
-      await tick();
-      await prefill(0);
-      focusSplit(0);
-    }
+    if (d.category === SPLIT && d.splits.length === 0) await openSplit("");
   }
 
   /** The warnings and the save confirmation the settings ask for
@@ -484,6 +625,7 @@
         );
         savedId = entered.txn;
         occ = null;
+        offered = null;
         await scheduleState.changed();
       } else if (txn === null) {
         savedId = await call(commands.entryCreate(built.entry, name));
@@ -504,7 +646,9 @@
         // Ready for the next one; keep the date for fast entry.
         status = `Saved ${displayDate(built.entry.date)} ${name} ${formatMoney(built.entry.amount)}`;
         d = newDraft(listsState.today, built.entry.date);
+        auto = null;
         recalledMemo = "";
+        offered = null;
         remainder = null;
         await tick();
         // Keep the saved row fully in view, even as this row's height
@@ -525,9 +669,11 @@
   function cancel() {
     error = null;
     occ = null;
+    offered = null;
     status = null;
     if (txn === null) {
       d = newDraft(listsState.today);
+      auto = null;
       recalledMemo = "";
       remainder = null;
     }
@@ -608,7 +754,7 @@
           <input aria-label={`Split ${i + 1} memo`} bind:value={s.memo} onkeydown={(e) => onSplitMemoKey(e, i)} />
           <!-- A transfer line's cleared mark belongs to the other account: set there or by reconciling it. -->
           <span class="c-clr" aria-label={`Split ${i + 1} cleared`}>{splitCleared(s)}</span>
-          <button type="button" tabindex="-1" aria-label={`Remove split ${i + 1}`} onclick={() => (d.splits = d.splits.filter((_, j) => j !== i))}>×</button>
+          <button type="button" tabindex="-1" aria-label={`Remove split ${i + 1}`} onclick={() => removeSplit(i)}>×</button>
         </div>
       {/each}
       <div class="split-foot">

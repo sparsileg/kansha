@@ -88,13 +88,12 @@ know what's moving.
 ## Payees
 
 A payee is created the first time you type a new name in the register.
-Kansha remembers it, with the category, memo, and amount from its
-last use. The next time you type that payee, it fills them in for
-you. This is called a **memorized payee**.
+Kansha offers it again as you type, in any case: `walmart` finds
+`Walmart`. It fills in only the name. A payee with a scheduled bill
+due asks whether this is that bill (see [The Register](register.md)).
 
-Choose **Tools > Memorized Payees** to see the list. Each row shows
-the payee and what its last use would fill in: **Category**, **Memo**,
-and **Amount**. **Show all payees** includes the hidden ones.
+Choose **Tools > Payees** to see the list. **Show hidden payees**
+adds the hidden ones.
 
 Click a payee to:
 
@@ -104,10 +103,9 @@ Click a payee to:
   `Kroger's` joins `Kroger`;
 - **Delete** it, if no transaction uses it.
 
-Settings decides how payees are remembered: whether to recall them
-at all, whether new ones are memorized, whether names are
-capitalized as you type, and whether payees unused for some months
-are dropped (see [Settings and Themes](settings.md)).
+Settings decides whether names are capitalized, and whether only
+payees used in the last few months are offered (see [Settings and
+Themes](settings.md)).
 
 ## Tags
 

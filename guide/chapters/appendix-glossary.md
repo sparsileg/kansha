@@ -52,8 +52,8 @@ away from net worth.
 
 **Lot method.** The rule that picks which lots a sale takes.
 
-**Memorized payee.** A payee Kansha remembers, with the category,
-memo, and amount of its last use, to fill them in next time.
+**Payee completion.** As you type a payee, Kansha finishes the name
+from the payees it knows, in any case.
 
 **Navigation bar.** The row of buttons under the menus.
 

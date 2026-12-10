@@ -80,9 +80,12 @@ today.
 **Num.** Optional.
 
 **Payee.** As you type, Kansha offers the payees that start with what
-you've typed. When you pick one it already knows, it fills in the
-category, memo, and amount from the last time; change any of them as
-needed.
+you've typed, in any case, and finishes the name, the rest selected:
+keep typing to replace it, or Tab to take it. Only the name is filled
+in. If the payee has a scheduled bill due in this account, Kansha
+asks "Is this the scheduled payment to … due … for …?". **Yes** fills
+the transaction in from the schedule, the cursor on the amount, and
+saving it enters that bill. **No** keeps just the name.
 
 **Amount.** Type it in one of the two columns. The amount can be a
 sum: `12.50+3.25` or `3*4.99`. Type `=` or move on, and Kansha works
@@ -141,6 +144,15 @@ Memo, the Add line button, and Remainder showing a check mark.
 Give each part a category or transfer account and an amount. A part
 going the other way, such as the taxes taken out of a paycheck, is
 typed with a leading `-`. **Add line** adds another line.
+
+When you move to an empty line, Kansha fills in what's left. Change
+an earlier line or the total, and that line follows, until you type
+in it.
+
+With **First split line category** set in **Settings > Register**
+(say Tax:Sales), a new split starts with it on line 1 and the cursor
+on its amount. With the Split button, the category you'd chosen moves
+to line 2.
 
 **Remainder** shows what's left to assign. When the lines add up to
 the transaction's amount it shows **✓**; until then, **✗** and the

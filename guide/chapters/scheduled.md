@@ -173,7 +173,8 @@ the month you left it on when you go elsewhere and return.
 Click a day to see what falls on it, and to **Enter**, **Edit**, or
 **Skip** a scheduled one, or make a **New schedule** on that date.
 **Enter** records it and leaves you on the Calendar; for an estimate
-it opens the register instead. **Edit** opens it in the register, to
+it opens the register instead. Entering or skipping the last one
+closes the dialog. **Edit** opens it in the register, to
 change it before saving. To change the whole series, use **Scheduled
 Transactions**.
 

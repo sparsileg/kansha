@@ -66,6 +66,8 @@ beforeEach(() => {
   viewState.reset();
   cleanup();
   vi.clearAllMocks();
+  enterNow.mockReset();
+  skip.mockReset();
   dialogState.schedule = undefined;
   listsState.today = "2026-09-24";
   listsState.payees = [1, 2, 3, 4, 5].map((id) => ({
@@ -118,6 +120,45 @@ describe("Calendar day dialog: Enter and Edit (REC-110)", () => {
     expect(prefill).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeTruthy();
     expect(viewState.current).toBe("insights");
+  });
+
+  it("entering the last one closes the dialog; an earlier one keeps it open (#73)", async () => {
+    occurrences = [item(1, { actionable: true }), item(2, { actionable: true })];
+    // Each Enter records its occurrence: the next read shows it entered.
+    enterNow.mockImplementation((schedule: number) => {
+      occurrences = (occurrences as { schedule: number }[]).map((o) =>
+        o.schedule === schedule ? { ...o, status: "entered", actionable: false, txn: 50 + schedule } : o,
+      );
+    });
+    render(Calendar);
+    const cell = await screen.findByRole("gridcell", { name: displayDate("2026-09-24") });
+    await fireEvent.click(await within(cell).findByText(/Payee 1/));
+    const dialog = await screen.findByRole("dialog");
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(within(dialog).getAllByRole("option")[0].textContent).toContain("Entered"));
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    await fireEvent.click(within(dialog).getAllByRole("option")[1]);
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("skipping the last one closes the dialog too (#73)", async () => {
+    skip.mockImplementation(() => {
+      occurrences = [item(1, { status: "skipped" })];
+    });
+    const dialog = await open();
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a day with nothing left to enter opens and stays open (#73)", async () => {
+    occurrences = [item(1, { status: "entered", txn: 9 })];
+    render(Calendar);
+    const cell = await screen.findByRole("gridcell", { name: displayDate("2026-09-24") });
+    await fireEvent.click(await within(cell).findByText(/Payee 1/));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("option")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeTruthy();
   });
 
   it("Enter on an estimate opens the register prefilled", async () => {

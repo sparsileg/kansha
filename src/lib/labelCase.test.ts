@@ -14,7 +14,7 @@ const PROPER = new Set(["Kansha", "Quicken", "Roth", "Downloads"]);
 // Whole labels that name something whose own name is in Title Case.
 const NAMES = new Set([
   "Net Worth report", // the report's name (Reports menu)
-  "Memorized Payees", // tab named as in the Tools menu
+  "Payees", // tab named as in the Tools menu
   "Balance Adjustment…", // the built-in category (RCN-040)
   "Monthly Avg", // spending card column, as in Quicken (CARD-060)
   "Graph View", // the budget's views, as in Quicken (BUD-040)

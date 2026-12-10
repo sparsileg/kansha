@@ -125,7 +125,8 @@ for a difference you could still find; the transaction it hides may
 matter for taxes.
 :::
 
-**Abandon** throws the session away. Nothing is marked reconciled.
+**Abandon**, on the left of the buttons (Finish is on the right),
+throws the session away. Nothing is marked reconciled.
 Interest or a service charge it entered stays in the register;
 delete it there if you don't want it.
 

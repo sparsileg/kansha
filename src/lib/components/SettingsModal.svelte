@@ -31,6 +31,12 @@
 
   // Edits are kept here until OK; Cancel drops them.
   let s = $state<Settings>({ ...bookSettings.value });
+  /** Visible expense categories by path, for the first split line (#75). */
+  const splitCategories = $derived(
+    listsState.categories
+      .filter((c) => !c.hidden && c.kind === "expense")
+      .sort((a, b) => listsState.categoryPath(a.id).localeCompare(listsState.categoryPath(b.id))),
+  );
 
   let info = $state<BackupInfo | null>(null);
   let error = $state<string | null>(null);
@@ -51,7 +57,7 @@
     ["backup_keep_last", "Backups to keep"],
     ["backup_keep_months", "Months of monthly backups"],
     ["backup_timeout_minutes", "Minutes before a timed backup"],
-    ["purge_payees_months", "Months before a payee is removed"],
+    ["suggest_payees_months", "Suggest payees used in last (months)"],
   ];
 
   /** Store every edit; the dialog closes only when that worked. */
@@ -164,20 +170,19 @@
           <input type="checkbox" bind:checked={s.gray_reconciled} />
         </label>
         <label>
-          <span>Recall memorized payees</span>
-          <input type="checkbox" bind:checked={s.recall_payees} />
-        </label>
-        <label>
           <span>Capitalize payees and categories</span>
           <input type="checkbox" bind:checked={s.capitalize_names} />
         </label>
         <label>
-          <span>Automatically memorize new payees</span>
-          <input type="checkbox" bind:checked={s.auto_memorize_payees} />
+          <span>Suggest payees used in last (months, 0 = all)</span>
+          <input type="number" min="0" max="120" bind:value={s.suggest_payees_months} />
         </label>
         <label>
-          <span>Remove memorized payees not used in last (months, 0 = never)</span>
-          <input type="number" min="0" max="120" bind:value={s.purge_payees_months} />
+          <span>First split line category</span>
+          <select bind:value={s.first_split_category}>
+            <option value={null}>(none)</option>
+            {#each splitCategories as c (c.id)}<option value={c.id}>{listsState.categoryPath(c.id)}</option>{/each}
+          </select>
         </label>
         <label>
           <span>Play a sound when a transaction is entered</span>

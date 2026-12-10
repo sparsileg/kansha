@@ -63,6 +63,8 @@
   });
 
   const sel = $derived(items.find((v) => keyOf(v) === selected));
+  /** Something on the day can still be entered or skipped. */
+  const anyLeft = () => items.some((v) => v.occ != null && v.status === "pending" && v.actionable);
   const canAct = $derived(sel?.occ != null && sel.status === "pending" && sel.actionable);
   const why = $derived(
     sel === undefined
@@ -108,6 +110,8 @@
     try {
       await scheduleState.enterOccurrence(sel.occ);
       await load();
+      // The last one done: nothing is left to do here (#73).
+      if (!error && !anyLeft()) onclose();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -149,6 +153,7 @@
       await call(commands.scheduleSkip(sel.occ.schedule, sel.occ.nominal));
       await scheduleState.changed();
       await load();
+      if (!error && !anyLeft()) onclose();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {

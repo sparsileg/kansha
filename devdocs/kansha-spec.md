@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.130 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.131 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-11-16                                                                                                                                                       |
+| **Last updated**     | 2026-12-10                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -376,20 +376,23 @@ splits into principal and interest and drive the payment reminder
 
 - **PAY-010** [1.0][S] Maintain a payee list built from entered and
   imported transactions.
-- **PAY-020** [1.0][S] **Memorized payees:** a payee may store a
-  default category, tag, memo, and amount. Typing a known payee in the
-  register auto-fills these (equivalent to Quicken QuickFill). The
-  values shown, here and in the Memorized Payees list, are those of the
-  payee's last use (its newest normal, non-investment transaction): its
-  memo, the amount of its first account posting, its category when one
-  category took the whole amount (none for a split or a transfer), and
-  its first tag. The stored defaults only mark a payee as memorized and
-  serve a payee with no transaction (0.6.12).
-- **PAY-025** [1.0][S] Tools > Memorized Payees lists the memorized
-  payees (those with defaults, which REG-120 drops after N unused
-  months) with Category, Memo, and Amount from the last use. "Show all
-  payees" lists the rest. Rename, hide, merge, and delete work from the
-  list; the defaults are not edited there (0.6.12).
+- **PAY-020** [1.0][S] **Payee completion** (0.7.131, #76, #77;
+  replaces QuickFill): typing in Payee offers the visible payees whose
+  name starts with the text, ignoring case (REG-120 limits them). As
+  the user types (not after a deletion), the first one completes the
+  text in its own spelling, the part not typed selected. Tab or Enter
+  takes an exact match, in any case, or else the only payee the text
+  starts; the payee's spelling replaces what was typed. A payee fills
+  in only its name. A payee with a due scheduled transaction on this
+  account (REC-130's list, the next occurrence, not one that moves
+  investment cash) asks "Is this the scheduled payment to X due DATE
+  for AMOUNT?": Yes fills the entry from the schedule, the cursor on
+  the amount, and saving enters the occurrence (REC-110); No keeps just
+  the name. Several ask with a list and None of these. A payee's stored
+  defaults (`default_*`) are kept but no longer used or learned.
+- **PAY-025** [1.0][S] Tools > Payees lists every payee; "Show hidden
+  payees" adds the hidden ones. Rename, hide, merge, and delete work
+  from the list (0.7.131; was Memorized Payees, 0.6.12).
 - **PAY-030** [1.0][S] Rename and merge payees (with audit logging).
 - **PAY-040** **[Withdrawn]** (0.7.121) Payee renaming rules for
   imported transactions (e.g., "COSTCO WHSE #1234" → "Costco").
@@ -427,7 +430,10 @@ splits into principal and interest and drive the payment reminder
   multiple categories and/or transfers, each line with its own amount,
   category, tag, and memo. Split lines must sum to the transaction
   total; the UI must show any unassigned remainder and prevent saving
-  until it is resolved.
+  until it is resolved. A line the app filled with what was left
+  follows the total and the other lines, worked out by Rust, until
+  the user types in it; when nothing is left it goes empty (0.7.131,
+  #74).
 - **TXN-030** [1.0][S] **Transfers:** a transfer between two Kansha
   accounts is a single transaction appearing in both
   registers. Editing either side updates both; deleting either side
@@ -496,8 +502,8 @@ splits into principal and interest and drive the payment reminder
   rounded to cents half-even once, at the end. The memo (a split line's
   own) gains the original amount and rate, "EUR 85.00 @ 1.1193", after
   anything already there, with the rate's date in parentheses if it is
-  not the transaction's. A memo QuickFill recalled (PAY-020) and left
-  unchanged is replaced instead (0.7.114). Changing the date afterwards
+  not the transaction's. A memo a scheduled transaction filled in
+  (PAY-020) and left unchanged is replaced instead (0.7.114). Changing the date afterwards
   changes nothing. USD needs no rate and adds no note. With "Allow currency rate lookup
   (internet)" off, no connection, or an unknown code, the field shows
   an error and keeps what was typed, and the transaction cannot be
@@ -514,7 +520,12 @@ splits into principal and interest and drive the payment reminder
   on its line (the Tag filter still finds a split by a line's tag). A
   Split button (two arrows forking up from one point) before Enter turns the
   entry into a split, the category chosen so far becoming its first
-  line; it is off while the split lines are open.
+  line; it is off while the split lines are open. With "First split
+  line category" set (Settings > Register; default none), a new
+  split's line 1 has that category and the cursor goes to its amount,
+  selected: --Split-- in Category leaves line 2 empty, and the Split
+  button puts the category chosen so far on line 2 (0.7.131, #75). A
+  hidden or deleted category is not used.
 - **REG-060** [1.0][S] Footer shows current balance, cleared balance,
   and (for credit cards) available credit.
 - **REG-070** [1.0][S] Future-dated transactions are visually
@@ -538,18 +549,16 @@ splits into principal and interest and drive the payment reminder
   first), as is a move to the transfer's other side; another side
   reconciled asks first (TXN-050). One audited change; Edit > Undo
   puts it back (UI-060). The register stays on this account.
-- **REG-100** [1.0][S] Settings > Register: "Recall memorized payees"
-  (default on) turns on QuickFill from a memorized payee (PAY-020);
-  "Automatically memorize new payees" (default on) turns on learning a
-  new payee's defaults from its first transaction.
+- **REG-100** **[Withdrawn]** (0.7.131) "Recall memorized payees" and
+  "Automatically memorize new payees": QuickFill is gone (PAY-020).
 - **REG-110** [1.0][S] "Capitalize payees and categories" (default off)
   upper-cases the first letter of each word of a payee or category name
   as it is saved; the rest of each word stays as typed.
-- **REG-120** [1.0][S] "Remove memorized payees not used in last N
-  months" (default 0 = never): when a book opens, a payee with
-  memorized defaults, made before the cutoff and not on any transaction
-  since, loses those defaults. The payee stays, so old transactions keep
-  their names.
+- **REG-120** [1.0][S] "Suggest payees used in last N months" (default
+  0 = all): payee completion (PAY-020) offers only payees on a
+  transaction dated on or after N months before today, added since
+  then, or with a schedule. Nothing is removed (0.7.131; was removing
+  memorized defaults).
 - **REG-130** [1.0][S] Settings > Notifications: warn, with a choice to
   save anyway, when a transaction is dated more than 30 days before
   or after today (default on; 0.7.113, was 7 days before; 0.7.47, was
@@ -760,7 +769,8 @@ common patterns.
   occurrence there prefilled to change it before saving, and otherwise
   its schedule (0.7.113; a series is changed from Scheduled
   Transactions or the Loan screen). A double click is Edit, so it
-  records nothing. The month fills the window's
+  records nothing. Entering or skipping the day's last open
+  occurrence closes the dialog (0.7.131, #73). The month fills the window's
   width and height; there is no day panel beside it (0.6.2).
 - **CAL-040** [1.0][S] Filter the calendar by account(s). The Account
   list offers All accounts and the open spending accounts: Checking,
@@ -796,6 +806,11 @@ common patterns.
      and the difference from the statement.
   4. **Finish** is enabled only when the difference is zero; on
      finish, all checked items become Reconciled (R).
+
+  The actions read, left to right, Abandon, Balance Adjustment…, New,
+  Finish (0.7.131, #72). A date typed in the start form or the session
+  completes as the register's do (1/31 → 01/31 of this year) when the
+  field is left (#71).
 - **RCN-030** [1.0][S] The opening balance shown at reconciliation
   start must equal the prior statement's ending balance. If it doesn't
   (because a reconciled transaction was changed), the app shows which
@@ -2382,8 +2397,8 @@ platform has one.
   week, startup view, account list side, show cents in account bar
   balances (ACCT-240). Data: integrity check at
   startup, Due soon look-ahead days. Investments: stale price days,
-  lot method, price download. Register: REG-036, REG-070, REG-100 …
-  REG-120, SET-090.
+  lot method, price download. Register: REG-036, REG-070, REG-110,
+  REG-120, REG-050 (first split line category), SET-090.
   Notifications: REG-130 … REG-160. Backups: SET-050.
 - **SET-070** [1.0][S] Settings are stored in the book's database
   (`setting` table; portable with the data and restored with it),
@@ -3004,10 +3019,11 @@ Modeling choices that affect other sections:
   the account with a running balance in date order, then filters,
   sorts, and pages, so the balance never depends on filters or
   sort. Category filter includes subcategories and any split line.
-- **Payee memorization (PAY-020):** a payee with no defaults learns
-  them from its first saved entry; existing defaults are never
-  overwritten silently (AUD-030). New payee names are created in the
-  same transaction as the entry.
+- **Payee completion (PAY-020, REG-120):** `payee_search` matches the
+  prefix ignoring case and, with the setting, keeps payees used or
+  added since the cutoff or with a schedule. Nothing is memorized
+  (0.7.131). New payee names are created in the same transaction as
+  the entry.
 - **Audit view (AUD-020):** the `audit` module turns before/after JSON
   into per-field changes for display.
 - **Merges in transaction history (AUD-020, AUD-030):** merging a
@@ -3464,7 +3480,10 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   items on a red band (CAL-010), and Reconcile checks without the
   lag (RCN-080) go in as 0.94.0 (Stan, 2026-11-15). Exception: the
   entry sound setting (SET-090) goes in as 0.95.0 (Stan,
-  2026-11-16). Fixes to how
+  2026-11-16). Exception: issues #71–#77 (Reconcile dates and
+  buttons, the Calendar day dialog closing, the split line that
+  follows, the first split line category, payee completion replacing
+  QuickFill) go in as 0.96.0 (Stan, 2026-12-10). Fixes to how
   releases are built and downloaded also go in at once (Stan,
   2026-11-04).
 - Database schema has its own version number; migrations run
@@ -3600,6 +3619,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.131 | 2026-12-10 | #71–#77, released as 0.96.0 (§21 exception). RCN-020: Reconcile dates complete on leaving the field (#71); actions mirrored to Abandon, Balance Adjustment…, New, Finish (#72). CAL-030: entering or skipping the last open occurrence closes the day dialog (#73). TXN-020: the filled-in split line follows the other lines and the total (#74). REG-050: setting "First split line category" (#75). PAY-020: payee completion replaces QuickFill: any case, type-ahead, exact match wins, the payee fills only its name, and a payee with a due schedule asks whether this is it (#76, #77). PAY-025: Tools > Payees lists every payee. REG-100 withdrawn. REG-120: "Suggest payees used in last N months" filters completion instead of removing defaults. No schema change. **API change:** `Settings` loses `recall_payees`, `auto_memorize_payees`, `purge_payees_months` and gains `suggest_payees_months`, `first_split_category`; command `payees_forget_stale` removed; `payee_search` applies REG-120. |
 | 0.7.130 | 2026-11-16 | SET-090: setting "Play a sound when a transaction is entered" (Register, default off): a short ding when a transaction is saved in a register, new or edited, or entered from a reminder; the sound output starts when the book opens, so the first ding is not late. SET-080 Register list gains it. §21: the freeze lifted for it, released as 0.95.0. No schema change. **API change:** `Settings.entry_sound`. |
 | 0.7.129 | 2026-11-15 | REG-070: the today line has no "Today" label (it covered the last amount). CAL-010: an overdue item is white on a solid dark red band, OVERDUE kept; new theme colors `--alert-bg`, `--alert-fg`, 4.5:1 or better in every theme. RCN-080: a click on a row shows its check at once and saves after the double-click wait; checks save in order and none is dropped while one saves; a check no longer reads the account bar or the register again (the register reads its marks when next shown). §21: the freeze lifted for these, released as 0.94.0. No schema change. No API change. |
 | 0.7.128 | 2026-11-14 | NFR-080 (#18): open dropdown lists follow the theme on Linux. Checked in WebKitGTK 2.52: the open list is a GTK popup (a window holding a tree view) in the system's GTK colors and font size; the page's CSS and GTK's dark preference do not reach it. The app now loads a GTK style sheet with the theme's option colors, selection colors, and font size whenever the theme, font, or size changes (the font size applies to every GTK list so the popup is sized for it). §23: the known gap removed. No schema change. **API change:** new command `popup_colors`, new type `PopupColors`. |

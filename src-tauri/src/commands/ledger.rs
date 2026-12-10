@@ -91,8 +91,7 @@ pub fn entry_get(state: State<'_, AppState>, txn: TxnId, account: AccountId) -> 
 
 /// Save a new transaction. `payee_name`, when given, is looked up (or
 /// created) in the same transaction and replaces `entry.payee`; an empty
-/// name clears the payee. A first-time payee learns its defaults
-/// (PAY-020). Returns the new transaction ID.
+/// name clears the payee. Returns the new transaction ID.
 #[tauri::command]
 #[specta::specta]
 pub fn entry_create(
@@ -106,7 +105,6 @@ pub fn entry_create(
         |tx| {
             resolve_payee(tx, &mut entry, payee_name.as_deref())?;
             let txn = ledger::create_entry(tx, &entry)?;
-            ledger::memorize_payee(tx, &entry)?;
             Ok(txn.id)
         },
         |id| *id,
@@ -146,15 +144,6 @@ pub fn entry_warnings(
     txn: Option<TxnId>,
 ) -> CmdResult<Vec<EntryWarning>> {
     state.read(|db, today| ledger::entry_warnings(db.conn(), today, &entry, txn))
-}
-
-/// Forget memorized payees not used lately, per the setting (REG-120);
-/// returns how many were cleared. Runs when a book opens.
-#[tauri::command]
-#[specta::specta]
-pub fn payees_forget_stale(state: State<'_, AppState>) -> CmdResult<usize> {
-    let today = state.clock().today();
-    state.write(|tx| ledger::forget_stale_payees(tx, today))
 }
 
 fn resolve_payee(tx: &Tx<'_>, entry: &mut Entry, name: Option<&str>) -> kansha_core::Result<()> {

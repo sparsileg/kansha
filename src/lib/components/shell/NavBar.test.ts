@@ -71,7 +71,7 @@ describe("NavBar contents come from the setting", () => {
     settingsState.setNavItems(["account:4", "tools.calendar", "tools.payees"]);
     render(NavBar);
     const names = screen.getAllByRole("button").map((b) => b.textContent?.trim() || b.getAttribute("aria-label"));
-    expect(names).toEqual(["Back", "Forward", "Checking", "Calendar", "Memorized Payees"]);
+    expect(names).toEqual(["Back", "Forward", "Checking", "Calendar", "Payees"]);
   });
 
   it("clicking an account item opens that account", async () => {
