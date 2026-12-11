@@ -407,7 +407,7 @@
   />
 {/if}
 {#if custom}
-  <Modal title="Custom dates" onclose={() => (custom = null)}>
+  <Modal help="reports/customize" title="Custom dates" onclose={() => (custom = null)}>
     <form class="save custom" onsubmit={applyCustom}>
       <div class="dates">
         <span>From:</span>
@@ -425,7 +425,7 @@
   </Modal>
 {/if}
 {#if pdfOpen}
-  <Modal title="Save PDF" onclose={() => (pdfOpen = false)}>
+  <Modal help="reports/printing" title="Save PDF" onclose={() => (pdfOpen = false)}>
     <div class="save">
       <fieldset class="orient">
         <legend>Orientation</legend>
@@ -441,7 +441,7 @@
   </Modal>
 {/if}
 {#if saving}
-  <Modal title={saving === "as" ? "Save report as" : "Save report"} onclose={cancelSave}>
+  <Modal help="reports/saved-reports" title={saving === "as" ? "Save report as" : "Save report"} onclose={cancelSave}>
     <form class="save" onsubmit={doSave}>
       <label>Name <input bind:value={saveName} maxlength="80" required /></label>
       {#if saveError}<p class="err" role="alert">{saveError}</p>{/if}

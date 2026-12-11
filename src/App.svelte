@@ -9,6 +9,8 @@
   import AccountModal from "./lib/components/AccountModal.svelte";
   import LoanModal from "./lib/components/LoanModal.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
+  import HelpPopup from "./lib/components/HelpPopup.svelte";
+  import { helpPopup } from "./lib/state/helpPopup.svelte";
   import DueDialog from "./lib/components/DueDialog.svelte";
   import ReviewEntries from "./lib/components/entries/ReviewEntries.svelte";
   import HistoryModal from "./lib/components/HistoryModal.svelte";
@@ -34,7 +36,7 @@
   import MenuBar from "./lib/components/shell/MenuBar.svelte";
   import NavBar from "./lib/components/shell/NavBar.svelte";
   import ThemePicker from "./lib/components/shell/ThemePicker.svelte";
-  import { openGuideView, runAction, undoLast } from "./lib/shell/actions";
+  import { openHelp, runAction, undoLast } from "./lib/shell/actions";
   import DbKeyModal from "./lib/components/backup/DbKeyModal.svelte";
   import PassphraseModal from "./lib/components/backup/PassphraseModal.svelte";
   import RestoreModal from "./lib/components/backup/RestoreModal.svelte";
@@ -80,7 +82,7 @@
   onMount(() => selectOnFocus(document));
   onMount(() => installUndoKey(document, () => void undoLast()));
   onMount(() => installFindKey(document));
-  onMount(() => installHelpKey(document, openGuideView));
+  onMount(() => installHelpKey(document, openHelp));
   // Entries from the command line wait in the book's inbox: read it
   // when files arrive (the app watches it) and whenever the window gets
   // focus (CLI-040).
@@ -277,6 +279,8 @@
   <Dock />
 </div>
 {/if}
+<!-- Over everything, the start screen and dialogs too (#86). -->
+{#if helpPopup.isOpen}<HelpPopup />{/if}
 
 <style>
   /* Global element styles are in src/css/base.css; colors and the font

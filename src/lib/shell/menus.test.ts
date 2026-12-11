@@ -34,7 +34,7 @@ describe("menu definitions", () => {
     ]);
     expect(sub("Tax")).toEqual(["Capital Gains", "Tax Schedule", "Tax Summary"]);
     expect(MENUS[4].items.map((i) => i.label)).toEqual(["Create Budget…"]);
-    expect(MENUS[5].items.map((i) => i.label)).toEqual(["User's Guide (F1)", "User's Guide (PDF)", "About Kansha"]);
+    expect(MENUS[5].items.map((i) => i.label)).toEqual(["Help for this screen (F1)", "User's Guide", "User's Guide (PDF)", "About Kansha"]);
   });
 
   it("Saved Reports lists each folder's reports by name, then Manage", () => {

@@ -32,7 +32,7 @@
   }
 </script>
 
-<Modal title="Change backup passphrase" {onclose}>
+<Modal help="backups/backup-tools" title="Change backup passphrase" {onclose}>
   {#if done}
     <p role="status">
       <strong>✓ Passphrase changed.</strong> Backups made from now on use the new one; older backups still need the

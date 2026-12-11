@@ -98,7 +98,7 @@
   {/if}
 {/snippet}
 
-<Modal title="Restore from backup" wide onclose={cancel}>
+<Modal help="backups/restore" title="Restore from backup" wide onclose={cancel}>
   {#if !preview}
     <p>
       Choose a Kansha backup (.zip). The current book is backed up first and nothing is replaced until you

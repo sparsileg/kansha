@@ -66,7 +66,7 @@
   }
 </script>
 
-<Modal {title} wide {onclose}>
+<Modal help="insights/the-cards" {title} wide {onclose}>
   <form onsubmit={save}>
     <label class="name">
       <span>Name</span>

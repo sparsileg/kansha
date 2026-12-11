@@ -240,15 +240,26 @@ dates, **Payee**, **Category**, **Tag**, and **Cleared** (All,
 Unmarked, Cleared, or Reconciled). **Clear all** shows everything
 again.
 
-## Find and Replace
+## Search Every Account
 
 **Ctrl+F**, or **Edit > Find**, puts the cursor in the search box on
-the navigation bar. It finds transactions in every account by payee,
-category, memo, note, check number, account name, or amount.
-Click a result to go to it in its register. When a word matches a
-line of a split, that line is listed under its transaction; click
-the line to open the transaction with its split showing and the
-matching line ringed.
+the navigation bar. Type and press **Enter**: the Search screen lists
+the transactions whose payee, category, memo, note, check number,
+account name, or amount matches, newest first, with how many matched.
+When there are very many, the newest are shown; add a word to narrow
+the search.
+
+In a register, tick **This account** beside the box to search only
+that account; **Search all accounts** on the Search screen widens it
+again.
+
+Click a result to go to it in its register, selected. When a word
+matches a line of a split, that line is listed under its
+transaction; click the line to open the transaction with its split
+showing and the matching line ringed. **Back** returns to the
+results.
+
+## Find and Replace
 
 **Edit > Find/Replace…** finds transactions that match one or more
 conditions and changes them all at once:

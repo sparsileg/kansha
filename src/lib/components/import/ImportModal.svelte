@@ -216,7 +216,7 @@
   let rolledBack = $state<string | null>(null);
 </script>
 
-<Modal title="Import from Quicken" fit onclose={cancel}>
+<Modal help="coming-from-quicken/import-the-file" title="Import from Quicken" fit onclose={cancel}>
   {#if batches}
     <h3>Past imports</h3>
     {#if batches.length === 0}<p>None yet.</p>{/if}

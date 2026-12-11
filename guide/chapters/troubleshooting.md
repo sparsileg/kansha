@@ -119,6 +119,9 @@ list of recent books start fresh too; the books aren't touched.
 
 ## Still Stuck
 
+Press **F1** on the screen or in the dialog that puzzles you: the
+part of this guide about it opens over it.
+
 **File > Integrity Check** checks the whole book and lists anything
 wrong. If it finds something you can't fix, restore the last backup
 from before the problem started.

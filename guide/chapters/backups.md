@@ -137,15 +137,18 @@ Or copy the book's two files, `.db` and `.key`, and open them with
 balances, each holding's shares equal its open lots, lots keep their
 cost basis, and nothing points at something that isn't there. It
 only looks; it changes nothing. It ends with **No problems found.**
-or a list of what's wrong. **Settings > Data** can run it each time
-the book opens.
+or a list of what's wrong. Below that it shows how much room the
+change history (see History, next) takes: its number of entries, its
+size, and its share of the book. **Settings > Data** can run it each
+time the book opens.
 
 ## History
 
 Every change to the book is recorded. **History…**, in a register's
 right-click menu, the investment entry dialog, or the account
 dialog, lists a transaction's or account's changes: the **Field**,
-the value **Before**, and the value **After**.
+the value **Before**, and the value **After**. **File > Integrity
+Check** shows how much room the record takes.
 
 ## New Books and Year-End
 

@@ -55,7 +55,7 @@
   }
 </script>
 
-<Modal title="Export CSV — {account.name}" {onclose}>
+<Modal help="investments/export-to-check-against-your-broker" title="Export CSV — {account.name}" {onclose}>
   <form onsubmit={exportCsv}>
     <label>
       Date range

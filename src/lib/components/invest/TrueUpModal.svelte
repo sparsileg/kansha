@@ -87,7 +87,7 @@
   }
 </script>
 
-<Modal title="True up lots" {onclose} wide>
+<Modal help="investments/matching-your-broker" title="True up lots" {onclose} wide>
   <div class="tu">
     <p class="note">
       Sets one holding's open lots to the broker's cost basis list as of the true-up date. Lots that match are kept; the

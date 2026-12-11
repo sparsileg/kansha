@@ -4,7 +4,7 @@
 
 | Key | What it does |
 |:---|:---|
-| F1 | Open the User's Guide at this screen's part |
+| F1 | Help for this screen or dialog; again, closes the help |
 | Ctrl+Z | Undo the last register change |
 | Ctrl+F | Go to the search box (in the guide, the guide's) |
 | Escape | Close a dialog or menu |

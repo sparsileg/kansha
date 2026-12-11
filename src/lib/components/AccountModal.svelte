@@ -170,7 +170,7 @@
   }
 </script>
 
-<Modal
+<Modal help="accounts/add-an-account"
   title={isNew ? "New account" : `Edit account: ${account?.name}`}
   onclose={() => dialogState.closeAccount()}
 >

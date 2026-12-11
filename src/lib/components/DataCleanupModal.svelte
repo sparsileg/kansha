@@ -50,7 +50,7 @@
   }
 </script>
 
-<Modal title="Data Cleanup" {onclose}>
+<Modal help="categories/cleaning-up-unused-payees" title="Data Cleanup" {onclose}>
   <div class="cleanup">
     <div class="action">
       <label>

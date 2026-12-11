@@ -1,14 +1,15 @@
 // F1 knows where you are (#87): the guide section for the view or
-// window showing now. The ? buttons (#86) are to use this table too.
+// window showing now, or for the dialog open (#86: Modal's `help`).
 
 import { BUDGET_WINDOW } from "../state/budget.svelte";
 import { listsState } from "../state/lists.svelte";
 import { REPORT_WINDOW } from "../state/reports.svelte";
 import { viewState } from "../state/view.svelte";
 import { windowState } from "../state/windows.svelte";
+import type { PanelKind } from "../shell/panels";
 
-/** Windows by kind. */
-const WINDOWS: Record<string, string> = {
+/** Windows by kind: every kind has a section (the type says so). */
+const WINDOWS: Record<PanelKind | typeof BUDGET_WINDOW | typeof REPORT_WINDOW, string> = {
   reconcile: "reconciling",
   scheduled: "scheduled/reminders",
   calendar: "scheduled/the-calendar",
@@ -32,6 +33,13 @@ const REGISTERS = {
   loan: "loans",
 };
 
+/** The Search screen's section. */
+const SEARCH = "register/search-every-account";
+/** The start screen's section (no book open). */
+export const START = "getting-started/opening-kansha-each-day";
+/** Where help opens when nothing else fits: never, the tests say. */
+export const INTRODUCTION = "introduction";
+
 /** Every section the table names: a test checks each is in the guide. */
 export const HELP_SECTIONS: string[] = [
   ...Object.values(WINDOWS),
@@ -39,10 +47,20 @@ export const HELP_SECTIONS: string[] = [
   ...Object.values(REGISTERS),
   "insights",
   "settings/settings",
+  SEARCH,
+  START,
+  INTRODUCTION,
 ];
 
-/** The section for where the reader is; null when none fits (the
- * Search view, the Guide view itself). */
+/** The guide section of the dialog in front, if it names one (Modal's
+ * `help`, #86): the last open dialog in the page that has one. */
+export function dialogHelp(root: Document): string | null {
+  const named = [...root.querySelectorAll<HTMLElement>('[role="dialog"][data-help]')];
+  return named.at(-1)?.dataset.help ?? null;
+}
+
+/** The section for where the reader is; null in the Guide view itself
+ * (and for a window kind not in the table, which the types forbid). */
 export function helpSection(): string | null {
   switch (viewState.current) {
     case "account": {
@@ -53,7 +71,7 @@ export function helpSection(): string | null {
     }
     case "window": {
       const kind = windowState.shownKind;
-      return kind ? (WINDOWS[kind] ?? null) : null;
+      return kind ? (WINDOWS[kind as keyof typeof WINDOWS] ?? null) : null;
     }
     case "manage":
       return MANAGE_TABS[viewState.params.tab ?? "payees"] ?? null;
@@ -62,6 +80,7 @@ export function helpSection(): string | null {
     case "settings":
       return "settings/settings";
     case "search":
+      return SEARCH;
     case "guide":
       return null;
   }

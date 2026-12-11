@@ -74,7 +74,7 @@
   }
 </script>
 
-<Modal title="Import prices" {onclose} wide>
+<Modal help="investments/prices" title="Import prices" {onclose} wide>
   <div class="imp">
     <p class="note">
       One price per line: ticker, price, and optionally a date as MM/DD/YYYY, separated by a comma or spaces. Lines without a date take the

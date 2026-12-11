@@ -70,7 +70,7 @@
   }
 </script>
 
-<Modal title="Seed lots from CSV" {onclose} wide>
+<Modal help="investments/matching-your-broker" title="Seed lots from CSV" {onclose} wide>
   <div class="csv">
     <p class="note">
         One row per lot. Columns: account, security (ticker or name), acquired, quantity, cost basis. Each lot becomes a Shares Added transaction on the seeding date and keeps its acquisition date.

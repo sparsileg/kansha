@@ -134,7 +134,8 @@ export const MENUS: Menu[] = [
     items: [
       // The guide inside the app (#84); the PDF is the same guide to
       // print or save.
-      { id: "help.guide", label: "User's Guide (F1)" },
+      { id: "help.context", label: "Help for this screen (F1)" },
+      { id: "help.guide", label: "User's Guide" },
       { id: "help.guide_pdf", label: "User's Guide (PDF)" },
       { id: "help.about", label: "About Kansha", divider: true },
     ],

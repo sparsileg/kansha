@@ -147,7 +147,7 @@
   }
 </script>
 
-<Modal {title} {onclose} wide>
+<Modal help="insights/spending-cards" {title} {onclose} wide>
   <form onsubmit={save}>
     <div class="name">
       <label class="name grow">

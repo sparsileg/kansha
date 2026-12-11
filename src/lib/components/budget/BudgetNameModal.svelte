@@ -43,7 +43,7 @@
   }
 </script>
 
-<Modal title={TITLES[naming.mode]} onclose={close}>
+<Modal help="budgets/create-a-budget" title={TITLES[naming.mode]} onclose={close}>
   <form onsubmit={save}>
     <label class="name">
       <span>Name</span>

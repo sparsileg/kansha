@@ -47,7 +47,7 @@
   }
 </script>
 
-<Modal title="Arrange accounts" onclose={onclose}>
+<Modal help="accounts/the-accounts-panel" title="Arrange accounts" onclose={onclose}>
   <div class="sections">
     {#each sections as s, si (s.section)}
       <section aria-labelledby={`arr-${s.section}`}>

@@ -27,6 +27,7 @@ const NAMES = new Set([
   "Fix the names marked ⚠ first (Edit)", // the Edit button's name
   "Data Cleanup", // the dialog, named as in the Edit menu (PAY-035)
   "Previous match (Shift+Enter)", // key names (#90)
+  "Open in the User's Guide", // the guide's name (#86)
   "Next match (Enter)",
 ]);
 

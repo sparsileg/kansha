@@ -245,7 +245,7 @@
   }
 </script>
 
-<Modal title="Customize {meta.name}" {onclose} wide>
+<Modal help="reports/customize" title="Customize {meta.name}" {onclose} wide>
   <form onsubmit={save}>
     <div class="range">
       <label>

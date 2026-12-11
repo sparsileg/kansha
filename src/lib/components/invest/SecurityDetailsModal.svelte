@@ -212,7 +212,7 @@
   const accountName = (a: number) => listsState.account(a)?.name ?? `#${a}`;
 </script>
 
-<Modal title="Security details" fit {onclose}>
+<Modal help="investments/securities" title="Security details" fit {onclose}>
   <label class="pick">
     <select aria-label="Security" value={String(id)} onchange={(e) => pick(Number(e.currentTarget.value))}>
       {#each investState.securities.filter((x) => !x.hidden || x.id === id) as x (x.id)}

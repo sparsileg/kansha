@@ -37,7 +37,7 @@
   }
 </script>
 
-<Modal title="Rename book" {onclose}>
+<Modal help="backups/new-books-and-year-end" title="Rename book" {onclose}>
   <form onsubmit={rename}>
     <label><span>New name</span><input bind:value={name} autocomplete="off" /></label>
     <p class="msg note">

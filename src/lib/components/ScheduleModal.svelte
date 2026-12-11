@@ -132,7 +132,7 @@
   }
 </script>
 
-<Modal
+<Modal help="scheduled/make-a-schedule"
   title={editing ? "Edit scheduled transaction" : "New scheduled transaction"}
   wide
   onclose={() => (dialogState.schedule = undefined)}

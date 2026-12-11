@@ -146,7 +146,7 @@
   {/if}
 {/snippet}
 
-<Modal title="Review entries" fit onclose={close}>
+<Modal help="command-line/review-entries" title="Review entries" fit onclose={close}>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if entriesState.error}<p class="err" role="alert">{entriesState.error}</p>{/if}
   {#if entries.length === 0}

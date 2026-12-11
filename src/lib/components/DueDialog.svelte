@@ -24,7 +24,7 @@
   );
 </script>
 
-<Modal title="Due and overdue" wide onclose={() => (dialogState.due = false)}>
+<Modal help="scheduled/due-and-overdue" title="Due and overdue" wide onclose={() => (dialogState.due = false)}>
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if nothing}<p>Nothing is due.</p>{/if}
 

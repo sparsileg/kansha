@@ -354,7 +354,7 @@
     {:else if at}
       {#key `${at.chapter.id}\u0000${marks.join("\u0000")}`}
         <!-- Links move within the guide; each link is a keyboard target itself. -->
-        <div class="doc" role="presentation" onclick={(e) => void onLink(e)}>
+        <div class="doc guide-doc" role="presentation" onclick={(e) => void onLink(e)}>
           <!-- The guide's own HTML, built from its Markdown (guide-json.lua). -->
           {@html at.chapter.html}
         </div>
@@ -467,79 +467,11 @@
     max-width: 46rem;
     line-height: 1.5;
   }
-  .doc :global(h1) {
-    font-size: var(--fs-title);
-  }
-  .doc :global(h2) {
-    font-size: var(--fs-heading);
-    margin-top: 1.6em;
-    border-bottom: 1px solid var(--line-soft);
-  }
-  .doc :global(h3) {
-    font-size: var(--fs-ui);
-    margin-top: 1.3em;
-  }
-  .doc :global(a) {
-    color: inherit;
-    text-decoration: underline;
-    cursor: pointer;
-  }
-  .doc :global(.callout) {
-    border: 1px solid var(--line);
-    border-left-width: 4px;
-    background: var(--row-alt);
-    padding: 0.2rem 0.9rem;
-    margin: 1rem 0;
-  }
-  .doc :global(.callout-title) {
-    font-weight: 700;
-    margin-bottom: 0.2rem;
-  }
-  .doc :global(figure.shot) {
-    margin: 1.2rem 0;
-  }
-  .doc :global(figure.shot img) {
-    max-width: 100%;
-    max-height: 32rem;
-    border: 1px solid var(--line);
-  }
-  .doc :global(figcaption) {
-    font-size: var(--fs-small);
-    opacity: 0.85;
-  }
-  .doc :global(figcaption p) {
-    margin: 0.2rem 0;
-  }
-  .doc :global(table) {
-    border-collapse: collapse;
-    margin: 0.8rem 0;
-  }
-  .doc :global(th),
-  .doc :global(td) {
-    border-bottom: 1px solid var(--line-soft);
-    padding: 0.25rem 0.6rem;
-    text-align: left;
-    vertical-align: top;
-  }
-  .doc :global(th) {
-    background: var(--head-bg);
-    color: var(--head-fg);
-  }
-  .doc :global(code),
-  .doc :global(kbd) {
-    font-family: ui-monospace, "DejaVu Sans Mono", monospace;
-    font-size: var(--fs-register);
-  }
-  mark,
-  .doc :global(mark) {
+  /* The snippets' marks; the chapter's are in css/guide.css. */
+  mark {
     background: var(--sel-bg);
     color: var(--sel-fg);
     outline: 1px solid var(--fg);
-  }
-  /* #90: the match stepped to now, apart from the other marks. */
-  .doc :global(mark.now) {
-    outline: 3px solid var(--focus-ring);
-    font-weight: 700;
   }
   .zoomable .doc :global(figure.shot img) {
     cursor: zoom-in;

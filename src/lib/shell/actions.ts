@@ -15,7 +15,8 @@ import { registerState } from "../state/register.svelte";
 import { statusState, type StatusKind } from "../state/status.svelte";
 import { viewState } from "../state/view.svelte";
 import { focusSearch } from "../ui/findKey";
-import { helpSection } from "../guide/context";
+import { dialogHelp, helpSection, INTRODUCTION, START } from "../guide/context";
+import { helpPopup } from "../state/helpPopup.svelte";
 import { exitApp, openAccount, openInsights, openReconcile } from "./nav";
 import { openPanel } from "./panels";
 import { windowState } from "../state/windows.svelte";
@@ -74,6 +75,9 @@ export function runAction(id: string): void {
         break;
       case "file.exit":
         void exitApp();
+        break;
+      case "help.context":
+        openHelp();
         break;
       case "help.guide":
         openGuideView();
@@ -180,8 +184,24 @@ export async function exportNames(): Promise<void> {
   }
 }
 
-/** Help > User's Guide and F1 (#84): the guide inside the app, at the
- * section for where the reader is (#87); else where it was last left. */
+/** F1 and Help > Help for this screen (#86): the help popup, at the
+ * section of the dialog open, else for where the reader is (#87). In
+ * the Guide view, with no dialog, there is nothing to add. F1 again
+ * closes it. */
+export function openHelp(): void {
+  if (helpPopup.isOpen) {
+    helpPopup.close();
+    return;
+  }
+  const overDialog = document.querySelector('[aria-modal="true"]') !== null;
+  const section = dialogHelp(document) ?? (bookState.open ? helpSection() : START);
+  if (section === null && !overDialog && viewState.current === "guide") return;
+  // No way out to the Guide view over a dialog, or with no book open.
+  helpPopup.open(section ?? INTRODUCTION, overDialog || !bookState.open);
+}
+
+/** Help > User's Guide (#84): the guide inside the app, at the section
+ * for where the reader is (#87); else where it was last left. */
 export function openGuideView(): void {
   if (viewState.current === "guide") return;
   const here = helpSection();

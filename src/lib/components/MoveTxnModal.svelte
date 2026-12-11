@@ -35,7 +35,7 @@
   }
 </script>
 
-<Modal title="Move transaction" {onclose}>
+<Modal help="register/change-a-transaction" title="Move transaction" {onclose}>
   <form onsubmit={save}>
     {#if targets.length === 0}
       <p>No other open checking, savings, cash, or credit card account.</p>

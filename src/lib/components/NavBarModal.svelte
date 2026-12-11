@@ -45,7 +45,7 @@
   }
 </script>
 
-<Modal title="Navigation bar" wide onclose={() => (dialogState.navbar = false)}>
+<Modal help="settings/the-navigation-bar" title="Navigation bar" wide onclose={() => (dialogState.navbar = false)}>
   <p class="help">
     Choose what appears on the navigation bar, and in what order, left to right. Select an item and use the buttons.
   </p>

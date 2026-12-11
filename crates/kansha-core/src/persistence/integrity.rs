@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 
 use crate::error::Result;
-use crate::integrity::{Check, Issue};
+use crate::integrity::{Check, HistorySize, Issue};
 
 /// Run every check, in a fixed order.
 pub fn run_all(conn: &Connection) -> Result<Vec<Issue>> {
@@ -24,6 +24,28 @@ pub fn run_all(conn: &Connection) -> Result<Vec<Issue>> {
         }
     }
     Ok(issues)
+}
+
+/// Sizes from SQLite's `dbstat` table (compiled into the bundled build).
+pub fn history_size(conn: &Connection) -> Result<HistorySize> {
+    let book_bytes = conn.query_row(
+        "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+        [],
+        |r| r.get(0),
+    )?;
+    let history_bytes = conn.query_row(
+        "SELECT COALESCE(sum(d.pgsize), 0) FROM dbstat d
+         JOIN sqlite_schema s ON s.name = d.name
+         WHERE s.tbl_name = 'audit_log'",
+        [],
+        |r| r.get(0),
+    )?;
+    let entries = conn.query_row("SELECT count(*) FROM audit_log", [], |r| r.get(0))?;
+    Ok(HistorySize {
+        book_bytes,
+        history_bytes,
+        entries,
+    })
 }
 
 fn sqlite_integrity(conn: &Connection) -> Result<Vec<Issue>> {

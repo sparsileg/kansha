@@ -27,9 +27,32 @@ Started](getting-started.md) has the details.
 If you'd rather look around first, choose **Load sample data** in a
 new, empty book. It fills the book with three years of made-up
 accounts and transactions to try things on.
+
+Stuck anywhere? Press **F1** for help with the screen or dialog in
+front of you.
 :::
 
 ## Getting Help as You Go
+
+::: {.tip title="Press F1, wherever you are"}
+Whatever screen you're on, and whatever dialog you have open, press
+**F1**. The part of this guide about exactly that screen or dialog
+opens in a window over it. You don't lose your place: press **F1**
+again, or **Escape**, and you're back where you were, and a dialog
+keeps everything you typed.
+:::
+
+F1 knows where you are. In a register it explains the register; in
+the Reconcile window, reconciling; in the Add Account dialog, adding
+an account; on the passphrase screen, opening Kansha each day. The
+help menu has it too: **Help > Help for this screen**.
+
+In the help window, a link to another part of the guide opens that
+part in the same window, and **‹ Back** returns. The title and the
+buttons stay put while the text scrolls. **Open in the User's Guide**
+goes on to the whole guide at that part, with its contents and
+search; it isn't offered over a dialog, since the dialog would hide
+the guide.
 
 Hold the pointer over a button or a choice and a tooltip says what
 it does. Many choices in dialogs also say when to pick them.
@@ -42,9 +65,8 @@ to finish. [Recipes](recipes.md) walks through common jobs, and
 common surprises. The [Glossary](appendix-glossary.md) defines the
 terms.
 
-**Help > User's Guide**, or **F1**, opens this guide inside Kansha at
-the part about the screen you are on: the contents on the left, the
-chapter on the right. Type in its
+**Help > User's Guide** opens the whole guide inside Kansha: the
+contents on the left, the chapter on the right. Type in its
 search box to find every section that holds all your words, matched
 from the start of a word, so "split" also finds splits; sections where
 they sit close together come first. Put words in quotes,
@@ -155,6 +177,7 @@ windows in the dock.
 
 | Keys | What they do |
 |:---|:---|
+| F1 | Help for the screen or dialog in front of you; F1 again closes it |
 | Ctrl+N | A new transaction in the register |
 | Ctrl+Z | Undo the last change in a register (outside a text field) |
 | Ctrl+F | Put the cursor in the Search box |

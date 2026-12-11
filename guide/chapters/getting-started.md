@@ -135,6 +135,12 @@ around as much as you like. When you're done, **File > Recent**
 switches back to your real book.
 :::
 
+::: tip
+Not sure what a screen or a dialog is for? Press **F1**. The part of
+this guide about it opens over it; **F1** again or **Escape** closes
+it, and you carry on where you were.
+:::
+
 If you're coming from Quicken, don't add accounts by hand: import
 them, with their history (see [Coming from
 Quicken](coming-from-quicken.md)).

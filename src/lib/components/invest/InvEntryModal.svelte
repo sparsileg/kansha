@@ -195,7 +195,7 @@
   }
 </script>
 
-<Modal title={editing === null ? `New transaction — ${account.name}` : `Edit transaction — ${account.name}`} {onclose} wide>
+<Modal help="investments/enter-a-transaction" title={editing === null ? `New transaction — ${account.name}` : `Edit transaction — ${account.name}`} {onclose} wide>
   <form class="inv" onsubmit={(e) => e.preventDefault()}>
     <label>
       Action

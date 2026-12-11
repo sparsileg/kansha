@@ -20,7 +20,7 @@
   });
 </script>
 
-<Modal title={entity === "txn" ? "Transaction history" : "Account history"} wide onclose={() => (dialogState.history = null)}>
+<Modal help="backups/history" title={entity === "txn" ? "Transaction history" : "Account history"} wide onclose={() => (dialogState.history = null)}>
   {#if error}
     <p class="err">{error}</p>
   {:else if entries === null}

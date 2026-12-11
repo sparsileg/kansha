@@ -76,6 +76,10 @@ One **Undo** reverses it (see [The Register](register.md)).
 **Tools > Payees**, click the misspelled one, and **Merge**
 it into the right one. Every transaction moves across.
 
+Payees nothing uses any more show in reverse with **0 unused**.
+**Edit > Data Cleanup…** removes them all at once (see [Categories,
+Payees, and Tags](categories.md)).
+
 ## Give Shares to Charity
 
 In the investment account, enter **Shares removed**, choose the

@@ -163,7 +163,7 @@
   const checkedCount = $derived(found ? found.filter((r) => checked.has(keyId(r.key))).length : 0);
 </script>
 
-<Modal title="Find and replace" fit {onclose}>
+<Modal help="register/find-and-replace" title="Find and replace" fit {onclose}>
   <datalist id="fr-categories">
     {#each listsState.categories as c (c.id)}<option value={listsState.categoryPath(c.id)}></option>{/each}
   </datalist>

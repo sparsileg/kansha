@@ -94,7 +94,7 @@
   }
 </script>
 
-<Modal title="Settings" wide onclose={() => (dialogState.settings = false)}>
+<Modal help="settings/settings" title="Settings" wide onclose={() => (dialogState.settings = false)}>
   <select class="category" aria-label="Settings category" bind:value={category}>
     {#each CATEGORIES as [value, label] (value)}<option {value}>{label}</option>{/each}
   </select>

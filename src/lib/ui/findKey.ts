@@ -27,12 +27,12 @@ export function isHelpKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" |
   return e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
 }
 
-/** Install F1 on `root`: `open` the guide, unless a dialog is open. */
+/** Install F1 on `root`: `open` help, a dialog open or not (#86: the
+ * dialog stays, with what was typed; `open` asks for its section). */
 export function installHelpKey(root: Document, open: () => void): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (!isHelpKey(e)) return;
     e.preventDefault();
-    if (root.querySelector('[aria-modal="true"]') !== null) return;
     open();
   };
   root.addEventListener("keydown", onKey);

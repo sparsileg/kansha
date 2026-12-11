@@ -23,13 +23,18 @@
     if (report === null) void run();
   });
 
+  // Display only: whole kilobytes or one-decimal megabytes.
+  function size(bytes: number): string {
+    return bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   function close() {
     dialogState.integrityReport = null;
     dialogState.integrity = false;
   }
 </script>
 
-<Modal title="Integrity check" wide onclose={close}>
+<Modal help="backups/integrity-check" title="Integrity check" wide onclose={close}>
   {#if error}
     <p class="err">{error}</p>
   {:else if report === null}
@@ -53,6 +58,13 @@
       </table>
     </div>
   {/if}
+  {#if report}
+    {@const z = report.size}
+    <p class="size">
+      Change history: {z.entries.toLocaleString()} entries, {size(z.history_bytes)} of the book's {size(z.book_bytes)}
+      ({z.book_bytes > 0 ? Math.round((100 * z.history_bytes) / z.book_bytes) : 0}%).
+    </p>
+  {/if}
   <div class="row"><button type="button" onclick={close}>Close</button></div>
 </Modal>
 
@@ -74,6 +86,9 @@
     display: flex;
     justify-content: flex-end;
     margin-top: 0.75rem;
+  }
+  .size {
+    font-size: var(--fs-small);
   }
   .err {
     color: var(--bad);

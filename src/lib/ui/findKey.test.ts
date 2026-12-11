@@ -56,7 +56,7 @@ describe("find key (UI-050)", () => {
 describe("F1 and the guide's search box (#84, #85)", () => {
   afterEach(() => document.body.replaceChildren());
 
-  it("F1 alone opens the guide; not under a dialog", () => {
+  it("F1 alone opens help, under a dialog too (#86)", () => {
     expect(isHelpKey(key({ key: "F1", ctrlKey: false }))).toBe(true);
     expect(isHelpKey(key({ key: "F1" }))).toBe(false);
     let opened = 0;
@@ -67,7 +67,8 @@ describe("F1 and the guide's search box (#84, #85)", () => {
     dialog.setAttribute("aria-modal", "true");
     document.body.append(dialog);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
-    expect(opened).toBe(1);
+    expect(opened).toBe(2);
+    expect(document.body.contains(dialog)).toBe(true);
     remove();
   });
 

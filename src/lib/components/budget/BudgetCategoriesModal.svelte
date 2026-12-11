@@ -68,7 +68,7 @@
   }
 </script>
 
-<Modal title="Select categories to budget" onclose={close} wide>
+<Modal help="budgets/create-a-budget" title="Select categories to budget" onclose={close} wide>
   <form onsubmit={save}>
     <div class="filter">
       <div>

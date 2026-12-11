@@ -11,6 +11,9 @@ The example is a household with a checking account, a credit card,
 and a paycheck twice a month. Yours will differ in the details, but
 the rhythm is the same.
 
+At any step, press **F1** for help with the screen or dialog in
+front of you, then **F1** again to carry on.
+
 ## Day 1: Set Up
 
 1. **Make the book.** Start Kansha, name the book, choose a backup

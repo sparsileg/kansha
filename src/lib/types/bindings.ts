@@ -2049,6 +2049,18 @@ export type HistoryRow = {
 	items_total: string,
 };
 
+/**
+ *  Bytes on disk: the whole book, and the change history (`audit_log` and
+ *  its indexes) within it. Shown to judge whether the history
+ *  is worth trimming; nothing acts on it.
+ */
+export type HistorySize = {
+	book_bytes: number,
+	history_bytes: number,
+	/**  Number of history entries. */
+	entries: number,
+};
+
 export type ImportBatch = {
 	id: number,
 	source_file: string,
@@ -2197,6 +2209,8 @@ export type InsightId = number;
 /**  Result of an integrity check. */
 export type IntegrityReport = {
 	issues: Issue[],
+	/**  How much of the book the change history takes (AUD-010). */
+	size: HistorySize,
 };
 
 /**  Column periods (income and expense) and balance dates (net worth). */

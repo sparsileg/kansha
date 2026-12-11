@@ -78,7 +78,7 @@
   }
 </script>
 
-<Modal title="Customize view" {onclose} wide>
+<Modal help="investments/the-investments-screen" title="Customize view" {onclose} wide>
   <form
     onsubmit={(e) => {
       e.preventDefault();

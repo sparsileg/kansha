@@ -151,7 +151,7 @@
     (d[key] = completeDate(d[key], today));
 </script>
 
-<Modal title={`Loan details: ${name}`} wide onclose={close}>
+<Modal help="loans/set-up-a-loan" title={`Loan details: ${name}`} wide onclose={close}>
   <form
     oninput={() => (error = null)}
     onchange={() => (error = null)}

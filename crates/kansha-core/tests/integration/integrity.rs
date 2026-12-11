@@ -25,6 +25,24 @@ fn issues(book: &Book) -> Vec<(Check, String, Option<i64>)> {
 }
 
 #[test]
+fn integrity_reports_the_history_size() {
+    let mut book = Book::new(date("2026-06-30")).unwrap();
+    let chk = book.account("Checking", AccountType::Checking).unwrap();
+    let food = book.category("Food", CategoryKind::Expense).unwrap();
+    for _ in 0..50 {
+        book.entry(chk, date("2026-01-01"))
+            .amount(m("-10.00"))
+            .category(food)
+            .save()
+            .unwrap();
+    }
+    let size = integrity::check(book.conn()).unwrap().size;
+    assert!(size.entries >= 52, "{size:?}");
+    assert!(size.history_bytes > 0, "{size:?}");
+    assert!(size.history_bytes < size.book_bytes, "{size:?}");
+}
+
+#[test]
 fn integrity_detects_each_kind_of_corruption() {
     let mut book = Book::new(date("2026-06-30")).unwrap();
     let chk = book.account("Checking", AccountType::Checking).unwrap();

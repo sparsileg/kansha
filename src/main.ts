@@ -3,6 +3,7 @@ import App from "./App.svelte";
 // Global element styles, then every theme: each is scoped by
 // [data-theme="…"] on <html>, so switching is instant.
 import "./css/base.css";
+import "./css/guide.css";
 import "./css/themes/light.css";
 import "./css/themes/dark.css";
 import "./css/themes/classic.css";

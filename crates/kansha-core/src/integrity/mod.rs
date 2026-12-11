@@ -75,6 +75,20 @@ pub struct Issue {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct IntegrityReport {
     pub issues: Vec<Issue>,
+    /// How much of the book the change history takes (AUD-010).
+    pub size: HistorySize,
+}
+
+/// Bytes on disk: the whole book, and the change history (`audit_log` and
+/// its indexes) within it. Shown to judge whether the history
+/// is worth trimming; nothing acts on it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct HistorySize {
+    pub book_bytes: i64,
+    pub history_bytes: i64,
+    /// Number of history entries.
+    pub entries: i64,
 }
 
 impl IntegrityReport {
@@ -95,5 +109,6 @@ pub struct IntegrityStatus {
 pub fn check(conn: &Connection) -> Result<IntegrityReport> {
     Ok(IntegrityReport {
         issues: repo::run_all(conn)?,
+        size: repo::history_size(conn)?,
     })
 }

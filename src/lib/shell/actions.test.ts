@@ -28,6 +28,8 @@ import { downloadPrices, isCurrent, openGuide, runAction, undoLast } from "./act
 import { windowState } from "../state/windows.svelte";
 import { reportState } from "../state/reports.svelte";
 import { viewState } from "../state/view.svelte";
+import { helpPopup } from "../state/helpPopup.svelte";
+import { bookState } from "../state/book.svelte";
 import type { SavedReport } from "../types/bindings";
 
 const c = vi.mocked(commands, true);
@@ -113,6 +115,54 @@ describe("Reports > Saved Reports (RPT-020)", () => {
   });
 });
 
+describe("F1 and Help for this screen: the help popup (#86)", () => {
+  beforeEach(() => {
+    helpPopup.close();
+    document.body.innerHTML = "";
+    viewState.reset();
+    bookState.status = { open: true } as never;
+  });
+
+  it("F1 again closes it", () => {
+    viewState.navigate("manage", { tab: "tags" });
+    runAction("help.context");
+    expect(helpPopup.isOpen).toBe(true);
+    runAction("help.context");
+    expect(helpPopup.isOpen).toBe(false);
+    expect(viewState.current).toBe("manage");
+  });
+
+  it("opens at the section for where you are, the view unmoved", () => {
+    viewState.navigate("manage", { tab: "tags" });
+    runAction("help.context");
+    expect(helpPopup.section).toBe("categories/tags");
+    expect(helpPopup.overDialog).toBe(false);
+    expect(viewState.current).toBe("manage");
+  });
+
+  it("over a dialog, the dialog's section, with no way out to the Guide view", () => {
+    document.body.innerHTML =
+      '<div role="dialog" aria-modal="true" data-help="register/find-and-replace"><input value="typed"></div>';
+    runAction("help.context");
+    expect(helpPopup.section).toBe("register/find-and-replace");
+    expect(helpPopup.overDialog).toBe(true);
+    expect(document.querySelector("input")?.value).toBe("typed");
+  });
+
+  it("the start screen's section with no book open", () => {
+    bookState.status = { open: false } as never;
+    runAction("help.context");
+    expect(helpPopup.section).toBe("getting-started/opening-kansha-each-day");
+    expect(helpPopup.overDialog).toBe(true);
+  });
+
+  it("nothing in the Guide view itself", () => {
+    viewState.navigate("guide");
+    runAction("help.context");
+    expect(helpPopup.isOpen).toBe(false);
+  });
+});
+
 describe("Help > User's Guide (UI-048)", () => {
   it("User's Guide opens the Guide view at the section for where you are (#87)", () => {
     viewState.reset();
@@ -124,13 +174,13 @@ describe("Help > User's Guide (UI-048)", () => {
     expect(viewState.params.section).toBe("categories/tags");
   });
 
-  it("with no section for where you are, where it was left (#84)", () => {
+  it("from Search, its own section (#86)", () => {
     viewState.reset();
     viewState.navigate("guide", { section: "register/splits" });
     viewState.navigate("search", { q: "x" });
     runAction("help.guide");
     expect(viewState.current).toBe("guide");
-    expect(viewState.params.section).toBe("register/splits");
+    expect(viewState.params.section).toBe("register/search-every-account");
     expect(c.helpOpenGuide).not.toHaveBeenCalled();
   });
 

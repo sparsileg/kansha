@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { HELP_SECTIONS, helpSection } from "./context";
+import { dialogHelp, HELP_SECTIONS, helpSection } from "./context";
 import { listsState } from "../state/lists.svelte";
-import { viewState } from "../state/view.svelte";
+import { viewState, type ViewId } from "../state/view.svelte";
+import { PANELS } from "../shell/panels";
+import { BUDGET_WINDOW } from "../state/budget.svelte";
+import { REPORT_WINDOW } from "../state/reports.svelte";
 import { windowState } from "../state/windows.svelte";
 
 beforeEach(() => {
@@ -31,7 +34,7 @@ describe("F1 knows where you are (#87)", () => {
     viewState.navigate("window", { window: id });
     expect(helpSection()).toBe("reconciling");
     viewState.navigate("search", { q: "x" });
-    expect(helpSection()).toBeNull();
+    expect(helpSection()).toBe("register/search-every-account");
   });
 
   it("every section it names is in the guide", () => {
@@ -42,5 +45,60 @@ describe("F1 knows where you are (#87)", () => {
     const guide = JSON.parse(raw) as { chapters: { sections: { id: string }[] }[] };
     const ids = new Set(guide.chapters.flatMap((c) => c.sections.map((s) => s.id)));
     expect(HELP_SECTIONS.filter((s) => !ids.has(s))).toEqual([]);
+    // Each dialog's own section (Modal's `help`, #93).
+    expect(DIALOG_SECTIONS.filter(([, s]) => !ids.has(s))).toEqual([]);
+  });
+});
+
+// Every dialog in the app, and the section it names (#86).
+const SOURCES = import.meta.glob<string>(["/src/**/*.svelte"], { query: "?raw", import: "default", eager: true });
+const OPENINGS = Object.entries(SOURCES).flatMap(([file, src]) =>
+  [...src.matchAll(/<Modal\b[^>]*>/g)].map((m) => [file, m[0]] as const),
+);
+const DIALOG_SECTIONS = OPENINGS.flatMap(([file, tag]) => {
+  const help = /\bhelp="([^"]+)"/.exec(tag);
+  return help ? [[file, help[1]] as const] : [];
+});
+// Dialogs the guide has nothing to say about.
+const NO_HELP = ["/src/lib/components/AboutModal.svelte", "/src/lib/components/ConfirmDialog.svelte", "/src/views/Guide.svelte", "/src/lib/components/HelpPopup.svelte"];
+
+// Every view: a new one without a section fails here (#86).
+const VIEWS = { insights: true, account: true, window: true, manage: true, search: true, settings: true, guide: true } satisfies Record<ViewId, true>;
+
+describe("every screen has help (#86)", () => {
+  it("each view has a section, but the Guide view itself", () => {
+    viewState.navigate("account", { account: 1 });
+    for (const v of Object.keys(VIEWS) as ViewId[]) {
+      if (v === "window") continue;
+      viewState.navigate(v, v === "account" ? { account: 1 } : {});
+      expect([v, helpSection() === null]).toEqual([v, v === "guide"]);
+    }
+  });
+
+  it("each window kind has a section", () => {
+    for (const k of [...Object.keys(PANELS), BUDGET_WINDOW, REPORT_WINDOW]) {
+      const id = windowState.openSingle(k, k);
+      viewState.navigate("window", { window: id });
+      expect([k, helpSection()]).not.toEqual([k, null]);
+    }
+  });
+});
+
+describe("dialog help (#86)", () => {
+  it("finds the dialogs", () => {
+    expect(OPENINGS.length).toBeGreaterThan(30);
+  });
+
+  it("every dialog names its section, but those with nothing to say", () => {
+    const missing = OPENINGS.filter(([file, tag]) => !/\bhelp="/.test(tag) && !NO_HELP.includes(file)).map(([f]) => f);
+    expect(missing).toEqual([]);
+  });
+
+  it("F1 under a dialog asks for the section of the one in front", () => {
+    document.body.innerHTML =
+      '<div role="dialog" data-help="register/splits"></div><div role="dialog" data-help="reports/printing"></div><div role="dialog"></div>';
+    expect(dialogHelp(document)).toBe("reports/printing");
+    document.body.innerHTML = "";
+    expect(dialogHelp(document)).toBeNull();
   });
 });

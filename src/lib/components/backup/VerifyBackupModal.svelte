@@ -39,7 +39,7 @@
   }
 </script>
 
-<Modal title="Verify backup" {onclose}>
+<Modal help="backups/backup-tools" title="Verify backup" {onclose}>
   <p class="row">
     <button type="button" onclick={choose}>Choose backup file…</button>
     {#if path}<span class="path">{path}</span>{/if}

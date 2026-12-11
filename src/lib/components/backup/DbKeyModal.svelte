@@ -23,7 +23,7 @@
   }
 </script>
 
-<Modal title="Database key" {onclose}>
+<Modal help="backups/backup-tools" title="Database key" {onclose}>
   {#if key}
     <p>In DB Browser for SQLite (SQLCipher), choose <em>Raw key</em> and enter:</p>
     <p><input class="key" readonly value={key} aria-label="Database key" /></p>

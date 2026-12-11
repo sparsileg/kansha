@@ -9,6 +9,8 @@
     snug = false,
     modeless = false,
     top = false,
+    help,
+    bar,
     children,
   }: {
     title: string;
@@ -25,6 +27,11 @@
     /** Above every other dialog, menu, and drop-down: the Confirm dialog,
      * which other dialogs open. */
     top?: boolean;
+    /** The User's Guide section for this dialog ("register/splits"):
+     * F1 opens it (#86). A test checks each is in the guide. */
+    help?: string;
+    /** Controls kept under the title, not scrolled with the rest. */
+    bar?: Snippet;
     children: Snippet;
   } = $props();
 
@@ -55,13 +62,16 @@
     role="dialog"
     aria-modal={!modeless}
     aria-label={title}
+    data-help={help}
     bind:this={dialog}
   >
     <header>
       <h2>{title}</h2>
       <button type="button" aria-label="Close" onclick={onclose}>×</button>
     </header>
-    {@render children()}
+    {#if bar}<div class="bar">{@render bar()}</div>{/if}
+    <!-- Only this scrolls: the title, the X, and the bar stay put. -->
+    <div class="content">{@render children()}</div>
   </div>
 </div>
 
@@ -95,7 +105,23 @@
     padding: 1rem;
     width: min(34rem, 94vw);
     max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .content {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
+    /* Room for focus rings at the edges, which the scroll would clip. */
+    padding: 3px;
+    margin: -3px;
+  }
+  .modal.snug .content {
+    overflow: hidden;
+  }
+  .bar {
+    flex: none;
   }
   .modal.wide {
     width: min(56rem, 96vw);
@@ -116,6 +142,7 @@
     min-width: 100%;
   }
   header {
+    flex: none;
     display: flex;
     justify-content: space-between;
     align-items: center;

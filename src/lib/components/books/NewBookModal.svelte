@@ -109,7 +109,7 @@
   </span>
 {/snippet}
 
-<Modal title="New book" {onclose}>
+<Modal help="backups/new-books-and-year-end" title="New book" {onclose}>
   <form onsubmit={create}>
     <label>
       <span>Name</span>

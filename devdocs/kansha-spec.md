@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.133 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.135 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-10                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -1956,7 +1956,10 @@ Annual View; the Graph View's figures are built, its screen is next.
   - SQLite `PRAGMA integrity_check` passes
     File > Integrity Check always shows its result in a window. A check
     run automatically shows a window only when it finds problems; a clean
-    result appears as a note in the status bar (UI-045).
+    result appears as a note in the status bar (UI-045). The window
+    also shows the size of the change history (AUD-010): its entries,
+    its bytes, and its share of the book, so whether the history is
+    worth trimming can be judged (0.7.135).
 - **INT-040** [1.0][S] Integrity failures are reported with specific
   records identified; the app never auto-repairs silently.
 - **INT-050** [1.0][S] Derived values may be cached for performance,
@@ -2238,8 +2241,8 @@ platform has one.
   carry the license too (0.7.101).
 
 - **UI-048** [1.0][S] The Kansha User's Guide (0.7.95). The Help
-  menu has User's Guide (F1) and User's Guide (PDF), then About
-  Kansha. The guide is written in Markdown chapters under
+  menu has Help for this screen (F1), User's Guide, and User's
+  Guide (PDF), then About Kansha (0.7.134, #86). The guide is written in Markdown chapters under
   `guide/chapters/` and built with `just guide` (pandoc and typst)
   into `src-tauri/help/kansha-guide.pdf` and, the same text,
   `src-tauri/help/kansha-guide.json` (0.7.133, #84); both are bundle
@@ -2256,7 +2259,23 @@ platform has one.
     Quicken's words among them as "see" entries, each with the pages
     of its first mention in each section; page numbers link to their
     pages.
-  - User's Guide (F1) opens the Guide view (#84): the contents on
+  - Help for this screen, and F1 (0.7.134, #86), shows the help
+    popup: a dialog over whatever is open, the start screen and
+    other dialogs too, with only the guide section for where the
+    reader is, titled by it. Over a dialog, the dialog's own section
+    (each dialog names one, the shared Modal's `help`, but About and
+    Confirm); the dialog stays open with what was typed. Otherwise
+    the section for the view or window, as below (Search has its
+    own, "Search Every Account"); with no book open, "Opening Kansha
+    Each Day". F1 again closes it. A link moves within the popup,
+    Back returning;
+    Escape or Close leaves the view and its history as they were and
+    gives the focus back. Open in the User's Guide closes it and
+    opens the Guide view at that section; not over a dialog or with
+    no book open. Tests fail when a dialog or a view or window kind
+    names no section, or one not in the guide. F1 in the Guide view
+    itself does nothing.
+  - User's Guide opens the Guide view (#84): the contents on
     the left (chapters; the open chapter's sections under it), the
     chapter on the right with its pictures, tips, and tables. A link
     to another section moves there. Each section opened is a history
@@ -2264,8 +2283,8 @@ platform has one.
     the section for where the reader is (#87): a register's chapter
     (investment and loan registers their own), Reconcile, Scheduled,
     Calendar, Accounts, Investments, a budget, a report window, each
-    Tools tab, Insights, Settings; elsewhere (Search) the section
-    last shown. F1 does nothing while a modal is open. While a
+    Tools tab, Insights, Settings, Search; elsewhere the section
+    last shown. While a
     chapter scrolls by hand, the contents marks the section being
     read: the last heading scrolled past a reading line near the top,
     a line that in the last screenful slides down to the bottom with
@@ -2303,7 +2322,7 @@ platform has one.
   cursor in the navigation bar's Search box with its text selected,
   from any view and from inside a text field (nothing happens while a
   modal is open); in the Guide view, its own search box (UI-048).
-  F1 opens the User's Guide at the section for where you are
+  F1 shows the help popup for where you are or the dialog open
   (UI-048); in the guide's search box, Enter and Shift+Enter step
   through the matches. Cmd stands for Ctrl on macOS. Menus show the
   shortcut beside the item. Full keyboard operation of the register.
@@ -3710,6 +3729,8 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.135 | 2026-12-10 | INT-030: the Integrity check window shows the change history's size (entries, bytes, share of the book), measured with SQLite's `dbstat`. No schema change. **API change:** `IntegrityReport` gains `size` (new type `HistorySize`). |
+| 0.7.134 | 2026-12-10 | UI-048, UI-050 (#86): F1 and the new Help > Help for this screen show a help popup with the guide section for where you are, over whatever is open; under a dialog, the dialog's section (Modal `help`), the dialog staying open. Links move within it; Escape or F1 again leaves all as it was; Open in the User's Guide goes to the Guide view. Help > User's Guide loses F1. Guide: new section "Search Every Account" for the Search screen. The #93 guide window was built and withdrawn (NVIDIA + Wayland rendering; deferred). No schema change. No API change. |
 | 0.7.133 | 2026-12-10 | PAY-020 (#77): the payee question covers each schedule's next occurrence on the account however far ahead, not only those in the due list's reminder window. PAY-020: completion skips a payee no transaction, schedule, or loan uses (a misspelling Find/Replace moved every transaction off); the payee stays in Tools > Payees. No schema change. **API change:** new command `schedule_next_for_payee`; `payee_search` returns fewer payees. PAY-035 (#78): Edit > Data Cleanup… deletes the payees nothing uses. TXN-020 (#79): the split panel's Add line becomes Enter (Save) while the remainder is zero and every line with an amount has a category. **API change:** new commands `payee_unused_list`, `payees_delete_unused`. PAY-025, CAT-030 (#80): a Used column in Tools > Payees, Categories, and Tags, unused deletable rows inverted with "0 unused". REG-170 (#81): Find/Replace's Replace field starts as Payee and follows the last Find field changed. No API change for #81. UI-070 (#82): search lists a split's matching lines under its row; choosing one opens the edit with the line ringed. ⚠ API change: `SearchHit.lines`, new type `SearchLine`. **API change:** new commands `payee_usage`, `category_usage`, `tag_usage`; new type `Usage`. UI-048 (#83): the guide PDF is no longer committed; `just build` builds it, the release workflow builds it in its own job; a build without it bundles an empty stand-in. UI-048 (#84, #85): Help > User's Guide (F1) opens the guide inside the app (Guide view, from `kansha-guide.json` built beside the PDF), searchable (all words, "quoted phrases", close words first), index terms as alternatives; the PDF moves to Help > User's Guide (PDF). UI-050: F1. UI-048 (#87–#92): F1 and the menu open the section for where you are; the contents follows the section scrolled to; Previous/Next chapter; step through matches one by one; screenshots full size (built, off by flag); typo tolerance in search, words matched from their start. UI-070 (#94): the navigation bar's Search box looks like the guide's (rounded edge, magnifying glass), one shared component. ⚠ API change: new command `help_guide`; new types `Guide`, `GuideChapter`, `GuideSection`, `GuideTerm`, `GuideSee`. No schema change. |
 | 0.7.132 | 2026-12-10 | CAL-030 (#73): the day dialog closes only when no occurrence on the day is pending; one that can't be entered yet (an earlier one of its schedule still due) keeps it open. No schema or API change. |
 | 0.7.131 | 2026-12-10 | #71–#77, released as 0.96.0 (§21 exception). RCN-020: Reconcile dates complete on leaving the field (#71); actions mirrored to Abandon, Balance Adjustment…, New, Finish (#72). CAL-030: entering or skipping the last open occurrence closes the day dialog (#73). TXN-020: the filled-in split line follows the other lines and the total (#74). REG-050: setting "First split line category" (#75). PAY-020: payee completion replaces QuickFill: any case, type-ahead, exact match wins, the payee fills only its name, and a payee with a due schedule asks whether this is it (#76, #77). PAY-025: Tools > Payees lists every payee. REG-100 withdrawn. REG-120: "Suggest payees used in last N months" filters completion instead of removing defaults. No schema change. **API change:** `Settings` loses `recall_payees`, `auto_memorize_payees`, `purge_payees_months` and gains `suggest_payees_months`, `first_split_category`; command `payees_forget_stale` removed; `payee_search` applies REG-120. |
