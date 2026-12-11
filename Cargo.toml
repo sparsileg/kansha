@@ -11,6 +11,14 @@ license = "MIT"
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 proptest = "1"
+# Tax packs (TAX-160): verify the signature on an installed pack. Only
+# verification is used; the signing key never enters the repository.
+ed25519-dalek = "=3.0.0"
+# Tax packs (TAX-170): sandboxed rule scripts. `no_float` keeps floats out
+# of every money path; `decimal` gives scripts rust_decimal; `no_time`
+# keeps "today" with the injected Clock; `sync` lets commands share the
+# compiled scripts.
+rhai = { version = "=1.27.0", features = ["sync", "no_float", "decimal", "no_time", "no_custom_syntax"] }
 # `maths`: fractional powers for loan rates (D-190, LOAN-020).
 rust_decimal = { version = "1", features = ["maths"] }
 # SQLCipher build with its own OpenSSL, so Kubuntu, Windows, and CI need no
