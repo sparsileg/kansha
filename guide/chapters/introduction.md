@@ -42,7 +42,19 @@ to finish. [Recipes](recipes.md) walks through common jobs, and
 common surprises. The [Glossary](appendix-glossary.md) defines the
 terms.
 
-**Help > User's Guide** opens this guide from inside Kansha.
+**Help > User's Guide**, or **F1**, opens this guide inside Kansha at
+the part about the screen you are on: the contents on the left, the
+chapter on the right. Type in its
+search box to find every section that holds all your words, matched
+from the start of a word, so "split" also finds splits; sections where
+they sit close together come first. Put words in quotes,
+"Roth IRA", to find them side by side. The ▲ ▼ buttons, or Enter
+and Shift+Enter, step through the matches one at a time. A small
+typo is forgiven: reconcile with a letter left out still finds
+reconcile. Quicken's words work too, so
+QuickFill finds memorized payees. **Back**
+returns to the section you came from. **Help > User's Guide (PDF)**
+opens this guide as a PDF, to print or keep.
 
 ## What Do You Want to Do?
 

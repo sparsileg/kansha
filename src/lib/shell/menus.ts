@@ -51,6 +51,7 @@ export const MENUS: Menu[] = [
       { id: "edit.undo", label: "Undo (Ctrl+Z)" },
       { id: "edit.find", label: "Find (Ctrl+F)" },
       { id: "edit.find_replace", label: "Find/Replace…" },
+      { id: "edit.data_cleanup", label: "Data Cleanup…" },
       { id: "edit.settings", label: "Settings…", divider: true },
       { id: "edit.navbar", label: "Navigation Bar…" },
       { id: "edit.renaming", label: "Renaming…", disabled: later("to be defined") },
@@ -131,8 +132,11 @@ export const MENUS: Menu[] = [
     id: "help",
     label: "Help",
     items: [
-      { id: "help.guide", label: "User's Guide" },
-      { id: "help.about", label: "About Kansha" },
+      // The guide inside the app (#84); the PDF is the same guide to
+      // print or save.
+      { id: "help.guide", label: "User's Guide (F1)" },
+      { id: "help.guide_pdf", label: "User's Guide (PDF)" },
+      { id: "help.about", label: "About Kansha", divider: true },
     ],
   },
 ];

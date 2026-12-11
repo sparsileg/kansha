@@ -84,6 +84,32 @@ async function findNetflix() {
 }
 
 describe("Edit > Find/Replace (REG-170)", () => {
+  it("Replace starts as Payee and follows the Find field, not the other way (#81)", async () => {
+    render(FindReplaceModal, { onclose: () => {} });
+    const sel = (name: string) => screen.getByLabelText(name) as HTMLSelectElement;
+    expect(sel("Find field 1").value).toBe("payee");
+    expect(sel("Replace field").value).toBe("payee");
+
+    await fireEvent.input(screen.getByLabelText("Replace with"), { target: { value: "Kroger" } });
+    await fireEvent.change(sel("Find field 1"), { target: { value: "category" } });
+    expect(sel("Replace field").value).toBe("category");
+    expect((screen.getByLabelText("Replace with") as HTMLInputElement).value).toBe("");
+
+    // Adding a row is not a change.
+    await fireEvent.click(screen.getByRole("button", { name: "Add row" }));
+    expect(sel("Replace field").value).toBe("category");
+    await fireEvent.change(sel("Find field 2"), { target: { value: "memo" } });
+    expect(sel("Replace field").value).toBe("memo");
+
+    await fireEvent.change(sel("Replace field"), { target: { value: "tag" } });
+    expect(sel("Find field 1").value).toBe("category");
+    expect(sel("Find field 2").value).toBe("memo");
+
+    await fireEvent.change(sel("Find field 1"), { target: { value: "cleared" } });
+    expect(sel("Replace field").value).toBe("cleared");
+    expect((screen.getByLabelText("Replace with") as HTMLSelectElement).value).toBe("Cleared");
+  });
+
   it("the File menu item opens it", () => {
     dialogState.findReplace = false;
     runAction("edit.find_replace");
@@ -131,6 +157,7 @@ describe("Edit > Find/Replace (REG-170)", () => {
     const boxes = screen.getAllByRole("checkbox", { name: /^Select / }) as HTMLInputElement[];
     await fireEvent.click(boxes[0]);
     expect(screen.getByText(/1 of 2 rows checked/)).toBeTruthy();
+    await fireEvent.change(screen.getByLabelText("Replace field"), { target: { value: "tag" } });
     await fireEvent.input(screen.getByLabelText("Replace with"), { target: { value: "Subscription" } });
     await fireEvent.click(screen.getByText("Replace all"));
     expect(await screen.findByText("Changed 1 transaction.")).toBeTruthy();

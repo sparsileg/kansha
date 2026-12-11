@@ -29,6 +29,14 @@ selected category's Name, Kind, Parent, Tax-related, Tax line, and
 Hidden fields on the right, with Merge into below.
 :::
 
+The **Used** column says how many transactions, scheduled
+transactions, and loans use each category. A transaction counts once
+however many of its split lines are in the category, and a parent
+counts only its own uses, not its subcategories'. A row shown in
+reverse (light on dark in a light theme), with **0 unused**, is used
+by nothing and can be deleted. A parent with subcategories and a
+built-in category show a plain 0, as they can't be.
+
 Click a category to see and change it:
 
 | Field | What it's for |
@@ -76,7 +84,11 @@ Only a built-in category's tax settings and **Hidden** can change.
 - **Hidden** keeps a category you no longer use out of the lists,
   while its old transactions stay where they are. Reports still show
   it.
-- **Delete** works only for a category no transaction uses. For
+- **Delete** works only for a category that has no subcategories
+  and that no transaction, scheduled transaction, or loan uses.
+  Built-in categories can't be deleted. To delete a parent such as
+  `Cars`, first move its subcategories under another **Parent**, or
+  merge `Cars` instead, which takes its subcategories along. For
   anything else, hide it or merge it.
 
 ::: tip
@@ -90,10 +102,13 @@ know what's moving.
 A payee is created the first time you type a new name in the register.
 Kansha offers it again as you type, in any case: `walmart` finds
 `Walmart`. It fills in only the name. A payee with a scheduled bill
-due asks whether this is that bill (see [The Register](register.md)).
+asks whether this is its next one (see [The Register](register.md)).
 
 Choose **Tools > Payees** to see the list. **Show hidden payees**
-adds the hidden ones.
+adds the hidden ones. **Used** says how many transactions, scheduled
+transactions, and loans use each payee, right beside its name. A
+row shown in reverse, with **0 unused**, is used by nothing and can
+be deleted.
 
 Click a payee to:
 
@@ -102,6 +117,20 @@ Click a payee to:
 - **Merge** it into another payee, so a misspelling such as
   `Kroger's` joins `Kroger`;
 - **Delete** it, if no transaction uses it.
+
+A payee no transaction, schedule, or loan uses isn't offered as you
+type. After Find/Replace changes every `Walmrt` to `Walmart`,
+`Walmrt` stops coming up; it stays in the list until you delete it,
+or until Data Cleanup does.
+
+### Cleaning up unused payees
+
+**Edit > Data Cleanup…** removes payees nothing uses. Tick **Clean up
+unused payees**; the number beside it says how many there are,
+hidden ones included. **Show…** lists them. **Clean up** deletes them
+all and the dialog says how many went. This can't be undone, though
+Kansha makes a backup first. A payee a transaction, schedule, or loan
+uses is never touched.
 
 Settings decides whether names are capitalized, and whether only
 payees used in the last few months are offered (see [Settings and
@@ -113,9 +142,11 @@ A tag marks transactions that belong together but have different
 categories: everything for a vacation, a rental property, or a
 wedding. Quicken calls them classes.
 
-Choose **Tools > Tags** to list them. **New** adds one; click one to
-change its **Name**, hide it, **Merge** it into another, or
-**Delete** it.
+Choose **Tools > Tags** to list them. **Used** says how many
+transactions and scheduled transactions carry each tag, each
+transaction once. A row shown in reverse, with **0 unused**, can be
+deleted. **New** adds one; click one to change its **Name**, hide
+it, **Merge** it into another, or **Delete** it.
 
 In the register, type the tag in the **Tag** column. In a split,
 each line can have its own tag. Every spending and tax report can be

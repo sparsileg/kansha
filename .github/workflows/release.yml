@@ -5,7 +5,7 @@
 # (/ship's Publish, or on GitHub). Run by hand (workflow_dispatch),
 # it builds both and keeps them as workflow artifacts, with no
 # release. Tests run locally before the tag (just perf, just check),
-# not here.
+# not here. The User's Guide is built here first (#83).
 #
 # Third-party actions are pinned by commit; the tag is in the comment.
 
@@ -59,9 +59,48 @@ jobs:
             --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+  # The User's Guide, PDF and JSON (UI-048), built from guide/chapters
+  # once for both installers; not committed (#83). A failing build
+  # fails the release. Tool versions and checksums are pinned.
+  guide:
+    name: User's Guide
+    runs-on: ubuntu-22.04
+    env:
+      PANDOC: "3.7.0.2"
+      PANDOC_SHA256: 8f8f67fdd540b6519326b0ac49d5c55c5d5d15e43920e80a086e02c8aff83268
+      TYPST: "0.15.1"
+      TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: pandoc and typst
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          gh release download "$PANDOC" -R jgm/pandoc -p "pandoc-$PANDOC-linux-amd64.tar.gz"
+          echo "$PANDOC_SHA256  pandoc-$PANDOC-linux-amd64.tar.gz" | sha256sum -c -
+          tar xzf "pandoc-$PANDOC-linux-amd64.tar.gz"
+          gh release download "v$TYPST" -R typst/typst -p typst-x86_64-unknown-linux-musl.tar.xz
+          echo "$TYPST_SHA256  typst-x86_64-unknown-linux-musl.tar.xz" | sha256sum -c -
+          tar xJf typst-x86_64-unknown-linux-musl.tar.xz
+          echo "$RUNNER_TEMP/tools/pandoc-$PANDOC/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
+      - name: Build the guide
+        run: guide/build-guide.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide
+          path: |
+            src-tauri/help/kansha-guide.pdf
+            src-tauri/help/kansha-guide.json
+          if-no-files-found: error
+
   build:
     name: Build (${{ matrix.os }})
-    needs: prepare
+    needs: [prepare, guide]
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +112,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide
+          path: src-tauri/help
+
+      # build.rs puts an empty stand-in where a guide file is missing;
+      # a release must not ship one.
+      - name: The guide is there
+        shell: bash
+        run: |
+          for f in src-tauri/help/kansha-guide.pdf src-tauri/help/kansha-guide.json; do
+            if [ ! -s "$f" ]; then echo "::error::$f is missing or empty"; exit 1; fi
+          done
 
       # ubuntu-22.04: older glibc than Kubuntu, so the .deb installs on
       # current and older releases.

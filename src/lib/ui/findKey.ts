@@ -12,11 +12,31 @@ export function isFindKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" |
  * replaces it. False when there is no box or a modal is open. */
 export function focusSearch(root: Document): boolean {
   if (root.querySelector('[aria-modal="true"]') !== null) return false;
-  const box = root.querySelector<HTMLInputElement>('input[type="search"][aria-label="Search"]');
+  // A view with its own search (the Guide view, #85) takes Ctrl+F.
+  const box =
+    root.querySelector<HTMLInputElement>("input[data-find-box]") ??
+    root.querySelector<HTMLInputElement>('input[type="search"][aria-label="Search"]');
   if (box === null) return false;
   box.focus();
   box.select();
   return true;
+}
+
+/** F1, no modifier: the User's Guide (#84). */
+export function isHelpKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">): boolean {
+  return e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+}
+
+/** Install F1 on `root`: `open` the guide, unless a dialog is open. */
+export function installHelpKey(root: Document, open: () => void): () => void {
+  const onKey = (e: KeyboardEvent) => {
+    if (!isHelpKey(e)) return;
+    e.preventDefault();
+    if (root.querySelector('[aria-modal="true"]') !== null) return;
+    open();
+  };
+  root.addEventListener("keydown", onKey);
+  return () => root.removeEventListener("keydown", onKey);
 }
 
 /** Install the key on `root` once; returns the remover. */

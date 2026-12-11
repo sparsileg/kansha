@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SearchBox from "../SearchBox.svelte";
   import { isCurrent, runAction } from "../../shell/actions";
   import { arrowTitle, canGo, go } from "../../shell/history";
   import { navIcon } from "../../shell/icons";
@@ -84,9 +85,7 @@
         This account
       </label>
     {/if}
-    <input
-      type="search"
-      class="search"
+    <SearchBox
       aria-label="Search"
       placeholder="Search payee, memo, category, amount"
       bind:value={q}
@@ -164,7 +163,7 @@
     font-size: var(--fs-register);
     white-space: nowrap;
   }
-  .search {
+  .searchform :global(.searchbox) {
     width: 18rem;
     max-width: 30vw;
   }

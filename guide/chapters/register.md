@@ -82,8 +82,9 @@ today.
 **Payee.** As you type, Kansha offers the payees that start with what
 you've typed, in any case, and finishes the name, the rest selected:
 keep typing to replace it, or Tab to take it. Only the name is filled
-in. If the payee has a scheduled bill due in this account, Kansha
-asks "Is this the scheduled payment to … due … for …?". **Yes** fills
+in. If the payee has a scheduled bill in this account, Kansha asks
+about its next one, however far off: "Is this the scheduled payment
+to … due … for …?". **Yes** fills
 the transaction in from the schedule, the cursor on the amount, and
 saving it enters that bill. **No** keeps just the name.
 
@@ -143,7 +144,11 @@ Memo, the Add line button, and Remainder showing a check mark.
 
 Give each part a category or transfer account and an amount. A part
 going the other way, such as the taxes taken out of a paycheck, is
-typed with a leading `-`. **Add line** adds another line.
+typed with a leading `-`. **Add line** adds another line. When the
+lines add up and each line with an amount has a category, **Add
+line** becomes **Enter** (**Save** when you're changing a
+transaction), so you can enter it from there. Change an amount so
+something is left, or clear a category, and it's **Add line** again.
 
 When you move to an empty line, Kansha fills in what's left. Change
 an earlier line or the total, and that line follows, until you type
@@ -240,6 +245,10 @@ again.
 **Ctrl+F**, or **Edit > Find**, puts the cursor in the search box on
 the navigation bar. It finds transactions in every account by payee,
 category, memo, note, check number, account name, or amount.
+Click a result to go to it in its register. When a word matches a
+line of a split, that line is listed under its transaction; click
+the line to open the transaction with its split showing and the
+matching line ringed.
 
 **Edit > Find/Replace…** finds transactions that match one or more
 conditions and changes them all at once:
@@ -251,7 +260,9 @@ conditions and changes them all at once:
    **Show matches within splits** lists matching split lines.
 3. Tick the matches to change, or use **Select all**.
 4. Choose the **Replace** field, type what goes in **With:**, and
-   click **Replace all**.
+   click **Replace all**. The Replace field starts as Payee and
+   changes to match whenever you change a Find field, so it's
+   usually already right; changing it doesn't touch the Find rows.
 
 ::: tip
 Kansha backs up the book before **Replace all**, and one Undo

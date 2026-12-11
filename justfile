@@ -75,20 +75,31 @@ clippy:
 typecheck:
     npm run check
 
-# Build the User's Guide PDF the app bundles (UI-048); needs pandoc and typst
+# typst is found in ~/.cargo/bin too (cargo install typst-cli)
+# Build the User's Guide the app bundles, PDF and JSON (UI-048; pandoc, typst)
 [unix]
 guide:
-    guide/build-guide.sh
+    PATH="$HOME/.cargo/bin:$PATH" guide/build-guide.sh
 
 # Run the desktop app in dev mode (hot reload; regenerates TS bindings)
 dev:
     npm run tauri dev
 
-# Production build (frontend + installers for the current platform)
+# Production build (frontend + installers); on Linux, builds the guide first
+[unix]
+build: guide
+    npm run tauri build
+
+[windows]
 build:
     npm run tauri build
 
 # Release exe only, no installers (target/release/)
+[unix]
+build-exe: guide
+    npm run tauri build -- --no-bundle
+
+[windows]
 build-exe:
     npm run tauri build -- --no-bundle
 

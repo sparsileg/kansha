@@ -65,3 +65,25 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* Used 0 times and deletable (#80): shown inverted, the theme's text
+   and background swapped, so it stands out by lightness, not hue; the
+   word "unused" beside the 0 too. A selected row shows as selected. */
+.mgr tbody tr.unused:not(.sel) {
+  background: var(--fg, #111111);
+  color: var(--row-bg, #ffffff);
+}
+.mgr tbody tr.unused:not(.sel):hover {
+  background: color-mix(in srgb, var(--fg, #111111) 80%, var(--row-bg, #ffffff));
+}
+.mgr .unused-mark {
+  font-style: italic;
+}
+/* Payees and Tags: the list only as wide as its longest name, so each
+   count sits right beside its name. */
+.mgr table.fit {
+  width: auto;
+}
+.mgr table.fit td.num,
+.mgr table.fit th.num {
+  padding-left: 1.5rem;
+}

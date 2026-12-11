@@ -6,6 +6,7 @@
     onclose,
     wide = false,
     fit = false,
+    snug = false,
     modeless = false,
     top = false,
     children,
@@ -15,6 +16,9 @@
     wide?: boolean;
     /** As wide as its widest row (up to the window), never narrower than `wide`. */
     fit?: boolean;
+    /** As wide as its content, however narrow (up to the window); the
+     * title wraps to that width: a picture shown at its own size. */
+    snug?: boolean;
     /** The page behind stays usable: no dimming, clicks outside the
      * dialog reach the page. */
     modeless?: boolean;
@@ -47,6 +51,7 @@
     class="modal"
     class:wide
     class:fit
+    class:snug
     role="dialog"
     aria-modal={!modeless}
     aria-label={title}
@@ -99,6 +104,16 @@
     width: max-content;
     min-width: min(56rem, 96vw);
     max-width: 96vw;
+  }
+  .modal.snug {
+    width: max-content;
+    max-width: 96vw;
+    overflow: hidden;
+  }
+  /* The title does not widen a snug dialog; it wraps instead. */
+  .modal.snug header {
+    width: 0;
+    min-width: 100%;
   }
   header {
     display: flex;

@@ -25,6 +25,9 @@ const NAMES = new Set([
   "Click to check; double-click or Enter to open in the register", // a key name (RCN-080)
   "Back to Reconcile", // the Reconcile view, as in the Tools menu (RCN-080)
   "Fix the names marked ⚠ first (Edit)", // the Edit button's name
+  "Data Cleanup", // the dialog, named as in the Edit menu (PAY-035)
+  "Previous match (Shift+Enter)", // key names (#90)
+  "Next match (Enter)",
 ]);
 
 // Labels in these files are Title Case on purpose, as in Quicken.

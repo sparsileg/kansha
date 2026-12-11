@@ -43,12 +43,15 @@
     txn = null,
     account,
     split = false,
+    line = null,
     ondone,
   }: {
     txn?: number | null;
     account: AccountId;
     /** Edit with the split lines open (context menu Split, REG-080). */
     split?: boolean;
+    /** The split line a search matched, marked (#82). */
+    line?: number | null;
     ondone?: (saved: boolean) => void;
   } = $props();
   const labels = $derived(amountLabels(listsState.accountById.get(account)));
@@ -71,6 +74,8 @@
   /** The memo a scheduled transaction put in this new entry, if any: a
    * currency note replaces it rather than following it. */
   let recalledMemo = "";
+  /** The split line a search matched, marked until the edit closes. */
+  let found = $state<number | null>(null);
 
   const listId = `payees-${Math.random().toString(36).slice(2)}`;
   const isSplit = $derived(d.category === SPLIT);
@@ -137,6 +142,8 @@
       // clearing the request.
       const wantSplit = split;
       registerState.editSplit = false;
+      found = line;
+      registerState.editLine = null;
       if (wantSplit && !error && !isSplit) {
         await startSplit();
         await revealForm();
@@ -223,6 +230,7 @@
   /** Remove a split line; the filled-in one keeps following its line. */
   function removeSplit(i: number) {
     d.splits = d.splits.filter((_, j) => j !== i);
+    if (found !== null) found = found === i ? null : found > i ? found - 1 : found;
     if (auto === null) return;
     if (auto.line === i) auto = null;
     else if (auto.line > i) auto = { ...auto, line: auto.line - 1 };
@@ -324,15 +332,16 @@
   async function offerScheduled(p: Payee) {
     if (txn !== null || occ !== null || offered === p.id) return;
     offered = p.id;
-    const due = scheduleState.due.filter(
-      (v) =>
-        v.payee === p.id &&
-        v.account === account &&
-        v.status === "pending" &&
-        v.actionable &&
-        !scheduleOnInvestment(v),
-    );
-    if (due.length === 0) return;
+    // Each schedule's next occurrence, however far ahead: not only those
+    // in the due list's reminder window (#77).
+    let next: OccurrenceView[];
+    try {
+      next = await call(commands.scheduleNextForPayee(p.id, account));
+    } catch {
+      return; // the question is a help; the entry goes on without it
+    }
+    const due = next.filter((v) => v.status === "pending" && v.actionable && !scheduleOnInvestment(v));
+    if (due.length === 0 || txn !== null || occ !== null || d.payee !== p.name) return;
     const what = (v: OccurrenceView) =>
       `due ${displayDate(v.date)} for ${formatMoney(v.amount).replace(/^-/, "")}${v.estimated ? " (an estimate)" : ""}`;
     let pick: OccurrenceView | undefined;
@@ -487,6 +496,16 @@
     remainder !== null &&
       !isZeroMoney(remainder) &&
       remainder.startsWith("-") === (splitParts($state.snapshot(d) as Draft)?.total.startsWith("-") ?? false),
+  );
+
+  /** The lines add up and every line with an amount has a category or
+   * transfer account: the split foot offers Enter, not Add line (#79).
+   * A line filled with what was left, still without a category, doesn't
+   * count as done. */
+  const readyToEnter = $derived(
+    remainder !== null &&
+      isZeroMoney(remainder) &&
+      d.splits.every((s) => s.amount.trim() === "" || s.target.trim() !== ""),
   );
 
   function focusSplit(i: number) {
@@ -742,7 +761,7 @@
         <span>Category or transfer account</span><span class="num">Amount</span><span>Tag</span><span>Memo</span><span title="Cleared in the other account (transfer lines)">Clr</span><span></span>
       </div>
       {#each d.splits as s, i (i)}
-        <div class="split-line" role="group" aria-label={`Split line ${i + 1}`} onfocusin={() => prefill(i)}>
+        <div class="split-line" class:found={found === i} role="group" aria-label={`Split line ${i + 1}`} aria-current={found === i ? "true" : undefined} title={found === i ? "Matches the search" : undefined} onfocusin={() => prefill(i)}>
           <TargetCombo bind:value={s.target} excludeAccount={account} newKind={newKind} label={`Split ${i + 1} category`} />
           <input aria-label={`Split ${i + 1} amount`} class="num" inputmode="decimal" value={s.amount} onbeforeinput={sumKey(() => settleSplit(i))} oninput={splitAmountInput(i)} onblur={() => void settleSplit(i)} />
           <select aria-label={`Split ${i + 1} tag`} value={splitTagValue(s)} onchange={(e) => (d.splits[i] = setSplitTag(s, e.currentTarget.value))}>
@@ -758,7 +777,12 @@
         </div>
       {/each}
       <div class="split-foot">
-        <button type="button" onclick={addSplit}>Add line</button>
+        <!-- Lines that add up, each with a category: the next step is entering it (#79). -->
+        {#if readyToEnter}
+          <button type="submit" disabled={busy}>{txn === null ? "Enter" : "Save"}</button>
+        {:else}
+          <button type="button" onclick={addSplit}>Add line</button>
+        {/if}
         <span class="rem" class:ok={remainder !== null && isZeroMoney(remainder)}>
           Remainder: {remainder === null ? "—" : `${isZeroMoney(remainder) ? "✓" : "✗"} ${formatMoney(remainder)}`}
         </span>
@@ -836,6 +860,11 @@
     grid-template-columns: 2fr 8rem 7rem 2fr 2rem 2rem;
     align-items: center;
     gap: 2px var(--col-gap);
+  }
+  /* A search match: a ring, not a color alone (#82). */
+  .split-line.found {
+    outline: 2px solid var(--fg);
+    outline-offset: 2px;
   }
   .split-title {
     font-size: var(--fs-register);

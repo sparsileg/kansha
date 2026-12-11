@@ -5,7 +5,7 @@
   import { listsState } from "../lib/state/lists.svelte";
   import { registerState } from "../lib/state/register.svelte";
   import { viewState } from "../lib/state/view.svelte";
-  import type { SearchHit, SearchPage } from "../lib/types/bindings";
+  import type { SearchHit, SearchLine, SearchPage } from "../lib/types/bindings";
 
   const LIMIT = 200;
 
@@ -40,6 +40,16 @@
   async function jump(h: SearchHit) {
     viewState.navigate("account", { account: h.account });
     await registerState.goToTransaction(h.account, h.txn_id);
+  }
+
+  /** A matching split line: the transaction opens in its edit, the
+   * split lines showing and this one marked (#82). */
+  async function openLine(h: SearchHit, l: SearchLine) {
+    viewState.navigate("account", { account: h.account });
+    await registerState.goToTransaction(h.account, h.txn_id);
+    registerState.editSplit = false;
+    registerState.editLine = l.index;
+    registerState.editing = h.txn_id;
   }
 </script>
 
@@ -80,6 +90,16 @@
           <span class="t">{h.memo}</span>
           <span class="r"><AccountBalance amount={h.amount} /></span>
         </button>
+        {#each h.lines as l (l.index)}
+          <button type="button" class="row line" onclick={() => void openLine(h, l)} title="Open the split in {acct}">
+            <span></span>
+            <span class="t hint">Split line {l.index + 1}</span>
+            <span></span>
+            <span class="t">{l.category}</span>
+            <span class="t">{l.memo}</span>
+            <span class="r"><AccountBalance amount={l.amount} /></span>
+          </button>
+        {/each}
       {/each}
     </div>
   {/if}
@@ -122,6 +142,14 @@
   button.row:hover,
   button.row:focus-visible {
     background: var(--hover-bg);
+  }
+  /* A split line under its transaction: indented, no rule between. */
+  .line {
+    padding-left: 1.5rem;
+  }
+  .hint {
+    font-style: italic;
+    opacity: 0.85;
   }
   .head {
     font-weight: 600;

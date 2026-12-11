@@ -40,3 +40,7 @@ node_modules/
 /ignored/
 .claude/settings.local.json
 guide/build/
+# The User's Guide the app bundles: built by `just guide` and the
+# release workflow, not committed (#83)
+/src-tauri/help/kansha-guide.pdf
+/src-tauri/help/kansha-guide.json

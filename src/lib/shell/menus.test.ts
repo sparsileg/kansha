@@ -14,7 +14,7 @@ describe("menu definitions", () => {
     expect(MENUS[2].items.map((i) => i.label)).toEqual([
       "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Import Prices…", "Reconcile",
     ]);
-    expect(MENUS[1].items.map((i) => i.label)).toEqual(["Undo (Ctrl+Z)", "Find (Ctrl+F)", "Find/Replace…", "Settings…", "Navigation Bar…", "Renaming…"]);
+    expect(MENUS[1].items.map((i) => i.label)).toEqual(["Undo (Ctrl+Z)", "Find (Ctrl+F)", "Find/Replace…", "Data Cleanup…", "Settings…", "Navigation Bar…", "Renaming…"]);
     expect(MENUS[3].items.map((i) => i.label)).toEqual(["Saved Reports", "Investing", "Net Worth", "Spending", "Comparison", "Tax"]);
     const sub = (label: string) => MENUS[3].items.find((i) => i.label === label)?.items?.map((i) => i.label);
     expect(sub("Saved Reports")).toEqual(["Manage Saved Reports…"]);
@@ -34,7 +34,7 @@ describe("menu definitions", () => {
     ]);
     expect(sub("Tax")).toEqual(["Capital Gains", "Tax Schedule", "Tax Summary"]);
     expect(MENUS[4].items.map((i) => i.label)).toEqual(["Create Budget…"]);
-    expect(MENUS[5].items.map((i) => i.label)).toEqual(["User's Guide", "About Kansha"]);
+    expect(MENUS[5].items.map((i) => i.label)).toEqual(["User's Guide (F1)", "User's Guide (PDF)", "About Kansha"]);
   });
 
   it("Saved Reports lists each folder's reports by name, then Manage", () => {
@@ -71,7 +71,7 @@ describe("menu definitions", () => {
 
   it("what works today is not greyed", () => {
     const on = (id: string) => items.find((i) => i.id === id)?.disabled;
-    for (const id of ["file.integrity", "file.exit", "edit.settings", "tools.accounts", "tools.calendar", "tools.reminders", "tools.investments", "tools.payees", "tools.categories", "tools.tags", "tools.securities", "tools.import_prices", "tools.download_prices", "edit.undo", "edit.find", "edit.find_replace", "reports.saved", "reports.net_worth", "reports.tax_summary"]) {
+    for (const id of ["file.integrity", "file.exit", "edit.settings", "tools.accounts", "tools.calendar", "tools.reminders", "tools.investments", "tools.payees", "tools.categories", "tools.tags", "tools.securities", "tools.import_prices", "tools.download_prices", "edit.undo", "edit.find", "edit.find_replace", "edit.data_cleanup", "reports.saved", "reports.net_worth", "reports.tax_summary"]) {
       expect(on(id), id).toBeUndefined();
     }
   });

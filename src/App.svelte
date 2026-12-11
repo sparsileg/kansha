@@ -2,7 +2,7 @@
   import type { Component } from "svelte";
   import { onMount } from "svelte";
   import { selectOnFocus } from "./lib/ui/selectOnFocus";
-  import { installFindKey } from "./lib/ui/findKey";
+  import { installFindKey, installHelpKey } from "./lib/ui/findKey";
   import { installUndoKey } from "./lib/ui/undoKey";
   import Account from "./views/Account.svelte";
   import Accounts from "./views/Accounts.svelte";
@@ -17,6 +17,7 @@
   import ImportModal from "./lib/components/import/ImportModal.svelte";
   import IntegrityModal from "./lib/components/IntegrityModal.svelte";
   import FindReplaceModal from "./lib/components/FindReplaceModal.svelte";
+  import DataCleanupModal from "./lib/components/DataCleanupModal.svelte";
   import ScheduleModal from "./lib/components/ScheduleModal.svelte";
   import NavBarModal from "./lib/components/NavBarModal.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
@@ -33,7 +34,7 @@
   import MenuBar from "./lib/components/shell/MenuBar.svelte";
   import NavBar from "./lib/components/shell/NavBar.svelte";
   import ThemePicker from "./lib/components/shell/ThemePicker.svelte";
-  import { runAction, undoLast } from "./lib/shell/actions";
+  import { openGuideView, runAction, undoLast } from "./lib/shell/actions";
   import DbKeyModal from "./lib/components/backup/DbKeyModal.svelte";
   import PassphraseModal from "./lib/components/backup/PassphraseModal.svelte";
   import RestoreModal from "./lib/components/backup/RestoreModal.svelte";
@@ -67,6 +68,7 @@
   import Reconcile from "./views/Reconcile.svelte";
   import Scheduled from "./views/Scheduled.svelte";
   import Search from "./views/Search.svelte";
+  import Guide from "./views/Guide.svelte";
 
   // The theme and base font size go on <html> (src/css/themes, base.css).
   $effect(() => {
@@ -78,6 +80,7 @@
   onMount(() => selectOnFocus(document));
   onMount(() => installUndoKey(document, () => void undoLast()));
   onMount(() => installFindKey(document));
+  onMount(() => installHelpKey(document, openGuideView));
   // Entries from the command line wait in the book's inbox: read it
   // when files arrive (the app watches it) and whenever the window gets
   // focus (CLI-040).
@@ -167,6 +170,7 @@
     account: Account,
     manage: Manage,
     search: Search,
+    guide: Guide,
   };
   const View = $derived(views[viewState.current]);
   const panels: Record<PanelKind, Component> = {
@@ -241,6 +245,7 @@
   {/if}
   {#if dialogState.newBook}<NewBookModal onclose={() => (dialogState.newBook = false)} />{/if}
   {#if dialogState.findReplace}<FindReplaceModal onclose={() => (dialogState.findReplace = false)} />{/if}
+  {#if dialogState.dataCleanup}<DataCleanupModal onclose={() => (dialogState.dataCleanup = false)} />{/if}
   {#if dialogState.renameBook}<RenameBookModal onclose={() => (dialogState.renameBook = false)} />{/if}
   {#if dialogState.passphrase}<PassphraseModal onclose={() => (dialogState.passphrase = false)} />{/if}
   {#if dialogState.dbKey}<DbKeyModal onclose={() => (dialogState.dbKey = false)} />{/if}

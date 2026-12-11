@@ -54,6 +54,8 @@ class RegisterState {
   /** Open the edit with the split lines showing (context menu Split,
    * REG-080). */
   editSplit = $state(false);
+  /** The split line to mark in that edit: a search match (#82). */
+  editLine = $state<number | null>(null);
   loading = $state(false);
   /** A scheduled occurrence to enter: the new-entry row takes the entry as
    * its draft, then clears this (REC-110). */

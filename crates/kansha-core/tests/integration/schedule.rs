@@ -3,11 +3,11 @@
 //! CAL-010 … CAL-050).
 
 use kansha_core::accounts::{AccountId, AccountType};
-use kansha_core::categories::{CategoryId, CategoryKind};
+use kansha_core::categories::{CategoryId, CategoryKind, PayeeFields};
 use kansha_core::invest::{InvAction, InvInput};
 use kansha_core::ledger::{self, Target, TxnSource};
 use kansha_core::persistence::audit::AuditEntity;
-use kansha_core::persistence::{Origin, audit, schedules};
+use kansha_core::persistence::{Origin, audit, payees, schedules};
 use kansha_core::schedule::{
     self, AmountType, Direction, End, EnterEdits, EntryMode, Frequency, OccurrenceStatus,
     Recurrence, ScheduleFields, ScheduleId, ScheduleLine, ScheduleStatus, WeekendRule,
@@ -1840,4 +1840,85 @@ fn only_estimated_one_line_remind_schedules_average() {
         refused(&mut fx, &f, "between 1 and 99");
     }
     assert!(fx.book.write(|tx| schedule::create(tx, &ok)).is_ok());
+}
+
+/// PAY-020 (#77): the register asks about a payee's next occurrence
+/// however far ahead, not only one inside the reminder window; only the
+/// next one, on that account.
+#[test]
+fn next_for_payee_offers_the_next_occurrence_however_far_ahead() {
+    let mut fx = fx();
+    let landlord = fx
+        .book
+        .write(|tx| payees::insert(tx, &PayeeFields::new("Landlord")))
+        .unwrap()
+        .id;
+    let mut f = rent_fields(&fx, "2026-08-01");
+    f.payee = Some(landlord);
+    let id = create(&mut fx, &f);
+    let today = date("2026-06-30");
+    // A month away: not in the due list (3 days ahead), offered all the same.
+    assert!(
+        schedule::due_list(fx.book.conn(), today)
+            .unwrap()
+            .is_empty()
+    );
+    let next = schedule::next_for_payee(fx.book.conn(), landlord, fx.chk, today).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].schedule, id);
+    assert_eq!(next[0].nominal, date("2026-08-01"));
+    assert_eq!(next[0].amount, m("-1000.00"));
+    assert!(next[0].actionable);
+    // Another account, or once it is entered the one after.
+    assert!(
+        schedule::next_for_payee(fx.book.conn(), landlord, fx.sav, today)
+            .unwrap()
+            .is_empty()
+    );
+    enter(&mut fx, id, "2026-08-01").unwrap();
+    let next = schedule::next_for_payee(fx.book.conn(), landlord, fx.chk, today).unwrap();
+    assert_eq!(next[0].nominal, date("2026-09-01"));
+}
+
+/// PAY-025, CAT-030, TAG-020 (#80): the Used column counts each
+/// transaction once however many of its lines use the category or tag,
+/// plus each schedule; a subcategory's uses stay its own.
+#[test]
+fn usage_counts_transactions_once_and_schedules() {
+    use kansha_core::persistence::{categories, tags};
+    let mut fx = fx();
+    let trip = fx.book.tag("Trip").unwrap();
+    let idle = fx.book.tag("Idle").unwrap();
+    let housing = fx.book.find_category("Housing").unwrap().unwrap();
+    let landlord = fx.book.payee("Landlord").unwrap();
+    // A split with both lines in Housing:Rent and both tagged Trip.
+    let mut a = ledger::EntryLine::new(Target::Category(fx.rent), m("-300.00"));
+    a.tags.push(trip);
+    let mut b = ledger::EntryLine::new(Target::Category(fx.rent), m("-200.00"));
+    b.tags.push(trip);
+    fx.book
+        .entry(fx.chk, date("2026-06-01"))
+        .payee("Landlord")
+        .amount(m("-500.00"))
+        .line(a)
+        .line(b)
+        .save()
+        .unwrap();
+    // A schedule for Landlord, its line in Rent tagged Trip.
+    let mut f = rent_fields(&fx, "2026-08-01");
+    f.payee = Some(landlord);
+    f.lines[0].tag = Some(trip);
+    create(&mut fx, &f);
+
+    let of = |list: Vec<kansha_core::categories::Usage>, id: i64| {
+        list.into_iter().find(|u| u.id == id).map_or(0, |u| u.used)
+    };
+    let conn = fx.book.conn();
+    assert_eq!(of(payees::usage(conn).unwrap(), landlord.0), 2);
+    assert_eq!(of(categories::usage(conn).unwrap(), fx.rent.0), 2);
+    assert_eq!(of(categories::usage(conn).unwrap(), housing.0), 0);
+    assert_eq!(of(tags::usage(conn).unwrap(), trip.0), 2);
+    assert_eq!(of(tags::usage(conn).unwrap(), idle.0), 0);
+    // Only what is used is listed.
+    assert!(tags::usage(conn).unwrap().iter().all(|u| u.used > 0));
 }

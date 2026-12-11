@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use kansha_core::accounts::AccountId;
 use kansha_core::audit;
-use kansha_core::categories::CategoryKind;
+use kansha_core::categories::{CategoryKind, PayeeFields};
 use kansha_core::invest::{InvAction, InvInput};
 use kansha_core::ledger::{
     self, Cleared, Counterpart, RegisterQuery, RegisterSort, SearchQuery, Target,
@@ -269,6 +269,64 @@ fn search_finds_text_and_amounts_across_accounts_newest_first() {
     assert_eq!(search(&f, "cafe", Some(f.sav)).total, 0);
 }
 
+/// A split's matching lines come with its hit, as the split panel shows
+/// them: index, category, memo, and the line's amount (#82).
+#[test]
+fn search_lists_the_split_lines_that_match() {
+    let f = fixture();
+    let lines = |text: &str| {
+        search(&f, text, None)
+            .rows
+            .into_iter()
+            .map(|r| {
+                let l: Vec<_> = r
+                    .lines
+                    .iter()
+                    .map(|l| {
+                        (
+                            l.index,
+                            l.category.clone(),
+                            l.memo.clone(),
+                            l.amount.to_string(),
+                        )
+                    })
+                    .collect();
+                (r.date.to_string(), l)
+            })
+            .collect::<Vec<_>>()
+    };
+    let towels = (
+        1,
+        "Household".to_string(),
+        "towels".to_string(),
+        "-50.00".to_string(),
+    );
+    // Line memo, line category, line amount.
+    assert_eq!(
+        lines("TOWELS"),
+        vec![("2026-02-01".into(), vec![towels.clone()])]
+    );
+    assert_eq!(
+        lines("househ"),
+        vec![("2026-02-01".into(), vec![towels.clone()])]
+    );
+    assert_eq!(
+        lines("200"),
+        vec![(
+            "2026-02-01".into(),
+            vec![(0, "Food:Groceries".into(), String::new(), "-200.00".into())]
+        )]
+    );
+    // A match on the transaction itself lists no line; nor does a
+    // transaction that isn't split.
+    let costco = lines("costco");
+    assert_eq!(costco.len(), 2);
+    assert!(costco.iter().all(|(_, l)| l.is_empty()));
+    let groceries = lines("groceries");
+    assert_eq!(groceries[0].1.len(), 1);
+    assert_eq!(groceries[1], ("2026-01-05".into(), vec![]));
+}
+
 /// What the search matches besides the above: notes, part of a category
 /// path, `[Account]` and `--Split--` as the Category column shows them,
 /// and an amount in a scoped search; the total past the limit.
@@ -521,6 +579,90 @@ fn payee_search_offers_only_recent_or_scheduled_payees() {
     let months = |m: i64| kansha_core::settings::suggest_since(m, date("2027-03-31"));
     assert_eq!(months(0), None);
     assert_eq!(months(1), Some(date("2027-02-28")));
+}
+
+/// PAY-020: a payee no transaction, schedule, or loan uses is not
+/// offered, such as a misspelling Find/Replace moved every transaction
+/// off of; it stays in Tools > Payees.
+#[test]
+fn payee_search_skips_payees_nothing_uses() {
+    let mut f = fixture();
+    let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
+    f.book
+        .entry(f.chk, date("2027-03-01"))
+        .payee("Walmart")
+        .amount(m("-20.00"))
+        .category(groceries)
+        .save()
+        .unwrap();
+    f.book
+        .write(|tx| payees::insert(tx, &PayeeFields::new("Walmrt")))
+        .unwrap();
+    for since in [None, Some(date("2027-01-01"))] {
+        let names: Vec<String> = payees::search(f.book.conn(), "walm", 10, since)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.fields.name)
+            .collect();
+        assert_eq!(names, vec!["Walmart"]);
+    }
+    assert!(
+        payees::find_by_name(f.book.conn(), "Walmrt")
+            .unwrap()
+            .is_some()
+    );
+}
+
+/// PAY-035 (#78): Data Cleanup lists the payees nothing uses, hidden
+/// ones too, and deletes them all in one write, each audited.
+#[test]
+fn unused_payees_are_listed_and_deleted() {
+    let mut f = fixture();
+    let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
+    f.book
+        .entry(f.chk, date("2027-03-01"))
+        .payee("Walmart")
+        .amount(m("-20.00"))
+        .category(groceries)
+        .save()
+        .unwrap();
+    let (walm, walmrt) = f
+        .book
+        .write(|tx| {
+            let walm = payees::insert(tx, &PayeeFields::new("Walm"))?;
+            let mut hidden = PayeeFields::new("Walmrt");
+            hidden.hidden = true;
+            Ok((walm.id, payees::insert(tx, &hidden)?.id))
+        })
+        .unwrap();
+    let names = |f: &Fixture| -> Vec<String> {
+        payees::unused(f.book.conn())
+            .unwrap()
+            .into_iter()
+            .map(|p| p.fields.name)
+            .collect()
+    };
+    assert_eq!(names(&f), vec!["Walm", "Walmrt"]);
+
+    let gone = f.book.write(payees::delete_unused).unwrap();
+    assert_eq!(gone, 2);
+    assert!(names(&f).is_empty());
+    assert!(
+        payees::find_by_name(f.book.conn(), "Walm")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        payees::find_by_name(f.book.conn(), "Walmart")
+            .unwrap()
+            .is_some()
+    );
+    for id in [walm, walmrt] {
+        let hist = audit::history(f.book.conn(), AuditEntity::Payee, id.0).unwrap();
+        assert_eq!(hist.len(), 2, "create and delete: {hist:?}");
+    }
+    // Nothing left: nothing to do.
+    assert_eq!(f.book.write(payees::delete_unused).unwrap(), 0);
 }
 
 #[test]

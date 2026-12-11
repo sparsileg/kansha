@@ -40,8 +40,8 @@ the account it came from (see [The Register](register.md)):
   **Enter**.
 
 Kansha finishes a payee you've used before as you type it, in any
-case; press Tab to take it. If that payee has a bill due (see
-reminders below), Kansha asks whether this is that payment, and
+case; press Tab to take it. If that payee has a scheduled bill (see
+reminders below), Kansha asks whether this is its next payment, and
 **Yes** fills in the rest. Most entries then take a few keystrokes.
 
 ::: tip

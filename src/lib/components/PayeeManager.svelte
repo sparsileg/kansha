@@ -2,6 +2,7 @@
   import "./manager.css";
   import { call, commands } from "../api";
   import { hiddenLast } from "../manage/order";
+  import { UsageCounts } from "../manage/usage.svelte";
   import { confirmState } from "../state/confirm.svelte";
   import { listsState } from "../state/lists.svelte";
   import { registerState } from "../state/register.svelte";
@@ -13,6 +14,8 @@
   let mergeInto = $state("");
   let showAll = $state(false);
   let error = $state<string | null>(null);
+  /** The Used column (#80), recounted whenever the payees change. */
+  const usage = new UsageCounts(() => call(commands.payeeUsage()), () => listsState.payees);
 
   /** Every payee (PAY-025); hidden ones on request, last. */
   const shown = $derived(
@@ -89,12 +92,14 @@
   <div>
     <label class="check"><input type="checkbox" bind:checked={showAll} /> Show hidden payees</label>
     <div class="list">
-      <table>
-        <thead><tr><th>Payee</th></tr></thead>
+      <table class="fit">
+        <thead><tr><th>Payee</th><th class="num">Used</th></tr></thead>
         <tbody>
           {#each shown as p (p.id)}
-            <tr class:sel={selected?.id === p.id} class:dim={p.hidden} onclick={() => pick(p)}>
+            {@const unused = usage.loaded && usage.used(p.id) === 0}
+            <tr class:sel={selected?.id === p.id} class:dim={p.hidden} class:unused title={unused ? "Not used: can be deleted" : undefined} onclick={() => pick(p)}>
               <td>{p.name}</td>
+              <td class="num">{usage.loaded ? usage.used(p.id) : ""}{#if unused}{" "}<span class="unused-mark">unused</span>{/if}</td>
             </tr>
           {/each}
         </tbody>

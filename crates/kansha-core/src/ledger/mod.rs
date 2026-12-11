@@ -520,6 +520,22 @@ pub struct SearchHit {
     pub amount: Money,
     /// As the register's Category column shows it.
     pub category: String,
+    /// A split's lines that match, in line order; empty for a
+    /// transaction that isn't split (#82).
+    pub lines: Vec<SearchLine>,
+}
+
+/// A split line that matches the search, as the split panel shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct SearchLine {
+    /// Its place among the edit's split lines (`Entry::lines`), from 0.
+    pub index: u32,
+    /// Category path, or `[Account]` for a transfer line.
+    pub category: String,
+    pub memo: String,
+    /// Signed as the split panel shows it (`EntryLine::amount`).
+    pub amount: Money,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

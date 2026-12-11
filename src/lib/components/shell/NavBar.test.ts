@@ -95,6 +95,14 @@ describe("NavBar contents come from the setting", () => {
 describe("NavBar search", () => {
   const box = () => screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement;
 
+  it("is the shared search box, magnifying glass and all, as in the guide (#94)", () => {
+    render(NavBar);
+    const wrap = box().closest(".searchbox");
+    expect(wrap).toBeTruthy();
+    expect(wrap!.querySelector("svg.glass")).toBeTruthy();
+    expect(box().placeholder).toBe("Search payee, memo, category, amount");
+  });
+
   it("Enter shows the Search view with the text; an empty box does nothing", async () => {
     render(NavBar);
     await fireEvent.submit(box().closest("form")!);

@@ -1,6 +1,8 @@
 // Back and Forward (UI-025): walk the view history, reopening what an
 // entry needs: a closed window as it was, an account's register.
 
+import { findSection } from "../guide/search";
+import { guideState } from "../state/guide.svelte";
 import { listsState } from "../state/lists.svelte";
 import { registerState } from "../state/register.svelte";
 import { viewState, type Entry } from "../state/view.svelte";
@@ -31,6 +33,10 @@ export function entryName(e: Entry): string {
       return e.params.q ? `Search "${e.params.q}"` : "Search";
     case "settings":
       return "Settings";
+    case "guide": {
+      const at = guideState.guide && e.params.section ? findSection(guideState.guide, e.params.section) : null;
+      return at ? `User's Guide: ${at.section.title}` : "User's Guide";
+    }
   }
 }
 

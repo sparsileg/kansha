@@ -614,3 +614,27 @@ fn entries_after_the_adjustment_date_stay_out_of_the_difference() {
         (m("-1500.00"), m("-298.65"))
     );
 }
+
+/// PAY-025, CAT-030 (#80): a loan counts once for its lender and once for
+/// each category it uses, interest or other costs.
+#[test]
+fn usage_counts_a_loan_for_its_lender_and_categories() {
+    use kansha_core::persistence::{categories, payees};
+    let mut fx = fx();
+    let bank = fx.book.payee("Bank").unwrap();
+    let mut s = mortgage(&fx);
+    s.fields.lender = Some(bank);
+    s.fields.others = vec![LoanOther {
+        category: fx.escrow,
+        amount: m("250.00"),
+    }];
+    save(&mut fx, &s);
+    let of = |list: Vec<kansha_core::categories::Usage>, id: i64| {
+        list.into_iter().find(|u| u.id == id).map_or(0, |u| u.used)
+    };
+    let conn = fx.book.conn();
+    // The loan, plus its payment schedule.
+    assert_eq!(of(payees::usage(conn).unwrap(), bank.0), 2);
+    assert_eq!(of(categories::usage(conn).unwrap(), fx.interest.0), 2);
+    assert_eq!(of(categories::usage(conn).unwrap(), fx.escrow.0), 2);
+}

@@ -4,8 +4,9 @@
 
 | Key | What it does |
 |:---|:---|
+| F1 | Open the User's Guide at this screen's part |
 | Ctrl+Z | Undo the last register change |
-| Ctrl+F | Go to the search box |
+| Ctrl+F | Go to the search box (in the guide, the guide's) |
 | Escape | Close a dialog or menu |
 | Arrow keys, in an open menu | Move through the menus |
 

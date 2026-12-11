@@ -15,6 +15,7 @@ import { registerState } from "../state/register.svelte";
 import { statusState, type StatusKind } from "../state/status.svelte";
 import { viewState } from "../state/view.svelte";
 import { focusSearch } from "../ui/findKey";
+import { helpSection } from "../guide/context";
 import { exitApp, openAccount, openInsights, openReconcile } from "./nav";
 import { openPanel } from "./panels";
 import { windowState } from "../state/windows.svelte";
@@ -75,6 +76,9 @@ export function runAction(id: string): void {
         void exitApp();
         break;
       case "help.guide":
+        openGuideView();
+        break;
+      case "help.guide_pdf":
         void openGuide();
         break;
       case "help.about":
@@ -88,6 +92,9 @@ export function runAction(id: string): void {
         break;
       case "edit.find_replace":
         dialogState.findReplace = true;
+        break;
+      case "edit.data_cleanup":
+        dialogState.dataCleanup = true;
         break;
       case "edit.settings":
         dialogState.settings = true;
@@ -173,7 +180,20 @@ export async function exportNames(): Promise<void> {
   }
 }
 
-/** Help > User's Guide (UI-048): the bundled PDF in the PDF viewer. */
+/** Help > User's Guide and F1 (#84): the guide inside the app, at the
+ * section for where the reader is (#87); else where it was last left. */
+export function openGuideView(): void {
+  if (viewState.current === "guide") return;
+  const here = helpSection();
+  if (here !== null) {
+    viewState.navigate("guide", { section: here });
+    return;
+  }
+  const last = [...viewState.entries].reverse().find((e) => e.view === "guide");
+  viewState.navigate("guide", last ? { ...last.params } : {});
+}
+
+/** Help > User's Guide (PDF) (UI-048): the bundled PDF in the PDF viewer. */
 export async function openGuide(): Promise<void> {
   try {
     await call(commands.helpOpenGuide());

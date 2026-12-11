@@ -17,7 +17,8 @@ use crate::date::Date;
 use crate::error::{Error, Result};
 use crate::ledger::{
     AccountBalance, Cleared, Counterpart, FindPosting, Posting, PostingId, PostingInput,
-    RegisterQuery, RegisterRow, RegisterSort, SearchHit, Target, Txn, TxnId, TxnInput, TxnSource,
+    RegisterQuery, RegisterRow, RegisterSort, SearchHit, SearchLine, Target, Txn, TxnId, TxnInput,
+    TxnSource,
 };
 use crate::money::Money;
 
@@ -512,8 +513,8 @@ pub fn search(
     // Each row carries the total; with no row it is 0. `limit` is at
     // least 1 (the caller clamps it).
     let sql = format!(
-        "{ctes} SELECT s.txn_id, s.account_id, s.txn_date, s.payee_name, s.memo, s.status,
-                s.amount, s.category, count(*) OVER () AS total
+        "{ctes} SELECT s.txn_id, s.posting_id, s.account_id, s.txn_date, s.payee_name, s.memo,
+                s.status, s.amount, s.category, count(*) OVER () AS total
          FROM shaped s {filter}
          ORDER BY s.txn_date DESC, s.txn_id DESC, s.posting_id DESC LIMIT :limit"
     );
@@ -523,7 +524,8 @@ pub fn search(
         named_params! {":account": account, ":text": text, ":cents": cents, ":limit": limit},
         |r| {
             total = r.get("total")?;
-            Ok(SearchHit {
+            let posting: i64 = r.get("posting_id")?;
+            let hit = SearchHit {
                 txn_id: r.get("txn_id")?,
                 account: r.get("account_id")?,
                 date: r.get("txn_date")?,
@@ -532,11 +534,67 @@ pub fn search(
                 status: r.get("status")?,
                 amount: r.get("amount")?,
                 category: r.get("category")?,
-            })
+                lines: Vec::new(),
+            };
+            Ok((hit, posting))
         },
     )?;
     let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok((rows, total))
+    let mut hits = Vec::with_capacity(rows.len());
+    for (mut hit, posting) in rows {
+        if hit.category == "--Split--" {
+            hit.lines = search_lines(conn, posting, text, cents)?;
+        }
+        hits.push(hit);
+    }
+    Ok((hits, total))
+}
+
+/// The lines of `posting`'s split that match `text` (#82): every other
+/// posting of its transaction, numbered as `Entry::lines` numbers them,
+/// matched as `search` matches a line.
+fn search_lines(
+    conn: &Connection,
+    posting: i64,
+    text: &str,
+    cents: Option<i64>,
+) -> Result<Vec<SearchLine>> {
+    let mut stmt = conn.prepare_cached(
+        "WITH RECURSIVE
+            cat_path (id, path) AS (
+                SELECT id, name FROM category WHERE parent_id IS NULL
+                UNION ALL
+                SELECT c.id, cp.path || ':' || c.name FROM category c JOIN cat_path cp ON c.parent_id = cp.id
+            ),
+            line AS (
+                SELECT o.memo, -o.amount AS amount,
+                       CASE WHEN o.account_id IS NOT NULL THEN '[' || a.name || ']'
+                            ELSE ifnull(cp.path, '') END AS category,
+                       row_number() OVER (ORDER BY o.line_no) - 1 AS idx,
+                       abs(o.amount) AS size
+                FROM posting o
+                LEFT JOIN account a ON a.id = o.account_id
+                LEFT JOIN cat_path cp ON cp.id = o.category_id
+                WHERE o.txn_id = (SELECT txn_id FROM posting WHERE id = :posting) AND o.id <> :posting
+            )
+         SELECT idx, category, memo, amount FROM line
+         WHERE instr(lower(memo), lower(:text)) > 0
+            OR instr(lower(category), lower(:text)) > 0
+            OR (:cents IS NOT NULL AND size = :cents)
+         ORDER BY idx",
+    )?;
+    let rows = stmt.query_map(
+        named_params! {":posting": posting, ":text": text, ":cents": cents},
+        |r| {
+            Ok(SearchLine {
+                index: r.get("idx")?,
+                category: r.get("category")?,
+                memo: r.get("memo")?,
+                amount: r.get("amount")?,
+            })
+        },
+    )?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// Every posting of every normal (not void), non-investment transaction,

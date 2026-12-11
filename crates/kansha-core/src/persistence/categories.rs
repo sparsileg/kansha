@@ -7,7 +7,7 @@ use super::accounts::in_use_or;
 use super::audit::{self, AuditAction, AuditEntity};
 use super::{ledger, reports};
 use crate::categories::{
-    Category, CategoryFields, CategoryId, CategoryKind, Merged, SystemCategory,
+    Category, CategoryFields, CategoryId, CategoryKind, Merged, SystemCategory, Usage,
 };
 use crate::error::{Error, Result};
 use crate::reports::FilterList;
@@ -227,6 +227,29 @@ pub fn update(tx: &Tx<'_>, id: CategoryId, f: &CategoryFields) -> Result<Categor
         )?;
     }
     Ok(after)
+}
+
+/// Each category's own uses (CAT-030): transactions with a line in it,
+/// once each however many lines, schedules with a line in it, and loans
+/// whose interest or other costs go to it. A subcategory's uses aren't
+/// added to its parent's. Categories nothing uses are left out.
+pub fn usage(conn: &Connection) -> Result<Vec<Usage>> {
+    super::payees::usage_counts(
+        conn,
+        "SELECT id, SUM(n) FROM (
+             SELECT category_id AS id, COUNT(DISTINCT txn_id) AS n FROM posting
+              WHERE category_id IS NOT NULL GROUP BY category_id
+             UNION ALL
+             SELECT category_id, COUNT(DISTINCT schedule_id) FROM schedule_line
+              WHERE category_id IS NOT NULL GROUP BY category_id
+             UNION ALL
+             SELECT category_id, COUNT(DISTINCT loan_id) FROM (
+                 SELECT interest_category_id AS category_id, account_id AS loan_id FROM loan
+                 UNION
+                 SELECT category_id, loan_id FROM loan_other)
+              GROUP BY category_id)
+         GROUP BY id ORDER BY id",
+    )
 }
 
 /// Delete an unused category (CAT-030). One with subcategories, postings,

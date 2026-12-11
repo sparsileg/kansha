@@ -18,6 +18,8 @@ class DialogState {
   newBook = $state(false);
   /** Edit > Find/Replace… (REG-170). */
   findReplace = $state(false);
+  /** Edit > Data Cleanup… (PAY-035). */
+  dataCleanup = $state(false);
   /** File > Rename Book…. */
   renameBook = $state(false);
   /** File > Restore… (BAK-070). */

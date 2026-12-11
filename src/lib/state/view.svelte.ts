@@ -11,7 +11,8 @@ export type ViewId =
   | "window"
   | "manage"
   | "search"
-  | "settings";
+  | "settings"
+  | "guide";
 
 export type ManageTab = "payees" | "categories" | "tags" | "securities";
 
@@ -19,8 +20,10 @@ export interface ViewParams {
   /** The Manage view's tab. */
   tab?: ManageTab;
   /** The Search view's text, and the one account it is limited to;
-   * the "account" view: whose register. */
+   * the "account" view: whose register. The Guide view: its search. */
   q?: string;
+  /** The Guide view ("guide"): the section shown (#84). */
+  section?: string;
   account?: number;
   /** The "window" view: which window (windows.svelte.ts). */
   window?: number;

@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod book;
 pub mod budget;
 pub mod entries;
+pub mod help;
 pub mod import;
 pub mod insights;
 pub mod invest;
@@ -47,7 +48,8 @@ pub fn help_open_guide(app: tauri::AppHandle) -> CmdResult<()> {
         .path()
         .resolve(GUIDE_RESOURCE, BaseDirectory::Resource)
         .map_err(|e| IpcError::internal(e.to_string()))?;
-    if !path.is_file() {
+    // An empty file is the stand-in a build without the guide has.
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
         return Err(IpcError::internal("The User's Guide is not in this build."));
     }
     app.opener()

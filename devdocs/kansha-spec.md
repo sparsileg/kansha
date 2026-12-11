@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.132 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.133 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-10                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -332,6 +332,14 @@ splits into principal and interest and drive the payment reminder
 - **CAT-030** [1.0][S] Categories cannot be deleted while in use; they
   can be hidden/archived. A payee's memorized default is not a use:
   deleting the category clears that default (0.5.1). Tags likewise.
+  Tools > Categories and Tools > Tags show a Used column: transactions
+  with a line in the category or carrying the tag (each once),
+  schedules with such a line, and for a category loans using it for
+  interest or other costs. A subcategory's uses aren't added to its
+  parent's. A row used 0 times that could be deleted shows inverted
+  with "0 unused"; a parent with subcategories or a built-in category
+  does not. The Tags list, like Payees, is only as wide as its longest
+  name, Used next to it (0.7.133, #80).
 - **CAT-040** [1.0][S] Category flag **Tax-related** (used by tax
   summary reports). The tithable-income and charitable-giving flags
   are **[Withdrawn]** (0.3.22): giving is reviewed with existing
@@ -378,22 +386,39 @@ splits into principal and interest and drive the payment reminder
   imported transactions.
 - **PAY-020** [1.0][S] **Payee completion** (0.7.131, #76, #77;
   replaces QuickFill): typing in Payee offers the visible payees whose
-  name starts with the text, ignoring case (REG-120 limits them). As
+  name starts with the text, ignoring case, that a transaction,
+  schedule, or loan uses (0.7.133: a payee Find/Replace moved every
+  transaction off is not offered; it stays in Tools > Payees until
+  deleted) (REG-120 limits them further). As
   the user types (not after a deletion), the first one completes the
   text in its own spelling, the part not typed selected. Tab or Enter
   takes an exact match, in any case, or else the only payee the text
   starts; the payee's spelling replaces what was typed. A payee fills
-  in only its name. A payee with a due scheduled transaction on this
-  account (REC-130's list, the next occurrence, not one that moves
-  investment cash) asks "Is this the scheduled payment to X due DATE
+  in only its name. A payee with a scheduled transaction on this
+  account (the schedule's next occurrence however far ahead, not only
+  one in REC-130's list (0.7.133); not one that moves investment cash)
+  asks "Is this the scheduled payment to X due DATE
   for AMOUNT?": Yes fills the entry from the schedule, the cursor on
   the amount, and saving enters the occurrence (REC-110); No keeps just
   the name. Several ask with a list and None of these. A payee's stored
   defaults (`default_*`) are kept but no longer used or learned.
 - **PAY-025** [1.0][S] Tools > Payees lists every payee; "Show hidden
   payees" adds the hidden ones. Rename, hide, merge, and delete work
-  from the list (0.7.131; was Memorized Payees, 0.6.12).
+  from the list (0.7.131; was Memorized Payees, 0.6.12). A Used
+  column counts the transactions, schedules, and loans (as lender)
+  using each payee, beside the name (the list only as wide as its
+  longest name); a row used 0 times shows inverted, the theme's text
+  and background swapped, with "0 unused" (0.7.133, #80).
 - **PAY-030** [1.0][S] Rename and merge payees (with audit logging).
+- **PAY-035** [1.0][S] Edit > Data Cleanup… opens a dialog of
+  cleanup actions, each with a checkbox; Clean up (enabled once one is
+  checked, "This can't be undone." beside it) runs the checked ones.
+  One action: "Clean up unused payees (N)", deleting every payee no
+  transaction, schedule, or loan uses, hidden ones included, in one
+  write after a bulk backup, each audited and dropped from saved
+  report filters as a single delete is. Show… lists them. With none
+  it reads "(none)" and can't be checked. The dialog stays open,
+  says how many were deleted, and recounts. No undo (0.7.133, #78).
 - **PAY-040** **[Withdrawn]** (0.7.121) Payee renaming rules for
   imported transactions (e.g., "COSTCO WHSE #1234" → "Costco").
   Find/Replace (REG-170) renames payees on existing transactions and
@@ -433,7 +458,11 @@ splits into principal and interest and drive the payment reminder
   until it is resolved. A line the app filled with what was left
   follows the total and the other lines, worked out by Rust, until
   the user types in it; when nothing is left it goes empty (0.7.131,
-  #74).
+  #74). While the remainder is zero and every line with an amount
+  has a category or transfer account, the split panel's Add line
+  button is Enter (Save when editing), saving as the row's does; it
+  is Add line again once the remainder isn't zero or is unknown, or a
+  line with an amount has none (0.7.133, #79).
 - **TXN-030** [1.0][S] **Transfers:** a transfer between two Kansha
   accounts is a single transaction appearing in both
   registers. Editing either side updates both; deleting either side
@@ -600,8 +629,11 @@ splits into principal and interest and drive the payment reminder
     a row of its own, matched on its category, memo, amount, and
     tags. "Found in N transactions". Voided transactions and any
     transaction touching an investment account are never found.
-  - **Replace:** field (the same eight), With, Replace all. Tag adds
-    the tag; the row's other tags stay. A new tag, payee, or category
+  - **Replace:** field (the same eight), With, Replace all. Find row
+    1 and Replace both start as Payee; changing a Find row's field
+    sets Replace to the same field, With emptied (Cleared for Cleared
+    status); changing Replace changes no Find row (0.7.133, #81).
+    Tag adds the tag; the row's other tags stay. A new tag, payee, or category
     name is created (a new category is income when the line brings
     money in, else expense). Category changes a split line row's
     line, or every category line of a split; a transfer line is never
@@ -2205,23 +2237,75 @@ platform has one.
   bug reports, feedback@astryx.tools, as plain text. The installers
   carry the license too (0.7.101).
 
-- **UI-048** [1.0][S] Help > User's Guide (0.7.95), above About
-  Kansha, opens the Kansha User's Guide, a PDF bundled with the app,
-  in the system's PDF viewer. If it cannot open, the status bar says
-  why (UI-045). The guide is written in Markdown chapters under
+- **UI-048** [1.0][S] The Kansha User's Guide (0.7.95). The Help
+  menu has User's Guide (F1) and User's Guide (PDF), then About
+  Kansha. The guide is written in Markdown chapters under
   `guide/chapters/` and built with `just guide` (pandoc and typst)
-  into `src-tauri/help/kansha-guide.pdf`, which is committed so the
-  release build needs neither tool. It ends with an index (0.7.122):
-  the terms in `guide/index-terms.txt`, Quicken's words among them
-  as "see" entries, each with the pages of its first mention in each
-  section; page numbers link to their pages.
+  into `src-tauri/help/kansha-guide.pdf` and, the same text,
+  `src-tauri/help/kansha-guide.json` (0.7.133, #84); both are bundle
+  resources. Neither is committed (#83): `just build` and
+  `just build-exe` build them first on Linux, and the release
+  workflow builds them in its own job, with pinned and checked pandoc
+  and typst, for every platform's build, which fails if either is
+  missing or empty. A build without them (CI, Windows without the
+  tools) bundles empty stand-ins and says the guide "is not in this
+  build".
+  - User's Guide (PDF) opens the PDF in the system's PDF viewer. If
+    it cannot open, the status bar says why (UI-045). The PDF ends
+    with an index (0.7.122): the terms in `guide/index-terms.txt`,
+    Quicken's words among them as "see" entries, each with the pages
+    of its first mention in each section; page numbers link to their
+    pages.
+  - User's Guide (F1) opens the Guide view (#84): the contents on
+    the left (chapters; the open chapter's sections under it), the
+    chapter on the right with its pictures, tips, and tables. A link
+    to another section moves there. Each section opened is a history
+    entry, so Back and Forward walk the guide. The menu and F1 open
+    the section for where the reader is (#87): a register's chapter
+    (investment and loan registers their own), Reconcile, Scheduled,
+    Calendar, Accounts, Investments, a budget, a report window, each
+    Tools tab, Insights, Settings; elsewhere (Search) the section
+    last shown. F1 does nothing while a modal is open. While a
+    chapter scrolls by hand, the contents marks the section being
+    read: the last heading scrolled past a reading line near the top,
+    a line that in the last screenful slides down to the bottom with
+    the page, so the short sections at the end are marked in turn; a
+    click in the text marks its section; a section just opened stays
+    marked until the reader scrolls; no history entry (#88). Each chapter ends with Previous chapter
+    and Next chapter, named (#89). A screenshot clicked opens full
+    size in a modal named by its caption (#91); built but off
+    (`guideFlags.zoom`), since the column already shows most
+    screenshots near their own size: until then a click does nothing.
+  - The Guide view's search box (#85; Ctrl+F puts the cursor in it
+    there) finds the sections holding every word typed, any case,
+    each matched from the start of a word ("split" finds splits,
+    "rth" not worth) (#92); a "quoted phrase" counts as one word,
+    matched whole.
+    The index's terms count as other ways to say a word: a Quicken
+    word ("QuickFill") finds its term's sections. Results list
+    "Chapter › Section" with the text where the words sit closest;
+    sections whose heading matches come first, then those whose words
+    sit close together (nothing extra once about 100 words apart),
+    then by how often the words occur; at most 50. Opening a result
+    shows its section with the words marked, scrolled to where they
+    sit closest. ▲ ▼ beside the box, and Enter or Shift+Enter with
+    the search unchanged, step through the matches one at a time,
+    each centered and outlined, "Match 2 of 5 · Result 3 of 8"; past
+    a section's last match, the next result's section opens at its
+    first (#90). A word of 3 letters or more that starts no guide
+    word is read as the nearest guide word, one edit away (two from 8
+    letters), and the results say "Showing results for …" (#92);
+    quoted phrases and index words stay as typed.
 
 - **UI-050** [1.0][S] Keyboard shortcuts (0.7.58), and no others for
   now: Ctrl+N, a new transaction in the register; Ctrl+Z, Edit > Undo
   outside a text field (UI-060); Ctrl+F, Edit > Find, which puts the
   cursor in the navigation bar's Search box with its text selected,
   from any view and from inside a text field (nothing happens while a
-  modal is open). Cmd stands for Ctrl on macOS. Menus show the
+  modal is open); in the Guide view, its own search box (UI-048).
+  F1 opens the User's Guide at the section for where you are
+  (UI-048); in the guide's search box, Enter and Shift+Enter step
+  through the matches. Cmd stands for Ctrl on macOS. Menus show the
   shortcut beside the item. Full keyboard operation of the register.
 
 - **UI-060** [1.0][S] Undo for the most recent register change in the
@@ -2248,7 +2332,11 @@ platform has one.
   account only. Results are a list, newest first, one line per
   transaction and account (an investment transaction shows its cash
   posting, or its holding's when it has none); choosing one opens its
-  account on that transaction.
+  account on that transaction. Under a split transaction, its split
+  lines that match (line memo, category, or amount) are listed,
+  indented: line number, category, memo, and amount as the split
+  panel shows them. Choosing a line opens the transaction's edit with
+  the split lines showing and that line ringed (0.7.133, #82).
 
 - **UI-080** [1.0][S] **Books** (0.5). A book is a database file and
   its key file side by side, `<name>.db` and `<name>.key`, in any
@@ -3021,8 +3109,9 @@ Modeling choices that affect other sections:
   sorts, and pages, so the balance never depends on filters or
   sort. Category filter includes subcategories and any split line.
 - **Payee completion (PAY-020, REG-120):** `payee_search` matches the
-  prefix ignoring case and, with the setting, keeps payees used or
-  added since the cutoff or with a schedule. Nothing is memorized
+  prefix ignoring case, skips payees no transaction, schedule, or loan
+  uses, and, with the setting, keeps payees used or added since the
+  cutoff or with a schedule or loan (0.7.133). Nothing is memorized
   (0.7.131). New payee names are created in the same transaction as
   the entry.
 - **Audit view (AUD-020):** the `audit` module turns before/after JSON
@@ -3507,8 +3596,9 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   newest release. The page shows the latest version, asked of
   GitHub. Releases before 0.91.0 have versioned names only; 0.91.0
   has both.
-- Before a release the User's Guide (UI-048) is rebuilt, so its
-  cover shows the release's version, and the PDF committed.
+- The release workflow builds the User's Guide (UI-048), PDF and
+  JSON, so its cover shows the release's version; neither is
+  committed (#83).
 
 ---
 
@@ -3620,6 +3710,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.133 | 2026-12-10 | PAY-020 (#77): the payee question covers each schedule's next occurrence on the account however far ahead, not only those in the due list's reminder window. PAY-020: completion skips a payee no transaction, schedule, or loan uses (a misspelling Find/Replace moved every transaction off); the payee stays in Tools > Payees. No schema change. **API change:** new command `schedule_next_for_payee`; `payee_search` returns fewer payees. PAY-035 (#78): Edit > Data Cleanup… deletes the payees nothing uses. TXN-020 (#79): the split panel's Add line becomes Enter (Save) while the remainder is zero and every line with an amount has a category. **API change:** new commands `payee_unused_list`, `payees_delete_unused`. PAY-025, CAT-030 (#80): a Used column in Tools > Payees, Categories, and Tags, unused deletable rows inverted with "0 unused". REG-170 (#81): Find/Replace's Replace field starts as Payee and follows the last Find field changed. No API change for #81. UI-070 (#82): search lists a split's matching lines under its row; choosing one opens the edit with the line ringed. ⚠ API change: `SearchHit.lines`, new type `SearchLine`. **API change:** new commands `payee_usage`, `category_usage`, `tag_usage`; new type `Usage`. UI-048 (#83): the guide PDF is no longer committed; `just build` builds it, the release workflow builds it in its own job; a build without it bundles an empty stand-in. UI-048 (#84, #85): Help > User's Guide (F1) opens the guide inside the app (Guide view, from `kansha-guide.json` built beside the PDF), searchable (all words, "quoted phrases", close words first), index terms as alternatives; the PDF moves to Help > User's Guide (PDF). UI-050: F1. UI-048 (#87–#92): F1 and the menu open the section for where you are; the contents follows the section scrolled to; Previous/Next chapter; step through matches one by one; screenshots full size (built, off by flag); typo tolerance in search, words matched from their start. UI-070 (#94): the navigation bar's Search box looks like the guide's (rounded edge, magnifying glass), one shared component. ⚠ API change: new command `help_guide`; new types `Guide`, `GuideChapter`, `GuideSection`, `GuideTerm`, `GuideSee`. No schema change. |
 | 0.7.132 | 2026-12-10 | CAL-030 (#73): the day dialog closes only when no occurrence on the day is pending; one that can't be entered yet (an earlier one of its schedule still due) keeps it open. No schema or API change. |
 | 0.7.131 | 2026-12-10 | #71–#77, released as 0.96.0 (§21 exception). RCN-020: Reconcile dates complete on leaving the field (#71); actions mirrored to Abandon, Balance Adjustment…, New, Finish (#72). CAL-030: entering or skipping the last open occurrence closes the day dialog (#73). TXN-020: the filled-in split line follows the other lines and the total (#74). REG-050: setting "First split line category" (#75). PAY-020: payee completion replaces QuickFill: any case, type-ahead, exact match wins, the payee fills only its name, and a payee with a due schedule asks whether this is it (#76, #77). PAY-025: Tools > Payees lists every payee. REG-100 withdrawn. REG-120: "Suggest payees used in last N months" filters completion instead of removing defaults. No schema change. **API change:** `Settings` loses `recall_payees`, `auto_memorize_payees`, `purge_payees_months` and gains `suggest_payees_months`, `first_split_category`; command `payees_forget_stale` removed; `payee_search` applies REG-120. |
 | 0.7.130 | 2026-11-16 | SET-090: setting "Play a sound when a transaction is entered" (Register, default off): a short ding when a transaction is saved in a register, new or edited, or entered from a reminder; the sound output starts when the book opens, so the first ding is not late. SET-080 Register list gains it. §21: the freeze lifted for it, released as 0.95.0. No schema change. **API change:** `Settings.entry_sound`. |

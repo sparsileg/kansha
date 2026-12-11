@@ -9,9 +9,13 @@ vi.mock("../lib/api", async (orig) => {
   const real = await orig<typeof import("../lib/api")>();
   return { ...real, commands: { searchTransactions: (q: unknown) => search(q) } };
 });
-vi.mock("../lib/state/register.svelte", () => ({
-  registerState: { goToTransaction: (...a: unknown[]) => goTo(...a) },
+const reg = vi.hoisted(() => ({
+  goToTransaction: (...a: unknown[]) => goTo(...a),
+  editSplit: true,
+  editLine: null as number | null,
+  editing: null as number | null,
 }));
+vi.mock("../lib/state/register.svelte", () => ({ registerState: reg }));
 
 import Search from "./Search.svelte";
 import { listsState } from "../lib/state/lists.svelte";
@@ -19,7 +23,7 @@ import { viewState } from "../lib/state/view.svelte";
 
 const hit = (txn: number, account: number, over: Record<string, unknown> = {}) => ({
   txn_id: txn, account, date: "2026-02-01", payee_name: "Costco", memo: "towels",
-  status: "posted", amount: "-250.00", category: "--Split--", ...over,
+  status: "posted", amount: "-250.00", category: "--Split--", lines: [], ...over,
 });
 
 beforeEach(() => {
@@ -48,6 +52,36 @@ describe("Search view", () => {
     await fireEvent.click(await screen.findByRole("button", { name: /Costco/ }));
     await waitFor(() => expect(goTo).toHaveBeenCalledWith(1, 7));
     expect(viewState.current).toBe("account");
+  });
+
+  it("lists a split's matching lines under it; a line opens the split, marked (#82)", async () => {
+    const line = { index: 1, category: "Household", memo: "towels", amount: "-50.00" };
+    search.mockImplementation(() => ok({ rows: [hit(7, 1, { lines: [line] })], total: 1 }));
+    reg.editing = null;
+    viewState.navigate("search", { q: "towels" });
+    render(Search);
+    const row = await screen.findByRole("button", { name: /Split line 2/ });
+    for (const t of ["Household", "towels", "50.00"]) expect(row.textContent).toContain(t);
+    // Still one match: the line belongs to its transaction's row.
+    expect(screen.getByText("1 match.")).toBeTruthy();
+
+    await fireEvent.click(row);
+    await waitFor(() => expect(reg.editing).toBe(7));
+    expect(goTo).toHaveBeenCalledWith(1, 7);
+    expect(reg.editLine).toBe(1);
+    expect(reg.editSplit).toBe(false);
+    expect(viewState.current).toBe("account");
+  });
+
+  it("the transaction's own row only selects it, as before (#82)", async () => {
+    const line = { index: 0, category: "Household", memo: "towels", amount: "-50.00" };
+    search.mockImplementation(() => ok({ rows: [hit(7, 1, { lines: [line] })], total: 1 }));
+    reg.editing = null;
+    viewState.navigate("search", { q: "towels" });
+    render(Search);
+    await fireEvent.click(await screen.findByRole("button", { name: /Costco/ }));
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith(1, 7));
+    expect(reg.editing).toBeNull();
   });
 
   it("says how many there are when the list is cut, and marks a void", async () => {

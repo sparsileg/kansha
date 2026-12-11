@@ -36,7 +36,7 @@
   let searching = $state(false);
   let error = $state<string | null>(null);
   let note = $state<string | null>(null);
-  let replaceField = $state<FindField>("tag");
+  let replaceField = $state<FindField>("payee");
   let replaceWith = $state("");
   let replacing = $state(false);
 
@@ -79,6 +79,13 @@
     } finally {
       searching = false;
     }
+  }
+
+  /** Replace set to `field`, its With box reset (empty; Cleared for
+   * cleared status). */
+  function setReplaceField(field: FindField) {
+    replaceField = field;
+    replaceWith = field === "cleared" ? "Cleared" : "";
   }
 
   function addRow() {
@@ -171,7 +178,8 @@
     <legend>Find</legend>
     {#each rows as row, i (i)}
       <div class="query">
-        <select aria-label="Find field {i + 1}" bind:value={row.field}>
+        <!-- Replace follows the Find field just changed; not the other way (#81). -->
+        <select aria-label="Find field {i + 1}" bind:value={row.field} onchange={() => setReplaceField(row.field)}>
           {#each FIELDS as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
         </select>
         <select aria-label="Comparison {i + 1}" bind:value={row.comparison}>
@@ -263,7 +271,7 @@
   <fieldset>
     <legend>Replace</legend>
     <div class="query">
-      <select aria-label="Replace field" bind:value={replaceField} onchange={() => (replaceWith = replaceField === "cleared" ? "Cleared" : "")}>
+      <select aria-label="Replace field" bind:value={replaceField} onchange={() => setReplaceField(replaceField)}>
         {#each FIELDS as f (f.value)}<option value={f.value}>{f.label}</option>{/each}
       </select>
       <span>With:</span>

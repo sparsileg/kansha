@@ -31,9 +31,9 @@ pub use recurrence::{Dates, Frequency, Recurrence, WeekendRule, add_days};
 pub(crate) use service::update_owned;
 pub use service::{
     AutoEnterFailure, AutoEnterReport, EnterEdits, Entered, auto_enter_due, create, delete,
-    dismiss_review, due_list, enter, from_entry, list_rows, occurrences_between, prefill_entry,
-    projected_balances, register_between, review_list, scheduled_by_category, set_override, skip,
-    update,
+    dismiss_review, due_list, enter, from_entry, list_rows, next_for_payee, occurrences_between,
+    prefill_entry, projected_balances, register_between, review_list, scheduled_by_category,
+    set_override, skip, update,
 };
 pub(crate) use service::{release_txn, txn_changed};
 

@@ -114,6 +114,32 @@ describe("Reports > Saved Reports (RPT-020)", () => {
 });
 
 describe("Help > User's Guide (UI-048)", () => {
+  it("User's Guide opens the Guide view at the section for where you are (#87)", () => {
+    viewState.reset();
+    runAction("help.guide");
+    expect(viewState.current).toBe("guide");
+    expect(viewState.params.section).toBe("insights");
+    viewState.navigate("manage", { tab: "tags" });
+    runAction("help.guide");
+    expect(viewState.params.section).toBe("categories/tags");
+  });
+
+  it("with no section for where you are, where it was left (#84)", () => {
+    viewState.reset();
+    viewState.navigate("guide", { section: "register/splits" });
+    viewState.navigate("search", { q: "x" });
+    runAction("help.guide");
+    expect(viewState.current).toBe("guide");
+    expect(viewState.params.section).toBe("register/splits");
+    expect(c.helpOpenGuide).not.toHaveBeenCalled();
+  });
+
+  it("User's Guide (PDF) opens the PDF", () => {
+    c.helpOpenGuide.mockImplementation(() => ok(null));
+    runAction("help.guide_pdf");
+    expect(c.helpOpenGuide).toHaveBeenCalled();
+  });
+
   it("opens the guide", async () => {
     c.helpOpenGuide.mockImplementation(() => ok(null));
     await openGuide();

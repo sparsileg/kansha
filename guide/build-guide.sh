@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Builds the Kansha User's Guide PDF from the Markdown chapters (UI-048).
-# Needs pandoc (3.x) and typst on the PATH.
+# Builds the Kansha User's Guide from the Markdown chapters (UI-048):
+# the PDF, and kansha-guide.json beside it for the in-app Guide view
+# (guide-json.lua). Needs pandoc (3.x) and typst on the PATH.
 # Usage: ./build-guide.sh [output.pdf]
-#   (default: ../src-tauri/help/kansha-guide.pdf, which the app bundles)
+#   (default: ../src-tauri/help/kansha-guide.pdf, which the app bundles;
+#   neither file is committed: the release workflow builds them)
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -44,4 +46,7 @@ pandoc -f markdown+lists_without_preceding_blankline --file-scope --lua-filter c
     -t typst -o build/kansha-guide.typ "${chapters[@]}"
 typst compile --root . --font-path fonts --ignore-system-fonts \
     build/kansha-guide.typ "$output"
-echo "Built $output (version $version)"
+json="$(dirname "$output")/kansha-guide.json"
+pandoc -f markdown+lists_without_preceding_blankline --file-scope --lua-filter chapter-links.lua \
+    -t guide-json.lua -V version="$version" -o "$json" "${chapters[@]}"
+echo "Built $output and $json (version $version)"

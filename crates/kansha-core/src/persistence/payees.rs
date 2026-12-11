@@ -6,7 +6,7 @@ use super::Tx;
 use super::accounts::in_use_or;
 use super::audit::{self, AuditAction, AuditEntity};
 use super::{ledger, reports};
-use crate::categories::{CategoryId, Merged, Payee, PayeeFields, PayeeId, TagId};
+use crate::categories::{CategoryId, Merged, Payee, PayeeFields, PayeeId, TagId, Usage};
 use crate::date::Date;
 use crate::error::{Error, Result};
 use crate::reports::FilterList;
@@ -185,6 +185,62 @@ pub fn delete(tx: &Tx<'_>, id: PayeeId) -> Result<()> {
     Ok(())
 }
 
+/// Each payee's uses: transactions, schedules, and loans it lends
+/// (PAY-025). Payees nothing uses are left out.
+pub fn usage(conn: &Connection) -> Result<Vec<Usage>> {
+    usage_counts(
+        conn,
+        "SELECT id, SUM(n) FROM (
+             SELECT payee_id AS id, COUNT(*) AS n FROM txn
+              WHERE payee_id IS NOT NULL GROUP BY payee_id
+             UNION ALL
+             SELECT payee_id, COUNT(*) FROM schedule
+              WHERE payee_id IS NOT NULL GROUP BY payee_id
+             UNION ALL
+             SELECT lender_id, COUNT(*) FROM loan
+              WHERE lender_id IS NOT NULL GROUP BY lender_id)
+         GROUP BY id ORDER BY id",
+    )
+}
+
+/// Rows of `(id, count)` from `sql` as [`Usage`].
+pub(super) fn usage_counts(conn: &Connection, sql: &str) -> Result<Vec<Usage>> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Usage {
+            id: r.get(0)?,
+            used: u32::try_from(r.get::<_, i64>(1)?).unwrap_or(u32::MAX),
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Payees no transaction, schedule, or loan uses, hidden ones too, by
+/// name (Edit > Data Cleanup, PAY-035).
+pub fn unused(conn: &Connection) -> Result<Vec<Payee>> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM payee
+         WHERE NOT EXISTS (SELECT 1 FROM txn t WHERE t.payee_id = payee.id)
+           AND NOT EXISTS (SELECT 1 FROM schedule s WHERE s.payee_id = payee.id)
+           AND NOT EXISTS (SELECT 1 FROM loan l WHERE l.lender_id = payee.id)
+         ORDER BY name COLLATE NOCASE, id"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map([], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Delete every [`unused`] payee in one write, each audited and dropped
+/// from saved report filters as [`delete`] does (PAY-035). Returns how
+/// many were deleted.
+pub fn delete_unused(tx: &Tx<'_>) -> Result<usize> {
+    let gone = unused(tx.conn())?;
+    for p in &gone {
+        delete(tx, p.id)?;
+    }
+    Ok(gone.len())
+}
+
 /// Drop `category` (or `tag`) from every payee's memorized defaults,
 /// with an audit entry on each payee changed. Called before deleting the
 /// category or tag; a refused delete rolls this back with it.
@@ -271,8 +327,10 @@ pub fn merge(tx: &Tx<'_>, source: PayeeId, target: PayeeId) -> Result<Merged> {
 
 /// Visible payees whose name starts with `prefix`, ignoring case, by name
 /// (register payee completion, PAY-020). An empty prefix lists the first
-/// `limit`. With `since`, only payees used or added on or after that date,
-/// or with a schedule, are offered (REG-120).
+/// `limit`. Only payees a transaction, schedule, or loan uses are offered:
+/// one Find/Replace moved every transaction off is not. With `since`, a
+/// payee used only by transactions must be used or added on or after that
+/// date (REG-120).
 pub fn search(
     conn: &Connection,
     prefix: &str,
@@ -281,10 +339,12 @@ pub fn search(
 ) -> Result<Vec<Payee>> {
     let sql = last_use_select(
         "WHERE hidden = 0 AND substr(name, 1, length(?1)) = ?1 COLLATE NOCASE
-           AND (?3 IS NULL OR substr(created_at, 1, 10) >= ?3
-                OR EXISTS (SELECT 1 FROM txn t
-                           WHERE t.payee_id = payee.id AND t.txn_date >= ?3)
-                OR EXISTS (SELECT 1 FROM schedule s WHERE s.payee_id = payee.id))",
+           AND (EXISTS (SELECT 1 FROM schedule s WHERE s.payee_id = payee.id)
+                OR EXISTS (SELECT 1 FROM loan l WHERE l.lender_id = payee.id)
+                OR (EXISTS (SELECT 1 FROM txn t WHERE t.payee_id = payee.id)
+                    AND (?3 IS NULL OR substr(created_at, 1, 10) >= ?3
+                         OR EXISTS (SELECT 1 FROM txn t
+                                    WHERE t.payee_id = payee.id AND t.txn_date >= ?3))))",
         "ORDER BY name COLLATE NOCASE, id LIMIT ?2",
     );
     let mut stmt = conn.prepare_cached(&sql)?;

@@ -11,7 +11,7 @@ use super::{
     ScheduleStatus, add_days,
 };
 use crate::accounts::{Account, AccountId, CashMode};
-use crate::categories::{CategoryId, TagId};
+use crate::categories::{CategoryId, PayeeId, TagId};
 use crate::date::{Clock, Date};
 use crate::error::{Error, Result};
 use crate::invest::{self, InvAction, InvInput};
@@ -1121,6 +1121,37 @@ pub fn due_list(conn: &Connection, today: Date) -> Result<Vec<OccurrenceView>> {
     for s in repo::list(conn)? {
         let ahead = add_days(today, s.fields.remind_days).unwrap_or(today);
         out.extend(pending_until(conn, &s, None, ahead, today)?);
+    }
+    out.sort_by_key(|v| (v.date, v.nominal, v.schedule));
+    Ok(out)
+}
+
+/// The next occurrence of each active schedule paying `payee` from
+/// `account`, however far ahead (PAY-020, #77): what the register asks
+/// about when that payee is typed. Only the next one (`next_due`), never
+/// a later one; a paid-off loan's schedule has none. By date.
+pub fn next_for_payee(
+    conn: &Connection,
+    payee: PayeeId,
+    account: AccountId,
+    today: Date,
+) -> Result<Vec<OccurrenceView>> {
+    let mut out = Vec::new();
+    for s in repo::list(conn)? {
+        if s.status != ScheduleStatus::Active
+            || s.fields.payee != Some(payee)
+            || s.fields.account != account
+        {
+            continue;
+        }
+        let Some(nominal) = s.next_due else { continue };
+        let Ok(lines) = next_lines(conn, &s, nominal) else {
+            continue;
+        };
+        let row = repo::pending_occurrences(conn, s.id)?
+            .into_iter()
+            .find(|o| o.due_date == nominal);
+        out.push(pending_view(&s, &lines, nominal, row.as_ref(), today)?);
     }
     out.sort_by_key(|v| (v.date, v.nominal, v.schedule));
     Ok(out)

@@ -1,6 +1,7 @@
 //! Scheduled transaction and calendar commands (REC, CAL).
 
 use kansha_core::accounts::AccountId;
+use kansha_core::categories::PayeeId;
 use kansha_core::ledger::{self, Entry, TxnId};
 use kansha_core::persistence::payees;
 use kansha_core::schedule::{
@@ -148,6 +149,19 @@ pub fn schedule_override(
 #[specta::specta]
 pub fn schedule_due_list(state: State<'_, AppState>) -> CmdResult<Vec<OccurrenceView>> {
     state.read(|db, today| schedule::due_list(db.conn(), today))
+}
+
+/// The next occurrence of each schedule paying `payee` from `account`,
+/// however far ahead: the register asks whether a new entry is it
+/// (PAY-020, #77).
+#[tauri::command]
+#[specta::specta]
+pub fn schedule_next_for_payee(
+    state: State<'_, AppState>,
+    payee: PayeeId,
+    account: AccountId,
+) -> CmdResult<Vec<OccurrenceView>> {
+    state.read(|db, today| schedule::next_for_payee(db.conn(), payee, account, today))
 }
 
 /// Enter what auto-entry schedules owe up to today, including occurrences

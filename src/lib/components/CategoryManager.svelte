@@ -3,6 +3,7 @@
   import { call, commands } from "../api";
   import { confirmState } from "../state/confirm.svelte";
   import { hiddenLast } from "../manage/order";
+  import { UsageCounts } from "../manage/usage.svelte";
   import { listsState } from "../state/lists.svelte";
   import { registerState } from "../state/register.svelte";
   import type { Category, CategoryFields } from "../types/bindings";
@@ -22,6 +23,12 @@
   let error = $state<string | null>(null);
 
   const locked = $derived(selected?.system != null);
+  /** The Used column (#80), recounted whenever the categories change. */
+  const usage = new UsageCounts(() => call(commands.categoryUsage()), () => listsState.categories);
+  /** Parents of some category: not deletable even when used 0 times. */
+  const parentIds = $derived(new Set(listsState.categories.map((c) => c.parent).filter((p) => p !== null)));
+  /** Used 0 times and deletable: not built-in, no subcategories. */
+  const unusedRow = (c: Category) => usage.loaded && usage.used(c.id) === 0 && c.system == null && !parentIds.has(c.id);
 
   function pick(c: Category | null) {
     selected = c;
@@ -93,13 +100,15 @@
   <div>
     <div class="list">
       <table>
-        <thead><tr><th>Category</th><th>Kind</th><th>Flags</th></tr></thead>
+        <thead><tr><th>Category</th><th>Kind</th><th>Flags</th><th class="num">Used</th></tr></thead>
         <tbody>
           {#each hiddenLast(listsState.categories, (c) => listsState.categoryPath(c.id)) as c (c.id)}
-            <tr class:sel={selected?.id === c.id} class:dim={c.hidden} onclick={() => pick(c)}>
+            {@const unused = unusedRow(c)}
+            <tr class:sel={selected?.id === c.id} class:dim={c.hidden} class:unused title={unused ? "Not used: can be deleted" : undefined} onclick={() => pick(c)}>
               <td>{listsState.categoryPath(c.id)}{c.system ? " (built-in)" : ""}</td>
               <td>{c.kind}</td>
               <td>{[c.tax_related && "tax", c.tax_line !== null && listsState.taxLineLabel(c.tax_line), c.hidden && "hidden"].filter(Boolean).join(", ")}</td>
+              <td class="num">{usage.loaded ? usage.used(c.id) : ""}{#if unused}{" "}<span class="unused-mark">unused</span>{/if}</td>
             </tr>
           {/each}
         </tbody>

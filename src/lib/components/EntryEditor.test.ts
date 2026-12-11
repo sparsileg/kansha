@@ -12,6 +12,7 @@ vi.mock("../api", async (orig) => {
       entryGet: vi.fn(),
       payeeSearch: vi.fn(),
       schedulePrefill: vi.fn(),
+      scheduleNextForPayee: vi.fn(),
       payeeList: vi.fn(),
       splitRemainder: vi.fn(),
       amountEval: vi.fn(),
@@ -59,6 +60,7 @@ beforeEach(() => {
   c.accountBar.mockImplementation(() => ok({ balances: [], section_totals: [], net_worth: "0.00" }));
   c.splitRemainder.mockImplementation(() => ok("0.00"));
   scheduleState.due = [];
+  c.scheduleNextForPayee.mockImplementation(() => ok([]));
   scheduleState.rows = [];
   bookSettings.value = { ...bookSettings.value, first_split_category: null };
   confirmState.answer(false);
@@ -422,6 +424,18 @@ describe("mixed-sign splits (TXN-020)", () => {
     await waitFor(() => expect(field("Split 2 amount").value).toBe("-500.00"));
     await waitFor(() => expect(seen).toContain(true));
     delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it("marks the split line a search matched, and only that one (#82)", async () => {
+    c.entryGet.mockImplementation(() => ok(paycheck));
+    registerState.editLine = 1;
+    render(EntryEditor, { account: 1, txn: 7, line: 1, ondone: vi.fn() });
+    await waitFor(() => expect(screen.getByLabelText("Split line 2").getAttribute("aria-current")).toBe("true"));
+    expect(screen.getByLabelText("Split line 1").getAttribute("aria-current")).toBeNull();
+    expect(registerState.editLine).toBeNull();
+    // Removing the line above keeps the mark on the matched line.
+    await fireEvent.click(screen.getByRole("button", { name: "Remove split 1" }));
+    await waitFor(() => expect(screen.getByLabelText("Split line 1").getAttribute("aria-current")).toBe("true"));
   });
 
   it("an edit shows the opposite line with '-' and saves it unchanged", async () => {
@@ -904,6 +918,48 @@ describe("split remainder validation (TXN-020)", () => {
     expect(c.entryCreate).not.toHaveBeenCalled();
   });
 
+  it("Add line becomes Enter while the remainder is zero, and back when it isn't (#79)", async () => {
+    await toSplit();
+    const panel = screen.getByRole("group", { name: "Split lines" });
+    await screen.findByText(/Remainder: ✗ -10\.00/);
+    expect(within(panel).getByRole("button", { name: "Add line" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Enter" })).toBeNull();
+
+    await fireEvent.input(field("Split 2 amount"), { target: { value: "40" } });
+    await screen.findByText(/Remainder: ✓/);
+    expect(within(panel).queryByRole("button", { name: "Add line" })).toBeNull();
+    // The entry row keeps its own Enter.
+    expect(screen.getAllByRole("button", { name: "Enter" })).toHaveLength(2);
+
+    await fireEvent.input(field("Split 2 amount"), { target: { value: "45" } });
+    await screen.findByText(/Remainder: ✗ 5\.00/);
+    expect(within(panel).getByRole("button", { name: "Add line" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Enter" })).toBeNull();
+  });
+
+  it("stays Add line while a line with an amount has no category (#79)", async () => {
+    await toSplit();
+    const panel = screen.getByRole("group", { name: "Split lines" });
+    await fireEvent.click(within(panel).getByRole("button", { name: "Add line" }));
+    await fireEvent.input(field("Split 3 amount"), { target: { value: "10" } });
+    await screen.findByText(/Remainder: ✓/);
+    expect(within(panel).getByRole("button", { name: "Add line" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Enter" })).toBeNull();
+
+    await pick("Split 3 category", "food");
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Enter" })).toBeTruthy());
+  });
+
+  it("the split panel's Enter enters the transaction (#79)", async () => {
+    await toSplit();
+    await fireEvent.input(field("Split 2 amount"), { target: { value: "40" } });
+    await screen.findByText(/Remainder: ✓/);
+    const panel = screen.getByRole("group", { name: "Split lines" });
+    await fireEvent.click(within(panel).getByRole("button", { name: "Enter" }));
+    await waitFor(() => expect(c.entryCreate).toHaveBeenCalledTimes(1));
+    expect(c.entryCreate.mock.calls[0][0].lines.map((l) => l.amount)).toEqual(["-60.00", "-40.00"]);
+  });
+
   it("a second Enter while the remainder is checked does not save twice", async () => {
     await toSplit();
     await fireEvent.input(field("Split 2 amount"), { target: { value: "40" } });
@@ -981,7 +1037,7 @@ describe("a payee's due scheduled transaction (#77, REC-110)", () => {
   }
 
   it("asks; Yes fills the entry from the schedule with the cursor on the amount", async () => {
-    scheduleState.due = [due()];
+    c.scheduleNextForPayee.mockImplementation(() => ok([due()]));
     c.schedulePrefill.mockImplementation(() => ok(costcoEntry()));
     render(EntryEditor, { account: 1 });
     await typeCostco();
@@ -995,7 +1051,7 @@ describe("a payee's due scheduled transaction (#77, REC-110)", () => {
   });
 
   it("No keeps just the name", async () => {
-    scheduleState.due = [due()];
+    c.scheduleNextForPayee.mockImplementation(() => ok([due()]));
     render(EntryEditor, { account: 1 });
     await typeCostco();
     await waitFor(() => expect(confirmState.message).not.toBeNull());
@@ -1007,7 +1063,7 @@ describe("a payee's due scheduled transaction (#77, REC-110)", () => {
   });
 
   it("several due: a list to choose from, with None of these", async () => {
-    scheduleState.due = [due(), due({ schedule: 10, nominal: "2026-09-30", date: "2026-09-30", amount: "-55.00" })];
+    c.scheduleNextForPayee.mockImplementation(() => ok([due(), due({ schedule: 10, nominal: "2026-09-30", date: "2026-09-30", amount: "-55.00" })]));
     c.schedulePrefill.mockImplementation(() => ok(costcoEntry()));
     render(EntryEditor, { account: 1 });
     await typeCostco();
@@ -1017,10 +1073,21 @@ describe("a payee's due scheduled transaction (#77, REC-110)", () => {
     await waitFor(() => expect(c.schedulePrefill).toHaveBeenCalledWith(10, "2026-09-30"));
   });
 
-  it("no question for another account, a later occurrence, or when editing", async () => {
-    scheduleState.due = [due({ account: 2 }), due({ actionable: false })];
+  it("asks however far ahead the occurrence is, not only inside the due list's window", async () => {
+    // Nothing in the due list; Rust gives the schedule's next one for this
+    // payee and account.
+    c.scheduleNextForPayee.mockImplementation(() => ok([due({ nominal: "2027-01-25", date: "2027-01-25" })]));
     render(EntryEditor, { account: 1 });
     await typeCostco();
+    await waitFor(() => expect(confirmState.message).toBe("Is this the scheduled payment to Costco due 01/25/2027 for 40.00?"));
+    expect(c.scheduleNextForPayee).toHaveBeenCalledWith(1, 1);
+  });
+
+  it("no question for an occurrence that can't be entered yet", async () => {
+    c.scheduleNextForPayee.mockImplementation(() => ok([due({ actionable: false })]));
+    render(EntryEditor, { account: 1 });
+    await typeCostco();
+    await waitFor(() => expect(c.scheduleNextForPayee).toHaveBeenCalled());
     await Promise.resolve();
     expect(confirmState.message).toBeNull();
   });

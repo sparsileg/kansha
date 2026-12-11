@@ -6,7 +6,7 @@ use super::Tx;
 use super::accounts::in_use_or;
 use super::audit::{self, AuditAction, AuditEntity};
 use super::{ledger, reports};
-use crate::categories::{Merged, Tag, TagFields, TagId};
+use crate::categories::{Merged, Tag, TagFields, TagId, Usage};
 use crate::error::{Error, Result};
 use crate::reports::FilterList;
 
@@ -96,6 +96,23 @@ pub fn update(tx: &Tx<'_>, id: TagId, f: &TagFields) -> Result<Tag> {
 }
 
 /// Delete a tag no posting, schedule line, or payee uses.
+/// Each tag's uses (TAG-020): transactions with a line carrying it, once
+/// each however many lines, and schedules with a line carrying it.
+/// Tags nothing uses are left out.
+pub fn usage(conn: &Connection) -> Result<Vec<Usage>> {
+    super::payees::usage_counts(
+        conn,
+        "SELECT id, SUM(n) FROM (
+             SELECT pt.tag_id AS id, COUNT(DISTINCT p.txn_id) AS n
+               FROM posting_tag pt JOIN posting p ON p.id = pt.posting_id
+              GROUP BY pt.tag_id
+             UNION ALL
+             SELECT tag_id, COUNT(DISTINCT schedule_id) FROM schedule_line
+              WHERE tag_id IS NOT NULL GROUP BY tag_id)
+         GROUP BY id ORDER BY id",
+    )
+}
+
 pub fn delete(tx: &Tx<'_>, id: TagId) -> Result<()> {
     let before = get(tx.conn(), id)?;
     // A payee's memorized default doesn't keep a tag alive.

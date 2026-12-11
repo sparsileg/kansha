@@ -39,6 +39,7 @@ const STARTUP_VIEWS: Record<ViewId, string | null> = {
   manage: null,
   search: null,
   settings: null,
+  guide: null,
 };
 const STARTUP_PANELS: Record<PanelKind, string | null> = {
   investments: "Investments",

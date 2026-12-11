@@ -280,6 +280,19 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
         &mut failures,
     );
 
+    // The Used column of Tools > Payees, Categories, Tags (#80).
+    let t = Instant::now();
+    let used = kansha_core::persistence::categories::usage(db.conn()).unwrap();
+    assert!(!used.is_empty());
+    kansha_core::persistence::payees::usage(db.conn()).unwrap();
+    kansha_core::persistence::tags::usage(db.conn()).unwrap();
+    check(
+        "used counts, all three lists",
+        t.elapsed(),
+        500,
+        &mut failures,
+    );
+
     // The same card, a row per tag group (CARD-080).
     let card = db
         .write(&clock, Origin::System, |tx| {

@@ -4,7 +4,7 @@
 use kansha_core::backup::BackupKind;
 use kansha_core::categories::{
     Category, CategoryFields, CategoryId, CategoryKind, Merged, Payee, PayeeFields, PayeeId, Tag,
-    TagFields, TagId,
+    TagFields, TagId, Usage,
 };
 use kansha_core::persistence::{categories, payees, tags};
 use kansha_core::settings;
@@ -17,6 +17,14 @@ use crate::state::{AppState, CmdResult};
 #[specta::specta]
 pub fn category_list(state: State<'_, AppState>) -> CmdResult<Vec<Category>> {
     state.read(|db, _| categories::list(db.conn()))
+}
+
+/// How many times each category is used, for the Used column of its Tools
+/// list (CAT-030); one not listed is used 0 times.
+#[tauri::command]
+#[specta::specta]
+pub fn category_usage(state: State<'_, AppState>) -> CmdResult<Vec<Usage>> {
+    state.read(|db, _| categories::usage(db.conn()))
 }
 
 #[tauri::command]
@@ -67,6 +75,23 @@ pub fn category_delete(state: State<'_, AppState>, id: CategoryId) -> CmdResult<
     state.write(|tx| categories::delete(tx, id))
 }
 
+/// Payees no transaction, schedule, or loan uses (Edit > Data Cleanup,
+/// PAY-035).
+#[tauri::command]
+#[specta::specta]
+pub fn payee_unused_list(state: State<'_, AppState>) -> CmdResult<Vec<Payee>> {
+    state.read(|db, _| payees::unused(db.conn()))
+}
+
+/// Delete every unused payee (PAY-035); a bulk backup first, as there is
+/// no undo. Returns how many were deleted.
+#[tauri::command]
+#[specta::specta]
+pub fn payees_delete_unused(state: State<'_, AppState>) -> CmdResult<u32> {
+    state.backup(BackupKind::Bulk)?;
+    state.write(|tx| payees::delete_unused(tx).map(|n| u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
 /// Move everything from `source` to `target`, then remove `source`
 /// (CAT-020).
 #[tauri::command]
@@ -84,6 +109,14 @@ pub fn category_merge(
 #[specta::specta]
 pub fn payee_list(state: State<'_, AppState>) -> CmdResult<Vec<Payee>> {
     state.read(|db, _| payees::list(db.conn()))
+}
+
+/// How many times each payee is used, for the Used column of its Tools
+/// list (PAY-025); one not listed is used 0 times.
+#[tauri::command]
+#[specta::specta]
+pub fn payee_usage(state: State<'_, AppState>) -> CmdResult<Vec<Usage>> {
+    state.read(|db, _| payees::usage(db.conn()))
 }
 
 /// Visible payees starting with `prefix`, ignoring case, for payee
@@ -144,6 +177,14 @@ pub fn payee_merge(
 #[specta::specta]
 pub fn tag_list(state: State<'_, AppState>) -> CmdResult<Vec<Tag>> {
     state.read(|db, _| tags::list(db.conn()))
+}
+
+/// How many times each tag is used, for the Used column of its Tools
+/// list (TAG-020); one not listed is used 0 times.
+#[tauri::command]
+#[specta::specta]
+pub fn tag_usage(state: State<'_, AppState>) -> CmdResult<Vec<Usage>> {
+    state.read(|db, _| tags::usage(db.conn()))
 }
 
 #[tauri::command]

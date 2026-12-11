@@ -14,6 +14,19 @@ export const commands = {
 	/**  Help > User's Guide (UI-048): open the bundled PDF in the PDF viewer. */
 	helpOpenGuide: () => typedError<null, IpcError>(__TAURI_INVOKE("help_open_guide")),
 	/**
+	 *  Help > User's Guide: the guide for the Guide view; `None` when this
+	 *  build does not have it.
+	 */
+	helpGuide: () => typedError<{
+	/**  The app version the guide was built for. */
+	version: string,
+	chapters: GuideChapter[],
+	/**  The index's terms and the words that mark them. */
+	terms: GuideTerm[],
+	/**  Quicken's words and the term each points to ("see" entries). */
+	see: GuideSee[],
+} | null, IpcError>(__TAURI_INVOKE("help_guide")),
+	/**
 	 *  Today's date from the app clock (financial dates never come from the
 	 *  browser).
 	 */
@@ -150,6 +163,11 @@ export const commands = {
 	accountDelete: (id: AccountId) => typedError<null, IpcError>(__TAURI_INVOKE("account_delete", { id })),
 	/**  All categories, parents before children. */
 	categoryList: () => typedError<Category[], IpcError>(__TAURI_INVOKE("category_list")),
+	/**
+	 *  How many times each category is used, for the Used column of its Tools
+	 *  list (CAT-030); one not listed is used 0 times.
+	 */
+	categoryUsage: () => typedError<Usage[], IpcError>(__TAURI_INVOKE("category_usage")),
 	categoryCreate: (fields: CategoryFields) => typedError<Category, IpcError>(__TAURI_INVOKE("category_create", { fields })),
 	/**
 	 *  The category at a `Parent:Child` path, created (with any missing
@@ -167,6 +185,11 @@ export const commands = {
 	categoryMerge: (source: CategoryId, target: CategoryId) => typedError<Merged, IpcError>(__TAURI_INVOKE("category_merge", { source, target })),
 	payeeList: () => typedError<Payee[], IpcError>(__TAURI_INVOKE("payee_list")),
 	/**
+	 *  How many times each payee is used, for the Used column of its Tools
+	 *  list (PAY-025); one not listed is used 0 times.
+	 */
+	payeeUsage: () => typedError<Usage[], IpcError>(__TAURI_INVOKE("payee_usage")),
+	/**
 	 *  Visible payees starting with `prefix`, ignoring case, for payee
 	 *  completion (PAY-020), limited by the suggest setting (REG-120).
 	 */
@@ -176,11 +199,26 @@ export const commands = {
 	/**  Only an unused payee can be deleted (PAY-030); hide it otherwise. */
 	payeeDelete: (id: PayeeId) => typedError<null, IpcError>(__TAURI_INVOKE("payee_delete", { id })),
 	/**
+	 *  Payees no transaction, schedule, or loan uses (Edit > Data Cleanup,
+	 *  PAY-035).
+	 */
+	payeeUnusedList: () => typedError<Payee[], IpcError>(__TAURI_INVOKE("payee_unused_list")),
+	/**
+	 *  Delete every unused payee (PAY-035); a bulk backup first, as there is
+	 *  no undo. Returns how many were deleted.
+	 */
+	payeesDeleteUnused: () => typedError<number, IpcError>(__TAURI_INVOKE("payees_delete_unused")),
+	/**
 	 *  Move everything from `source` to `target`, then remove `source`
 	 *  (PAY-030).
 	 */
 	payeeMerge: (source: PayeeId, target: PayeeId) => typedError<Merged, IpcError>(__TAURI_INVOKE("payee_merge", { source, target })),
 	tagList: () => typedError<Tag[], IpcError>(__TAURI_INVOKE("tag_list")),
+	/**
+	 *  How many times each tag is used, for the Used column of its Tools
+	 *  list (TAG-020); one not listed is used 0 times.
+	 */
+	tagUsage: () => typedError<Usage[], IpcError>(__TAURI_INVOKE("tag_usage")),
 	tagCreate: (fields: TagFields) => typedError<Tag, IpcError>(__TAURI_INVOKE("tag_create", { fields })),
 	tagUpdate: (id: TagId, fields: TagFields) => typedError<Tag, IpcError>(__TAURI_INVOKE("tag_update", { id, fields })),
 	/**  Only an unused tag can be deleted (TAG-020); hide it otherwise. */
@@ -393,6 +431,12 @@ export const commands = {
 	 *  (REC-130).
 	 */
 	scheduleDueList: () => typedError<OccurrenceView[], IpcError>(__TAURI_INVOKE("schedule_due_list")),
+	/**
+	 *  The next occurrence of each schedule paying `payee` from `account`,
+	 *  however far ahead: the register asks whether a new entry is it
+	 *  (PAY-020, #77).
+	 */
+	scheduleNextForPayee: (payee: PayeeId, account: AccountId) => typedError<OccurrenceView[], IpcError>(__TAURI_INVOKE("schedule_next_for_payee", { payee, account })),
 	/**
 	 *  Enter what auto-entry schedules owe up to today, including occurrences
 	 *  missed while the app was closed (REC-070). Call once at startup, before
@@ -1950,6 +1994,53 @@ export type GroupOrder = {
 	accounts: AccountId[],
 };
 
+/**  The whole guide: its chapters, and the index terms search uses. */
+export type Guide = {
+	/**  The app version the guide was built for. */
+	version: string,
+	chapters: GuideChapter[],
+	/**  The index's terms and the words that mark them. */
+	terms: GuideTerm[],
+	/**  Quicken's words and the term each points to ("see" entries). */
+	see: GuideSee[],
+};
+
+export type GuideChapter = {
+	/**  Its file name: "register". */
+	id: string,
+	title: string,
+	/**  "7", or "A" for an appendix. */
+	label: string,
+	appendix: boolean,
+	/**  The chapter as HTML, built from the guide's own Markdown. */
+	html: string,
+	/**
+	 *  The chapter's text before its first subheading (under the
+	 *  chapter's id), then each subheading's.
+	 */
+	sections: GuideSection[],
+};
+
+export type GuideSection = {
+	/**  "register/splits"; the HTML heading's id. */
+	id: string,
+	title: string,
+	/**  1 for the chapter itself, then 2, 3, … */
+	level: number,
+	/**  Plain text, for search. */
+	text: string,
+};
+
+export type GuideSee = {
+	from: string,
+	to: string,
+};
+
+export type GuideTerm = {
+	name: string,
+	words: string[],
+};
+
 /**  One row of the reconciliation history (RCN-060). */
 export type HistoryRow = {
 	reconciliation: Reconciliation,
@@ -3416,6 +3507,22 @@ export type SearchHit = {
 	amount: string,
 	/**  As the register's Category column shows it. */
 	category: string,
+	/**
+	 *  A split's lines that match, in line order; empty for a
+	 *  transaction that isn't split (#82).
+	 */
+	lines: SearchLine[],
+};
+
+/**  A split line that matches the search, as the split panel shows it. */
+export type SearchLine = {
+	/**  Its place among the edit's split lines (`Entry::lines`), from 0. */
+	index: number,
+	/**  Category path, or `[Account]` for a transfer line. */
+	category: string,
+	memo: string,
+	/**  Signed as the split panel shows it (`EntryLine::amount`). */
+	amount: string,
 };
 
 export type SearchPage = {
@@ -3941,6 +4048,16 @@ export type TxnSource = { kind: "manual" } | { kind: "import"; batch: number } |
 
 /**  Normal or voided (TXN-040). */
 export type TxnStatus = "normal" | "void";
+
+/**
+ *  How many times a payee, category, or tag is used now: the Used column
+ *  of Tools > Payees, Categories, and Tags (PAY-025, CAT-030, TAG-020).
+ *  Only ones in use are listed; any other is used 0 times.
+ */
+export type Usage = {
+	id: number,
+	used: number,
+};
 
 /**
  *  Verify backup… (BAK-080): decrypt with the passphrase and run the

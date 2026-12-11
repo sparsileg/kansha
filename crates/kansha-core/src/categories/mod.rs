@@ -187,6 +187,16 @@ pub struct Tag {
     pub created_at: Timestamp,
 }
 
+/// How many times a payee, category, or tag is used now: the Used column
+/// of Tools > Payees, Categories, and Tags (PAY-025, CAT-030, TAG-020).
+/// Only ones in use are listed; any other is used 0 times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct Usage {
+    pub id: i64,
+    pub used: u32,
+}
+
 /// What a merge moved from the source to the target (CAT-020, PAY-030,
 /// TAG-020). Recorded as the `after` value of the merge's audit entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

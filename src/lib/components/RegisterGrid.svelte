@@ -371,7 +371,7 @@
       {@const i = range.from + k}
       {#if todayLineBefore(i)}<div class="today" aria-label="Today"></div>{/if}
       {#if registerState.editing === r.txn_id}
-        <EntryEditor txn={r.txn_id} {account} split={registerState.editSplit} ondone={(saved) => afterEdit(r.txn_id, saved)} />
+        <EntryEditor txn={r.txn_id} {account} split={registerState.editSplit} line={registerState.editLine} ondone={(saved) => afterEdit(r.txn_id, saved)} />
       {:else}
         {@const pd = splitPaymentDeposit(r.amount)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->

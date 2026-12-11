@@ -3,6 +3,7 @@
   import { call, commands } from "../api";
   import { confirmState } from "../state/confirm.svelte";
   import { hiddenLast } from "../manage/order";
+  import { UsageCounts } from "../manage/usage.svelte";
   import { listsState } from "../state/lists.svelte";
   import type { Tag, TagFields } from "../types/bindings";
 
@@ -10,6 +11,8 @@
   let f = $state<TagFields>({ name: "", hidden: false });
   let mergeInto = $state("");
   let error = $state<string | null>(null);
+  /** The Used column (#80), recounted whenever the tags change. */
+  const usage = new UsageCounts(() => call(commands.tagUsage()), () => listsState.tags);
 
   function pick(t: Tag | null) {
     selected = t;
@@ -57,12 +60,13 @@
 
 <div class="mgr">
   <div class="list">
-    <table>
-      <thead><tr><th>Tag</th><th>Hidden</th></tr></thead>
+    <table class="fit">
+      <thead><tr><th>Tag</th><th class="num">Used</th><th>Hidden</th></tr></thead>
       <tbody>
         {#each hiddenLast(listsState.tags, (t) => t.name) as t (t.id)}
-          <tr class:sel={selected?.id === t.id} class:dim={t.hidden} onclick={() => pick(t)}>
-            <td>{t.name}</td><td>{t.hidden ? "yes" : ""}</td>
+          {@const unused = usage.loaded && usage.used(t.id) === 0}
+          <tr class:sel={selected?.id === t.id} class:dim={t.hidden} class:unused title={unused ? "Not used: can be deleted" : undefined} onclick={() => pick(t)}>
+            <td>{t.name}</td><td class="num">{usage.loaded ? usage.used(t.id) : ""}{#if unused}{" "}<span class="unused-mark">unused</span>{/if}</td><td>{t.hidden ? "yes" : ""}</td>
           </tr>
         {/each}
       </tbody>

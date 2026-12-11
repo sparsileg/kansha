@@ -1,4 +1,19 @@
+/// The User's Guide files the app bundles (tauri.conf.json resources).
+/// They are built, not committed (#83): an empty one stands in when
+/// missing, so a fresh clone and CI build, and the app says the guide
+/// is not in this build.
+const GUIDE_FILES: [&str; 2] = ["help/kansha-guide.pdf", "help/kansha-guide.json"];
+
 fn main() {
+    for file in GUIDE_FILES {
+        let path = std::path::Path::new(file);
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(path, b"");
+        }
+    }
     let windows_msvc = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
 
