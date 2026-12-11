@@ -4,7 +4,7 @@
 |---|---|
 | **Applies to** | All Kansha work: code, tests, docs, and chat deliveries |
 | **Companion doc** | `devdocs/kansha-spec.md` |
-| **Last updated** | 2026-10-12 |
+| **Last updated** | 2026-12-11 |
 
 Rules here are binding. If this file and the spec disagree, fix one of them; do not guess.
 
@@ -55,9 +55,17 @@ Delivered as **two separate fenced blocks** (for GitKraken):
 1. One-line summary, imperative mood, ≤72 characters.
 2. Body: what changed and why, wrapped at 72 columns; cite requirement IDs where relevant.
 
-## 3. Rust (`crates/kansha-core`, `src-tauri`)
+## 3. Rust (`crates/kansha-core`, `crates/kansha-tax`, `src-tauri`)
 
-- All financial logic lives in `kansha-core`. The crate has **no Tauri dependency**.
+- All financial logic lives in `kansha-core` and `kansha-tax`. Neither crate has a **Tauri dependency**.
+- `kansha-tax` depends on `kansha-core` and uses only its public API; `kansha-core` never depends on `kansha-tax`.
+- Tax law is not Rust code. It lives in tax packs (TOML plus Rhai scripts) that `kansha-tax` runs; Rust holds the runtime and the primitives (tax spec TAX-110, TAX-120, TAX-200).
+- Rhai is the only scripting language, used only for tax packs, and only inside the sandbox (tax spec TAX-170):
+  - built with `no_float`, `decimal` and `no_time`: no floats, no wall clock;
+  - no file, network or database access, no `eval`, imports only from the same pack;
+  - limits on operations, call depth and sizes; going over is an error, never a partial result;
+  - a value becomes `Money` when written to a line, rounded as the pack declares for that line (default half-even to the cent, §4).
+- Pack signatures are checked with `ed25519-dalek`, verify only. Public keys are compiled in; the signing key never enters the repository or CI.
 - `src-tauri` contains command handlers only: argument mapping, call into core, map errors. No business logic.
 - Modules interact only through public APIs; only `persistence` issues SQL (spec §17.2).
 - `cargo fmt` and `cargo clippy -- -D warnings` must be clean.

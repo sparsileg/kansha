@@ -17,8 +17,6 @@ Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
 
 - Caveman style: short sentences, essential words only, no intro, no
   praise, no filler. Answer, not explanation, unless asked.
-- Keep a careful count of Stan's messages per session; report at 15
-  and at 20. In Claude Code, skip this: no message count at all.
 - State assumptions before code that depends on them.
 - Out-of-scope ideas → "Deferred" list at end of reply.
 
@@ -59,7 +57,8 @@ Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
   deterministic remainder allocation.
 - Dates: date-only in Rust; ISO strings across IPC/TS. No JS `Date` for
   financial dates. "Today" from injected `Clock` only.
-- All business logic in `kansha-core` (no Tauri dep). `src-tauri` =
+- All business logic in `kansha-core` and `kansha-tax` (no Tauri dep);
+  tax law in tax packs, Rhai only inside the sandbox (CONVENTIONS §3). `src-tauri` =
   thin handlers. No logic or money math in TypeScript.
 - Only `persistence` issues SQL. Writes via `Db::write`; audit entry in
   same transaction.
