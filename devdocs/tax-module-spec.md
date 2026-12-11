@@ -2,7 +2,7 @@
 
 |                      |                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------- |
-| **Document version** | 0.2 (draft)                                                                           |
+| **Document version** | 0.3 (draft)                                                                           |
 | **Last updated**     | 2026-12-11                                                                            |
 | **Owner**            | Stan                                                                                  |
 | **Status**           | Draft for Stan's review. Post-1.0.0 work: nothing here goes into 0.9x (spec §21)      |
@@ -308,7 +308,7 @@ primitives (TAX-200). The pack holds the law.
     `repeating_inputs`). A pack declares the ones it uses.
   - Breaking the API means a new major and a release. It should
     never be needed for a new state (§2.2).
-- **TAX-190** [P4][R] **Install, update, keep.** Packs are installed
+- **TAX-190** [P4][S] **Install, update, keep.** Packs are installed
   from a `.ktaxpack` file in the pack manager (TAX-760).
   - Installed packs are stored in the book (`tax_pack`, by MANIFEST
     hash), so backup, restore and another computer carry them.
@@ -453,7 +453,7 @@ this is broad from the start (§2.2).
   tax line for it. It is needed for IRMAA and Social Security (design
   note Q4), and by states that tax other states' municipal interest.
   Add it with the first rule that needs it.
-- **TAX-350** [P2][R] **People.** The situation has people, not just
+- **TAX-350** [P2][S] **People.** The situation has people, not just
   a filing status:
   - taxpayer and spouse: birth date, blind;
   - **dependents [S]:** name, birth date, relationship, months lived
@@ -735,16 +735,15 @@ From the 0.1 review and the pack design (2026-12-11):
 | D10 | Scope                                                       | Estimates of tax owed during the year only; one state, full-year resident (§1, TAX-600) |
 | D11 | Dependents                                                  | In scope: people with dependents, child tax credit and credit for other dependents, head of household (TAX-230, TAX-350) |
 | D12 | Dependencies                                                | `rhai` 1.27.0 and `ed25519-dalek` 3.0.0, pinned, added to the workspace |
+| D13 | Planning (scenarios, bracket ceiling, conversion solver): still in scope under D10? | Yes. They are estimates under what-ifs, run by the same packs, and they are the workbook's main use |
+| D14 | Where installed packs live: in the book, or in a folder beside it? | In the book (`tax_pack`), so backup and restore carry them (TAX-190) |
+| D15 | Per-person facts: an owner on each account? | Yes, kept as a `tax_attr`; default joint, retirement accounts must name a person (TAX-350) |
+| D16 | Community (unsigned) packs: allowed at all? | Allowed with confirmation and an "unverified" badge (TAX-160). Refusing them would make every state wait for Stan |
+| D17 | Who holds the signing key? | Stan, offline; one key per period of years, compiled into Kansha; the procedure written in Phase 6 |
 
-### 13.2 Recommended, awaiting Stan
+### 13.2 Open
 
-| #   | Question                                                                              | Recommendation |
-| --- | ------------------------------------------------------------------------------------- | -------------- |
-| D13 | Planning (scenarios, bracket ceiling, conversion solver): still in scope under D10?   | Yes. They are estimates under what-ifs, run by the same packs, and they are the workbook's main use |
-| D14 | Where installed packs live: in the book, or in a folder beside it?                     | In the book (`tax_pack`), so backup and restore carry them (TAX-190) |
-| D15 | Per-person facts: an owner on each account?                                            | Yes, kept as a `tax_attr`; default joint, retirement accounts must name a person (TAX-350) |
-| D16 | Community (unsigned) packs: allowed at all?                                            | Allowed with confirmation and an "unverified" badge (TAX-160). Refusing them would make every state wait for Stan |
-| D17 | Who holds the signing key?                                                             | Stan, offline; one key per period of years, compiled into Kansha; the procedure written in Phase 6 |
+None. D13–D17 were settled on 2026-12-11 as recommended.
 
 Design note Q5, Q6, Q8, Q9, Q17 and Q18 do not apply to Stan's
 situation now. They go to [Later] with the rules that need them.
@@ -856,5 +855,6 @@ situation now. They go to [Later] with the rules that need them.
 
 | Version | Date       | Changes |
 | ------- | ---------- | ------- |
+| 0.3     | 2026-12-11 | D13–D17 settled as recommended: planning stays in scope; installed packs kept in the book; account owner for per-person facts; unsigned community packs allowed as unverified; Stan holds the signing key offline. TAX-190 and TAX-350 now [S]. |
 | 0.2     | 2026-12-11 | Tax packs: federal and state law ship as packs (TOML plus sandboxed Rhai scripts), loaded at run time, so a state can be added without a release (§2.2, §5). Signed official packs (ed25519). §5 renumbered. Primitives (TAX-200); lines with ids, roles and trace (TAX-240). People and dependents (TAX-350, TAX-230). Broad pack data access: tax lines, lot detail, attributes, inputs (TAX-360 to TAX-380). Generic form and results views (TAX-710, TAX-720); pack manager (TAX-760). Scope: estimates only, one state, full year (TAX-600). Phases rewritten, with a Phase 0 coverage study. D1–D8 settled; D9–D12 added; D13–D17 open. |
 | 0.1     | 2026-12-11 | First draft, from the design note, the workbook and the ChatGPT review. |
