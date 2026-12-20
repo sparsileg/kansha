@@ -112,8 +112,9 @@ account = "Brokerage"
 action = "cash_in"
 date = "2026-02-01"
 amount = "10.00"
-transfer = "Other Brokerage"
-expect_error = "is an investment account"
+# Cash between investment accounts is allowed (#100); not to itself.
+transfer = "Brokerage"
+expect_error = "cannot move from an account to itself"
 
 [[actions]]
 type = "invest"

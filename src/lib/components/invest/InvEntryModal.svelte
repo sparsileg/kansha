@@ -66,6 +66,15 @@
   const cashAccounts = $derived(
     listsState.accounts.filter((a) => !a.investment && a.status === "open"),
   );
+  // Cash in or out with another investment account keeping its own cash
+  // (INV-300); one keeping it elsewhere is reached through that account.
+  const cashInvestments = $derived(
+    form.action === "cash_in" || form.action === "cash_out"
+      ? listsState.accounts.filter(
+          (a) => a.investment?.cash_mode === "internal" && a.id !== account.id && a.status === "open",
+        )
+      : [],
+  );
   const categories = $derived(
     listsState.categories.filter((c) => !c.hidden && (info.counterpart !== "category" || c.kind !== "equity")),
   );
@@ -89,6 +98,7 @@
         const payee = input.payee ? (listsState.payee(input.payee)?.name ?? "") : "";
         stored = formFromInput(input, payee);
         form = formFromInput(input, payee);
+        resetFollow();
       })
       .catch((e) => (error = e instanceof Error ? e.message : String(e)));
   });
@@ -109,27 +119,94 @@
       .catch(() => {});
   });
 
-  /** Actions whose Price follows Shares and Amount (INV-030, #66). */
+  /** Actions whose Shares, Price, Commission and Amount go together:
+   * amount = shares × price ± commission (INV-030, #66). */
   const PRICED = ["buy", "sell", "reinvest_dividend", "reinvest_cg_short", "reinvest_cg_long"];
-  /** The latest Price request; an older answer arriving late is dropped. */
-  let priceAsk = 0;
+  /** Buy or sell: of Price and Amount, the one typed last stays and the
+   * other follows; until one is typed, the Price stays (INV-030). A
+   * reinvestment's Amount is the dividend paid: it always stays, and a
+   * Price typed by hand is kept (#66). */
+  let anchor: "price" | "amount" = "price";
+  const REINVEST = ["reinvest_dividend", "reinvest_cg_short", "reinvest_cg_long"];
+  const CALC = "Calculated from the other fields; type over it to keep your own";
+  /** Has the user typed Price or Amount since the form was loaded? */
+  let typed = false;
+  /** The field last filled in by the form, marked "calculated". */
+  let calculated = $state<"price" | "amount" | null>(null);
+  /** The latest request; an older answer arriving late is dropped. */
+  let ask = 0;
 
-  /** Shares or Amount typed: with both filled, Price per share becomes
-   * Amount ÷ Shares (± commission), worked out in Rust (INV-030). A
-   * price typed after that is kept until either changes again. */
+  /** Back to the starting rule, for a loaded, reset or new form. */
+  function resetFollow() {
+    typed = false;
+    calculated = null;
+    ask++;
+  }
+
+  function priced(): boolean {
+    return PRICED.includes(form.action) && info.shares && info.price;
+  }
+
+  function commission(): string | null {
+    return form.commission.trim() ? parseMoney(form.commission) : "0.00";
+  }
+
+  /** Price per share = Amount ÷ Shares (± commission), worked out in Rust. */
   function repriceFromAmount() {
-    const ask = ++priceAsk;
-    if (!PRICED.includes(form.action) || !info.shares || !info.price) return;
-    if (!form.quantity.trim() || !form.amount.trim()) return;
+    const n = ++ask;
+    if (!priced() || !form.quantity.trim() || !form.amount.trim()) return;
     const q = parseQuantity(form.quantity);
     const m = parseMoney(form.amount);
-    const c = form.commission.trim() ? parseMoney(form.commission) : "0.00";
+    const c = commission();
     if (q === null || m === null || c === null) return;
     void call(commands.invTradePrice(form.action, q, m, c))
       .then((p) => {
-        if (ask === priceAsk && p !== null) form.price = formatPrice(p);
+        if (n !== ask || p === null) return;
+        form.price = formatPrice(p);
+        calculated = "price";
       })
       .catch(() => {});
+  }
+
+  /** Amount = Shares × Price ± commission, worked out in Rust. Only a
+   * filled Amount changes; an empty one shows the figure as a hint. */
+  function reamountFromPrice() {
+    const n = ++ask;
+    if (!priced() || !form.amount.trim()) return;
+    const q = parseQuantity(form.quantity);
+    const p = parsePrice(form.price);
+    const c = commission();
+    if (q === null || p === null || c === null) return;
+    const action = form.action;
+    void call(commands.invTradeAmount(action, q, p, c))
+      .then((m) => {
+        if (n !== ask || form.action !== action) return;
+        form.amount = formatMoney(m);
+        calculated = "amount";
+      })
+      .catch(() => {});
+  }
+
+  /** Shares or Commission typed: the field not typed last follows. */
+  function follow() {
+    const keep = REINVEST.includes(form.action) ? "amount" : typed ? anchor : "price";
+    if (keep === "price") reamountFromPrice();
+    else repriceFromAmount();
+  }
+
+  function onPriceInput() {
+    anchor = "price";
+    typed = true;
+    if (calculated === "price") calculated = null;
+    if (REINVEST.includes(form.action)) ask++;
+    else reamountFromPrice();
+  }
+
+  function onAmountInput() {
+    anchor = "amount";
+    typed = true;
+    if (calculated === "amount") calculated = null;
+    repriceFromAmount();
   }
 
   // Chosen lots: the holding's open lots on the trade date.
@@ -180,6 +257,7 @@
         return;
       }
       form = emptyForm(form.action === TRUE_UP.value ? "buy" : form.action, form.date);
+      resetFollow();
       editing = null;
       stored = null;
       await tick();
@@ -194,6 +272,7 @@
   /** Back to the stored transaction when editing; else the defaults. */
   function reset() {
     form = stored ? { ...stored, picks: { ...stored.picks } } : defaults();
+    resetFollow();
     error = null;
   }
 
@@ -242,18 +321,18 @@
       </label>
     {/if}
     {#if info.shares}
-      <label>Shares <input bind:value={form.quantity} inputmode="decimal" oninput={repriceFromAmount} /></label>
+      <label>Shares <input bind:value={form.quantity} inputmode="decimal" oninput={follow} /></label>
     {/if}
     {#if info.price}
-      <label>Price per share <input bind:value={form.price} inputmode="decimal" oninput={() => priceAsk++} /></label>
+      <label>Price per share <input bind:value={form.price} inputmode="decimal" class:calc={calculated === "price"} title={calculated === "price" ? CALC : undefined} oninput={onPriceInput} /></label>
     {/if}
     {#if info.commission}
-      <label>Commission <input bind:value={form.commission} inputmode="decimal" /></label>
+      <label>Commission <input bind:value={form.commission} inputmode="decimal" oninput={follow} /></label>
     {/if}
     {#if info.amount !== "none"}
       <label>
         {info.amountLabel}{info.amount === "optional" ? " (or shares × price)" : ""}
-        <input bind:value={form.amount} inputmode="decimal" placeholder={computed ? formatMoney(computed) : ""} oninput={repriceFromAmount} />
+        <input bind:value={form.amount} inputmode="decimal" placeholder={computed ? formatMoney(computed) : ""} class:calc={calculated === "amount"} title={calculated === "amount" ? CALC : undefined} oninput={onAmountInput} />
       </label>
       {#if computed && !form.amount.trim()}<p class="note">Shares × price{info.commission ? " ± commission" : ""} = {formatMoney(computed)}</p>{/if}
     {/if}
@@ -305,6 +384,11 @@
             <optgroup label="Accounts">
               {#each cashAccounts as a (a.id)}<option value={`a:${a.id}`}>{a.name}</option>{/each}
             </optgroup>
+            {#if cashInvestments.length}
+              <optgroup label="Investment accounts">
+                {#each cashInvestments as a (a.id)}<option value={`a:${a.id}`}>{a.name}</option>{/each}
+              </optgroup>
+            {/if}
           {/if}
           <optgroup label="Categories">
             {#each categories as c (c.id)}<option value={`c:${c.id}`}>{listsState.categoryPath(c.id)}</option>{/each}
@@ -404,6 +488,9 @@
   .note {
     margin: 0;
     opacity: 0.8;
+  }
+  .calc {
+    font-style: italic;
   }
   .err {
     color: var(--bad);

@@ -420,17 +420,24 @@ pub fn has_transactions(conn: &Connection, account: AccountId) -> Result<bool> {
     Ok(conn
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM investment_txn
-                            WHERE account_id = ?1 OR to_account_id = ?1)",
+                            WHERE account_id = ?1 OR to_account_id = ?1)
+                 OR EXISTS (SELECT 1 FROM posting WHERE account_id = ?1)",
         )?
         .query_row([account], |r| r.get(0))?)
 }
 
 /// Transactions shown in an investment account's register: its own, and
-/// share transfers into it; date order.
+/// share transfers and Roth conversions into it, and Cash in or out from
+/// another investment account with it (INV-300); date order.
 pub fn register_ids(conn: &Connection, account: AccountId) -> Result<Vec<TxnId>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT t.id FROM investment_txn i JOIN txn t ON t.id = i.txn_id
-         WHERE i.account_id = ?1 OR i.to_account_id = ?1
+        "SELECT t.id FROM txn t WHERE t.id IN (
+             SELECT txn_id FROM investment_txn
+             WHERE account_id = ?1 OR to_account_id = ?1
+             UNION ALL
+             SELECT p.txn_id FROM posting p JOIN investment_txn i ON i.txn_id = p.txn_id
+             WHERE p.account_id = ?1 AND i.account_id <> ?1
+               AND i.action IN ('cash_in', 'cash_out'))
          ORDER BY t.txn_date, t.id",
     )?;
     let rows = stmt.query_map([account], |r| r.get(0))?;

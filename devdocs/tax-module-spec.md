@@ -2,8 +2,8 @@
 
 |                      |                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------- |
-| **Document version** | 0.3 (draft)                                                                           |
-| **Last updated**     | 2026-12-11                                                                            |
+| **Document version** | 0.4 (draft)                                                                           |
+| **Last updated**     | 2026-12-20                                                                            |
 | **Owner**            | Stan                                                                                  |
 | **Status**           | Draft for Stan's review. Post-1.0.0 work: nothing here goes into 0.9x (spec §21)      |
 | **Replaces**         | `devdocs/tax-planning-design.md` (2026-11-02, deleted; in git at 439f4ec). Its content is carried into this file; "design note Qn" below cites its §12 questions |
@@ -558,6 +558,8 @@ role (TAX-240), so it works with any state pack.
   - realized gains or losses (amount, short- or long-term);
   - an IRA distribution;
   - a charitable gift (cash, DAF or shares);
+  - a qualified charitable distribution (QCD) from a traditional IRA
+    (amount, date): lowers income, no deduction (INV-075);
   - an estimated payment;
   - other income or deduction (amount, tax line).
 
@@ -782,6 +784,23 @@ situation now. They go to [Later] with the rules that need them.
   and a catalogue of packs on a website.
 - **TAX-980** **Disclaimer** for estimates and for community packs,
   reviewed before the module is offered to the public.
+- **TAX-990** **QCD checks** (INV-075, #98). Warnings, not blocks,
+  when a QCD is saved:
+  - the IRA's owner is under 70½ on the QCD's date (birth date from
+    TAX-350);
+  - the owner's QCDs for the year pass the yearly limit (indexed; from
+    the federal pack, never hard-coded).
+
+  Once RMDs are tracked, a QCD counts toward the year's RMD.
+- **TAX-995** **529 education savings** (ACCT-020, #96). Category
+  reports list every 529 distribution under Education Distributions
+  as money to spend, not taxable income (CAT-065). For the estimate:
+  - qualified or not: only the earnings part of a non-qualified
+    withdrawal is taxable, with the 10% additional tax;
+  - the state deduction or credit for contributions, from the state
+    pack (it differs by state);
+  - Form 1099-Q (gross distribution, earnings, basis): tax lines, or
+    entered as inputs.
 
 ## 15. Workbook to module map
 
@@ -855,6 +874,7 @@ situation now. They go to [Later] with the rules that need them.
 
 | Version | Date       | Changes |
 | ------- | ---------- | ------- |
+| 0.4     | 2026-12-20 | TAX-520: a scenario may add a QCD from a traditional IRA (lowers income, no deduction; INV-075, #98). TAX-990 [Later]: QCD age and yearly-limit warnings, and QCDs counted toward the RMD. TAX-995 [Later]: 529 non-qualified earnings, state deduction for contributions, Form 1099-Q. |
 | 0.3     | 2026-12-11 | D13–D17 settled as recommended: planning stays in scope; installed packs kept in the book; account owner for per-person facts; unsigned community packs allowed as unverified; Stan holds the signing key offline. TAX-190 and TAX-350 now [S]. |
 | 0.2     | 2026-12-11 | Tax packs: federal and state law ship as packs (TOML plus sandboxed Rhai scripts), loaded at run time, so a state can be added without a release (§2.2, §5). Signed official packs (ed25519). §5 renumbered. Primitives (TAX-200); lines with ids, roles and trace (TAX-240). People and dependents (TAX-350, TAX-230). Broad pack data access: tax lines, lot detail, attributes, inputs (TAX-360 to TAX-380). Generic form and results views (TAX-710, TAX-720); pack manager (TAX-760). Scope: estimates only, one state, full year (TAX-600). Phases rewritten, with a Phase 0 coverage study. D1–D8 settled; D9–D12 added; D13–D17 open. |
 | 0.1     | 2026-12-11 | First draft, from the design note, the workbook and the ChatGPT review. |

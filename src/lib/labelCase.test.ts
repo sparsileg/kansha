@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 // Capitalized words allowed after the first: names, not ordinary words.
-const PROPER = new Set(["Kansha", "Quicken", "Roth", "Downloads", "Vanguard"]);
+const PROPER = new Set(["Kansha", "Quicken", "Roth", "Downloads", "Vanguard", "Fidelity"]);
 
 // Whole labels that name something whose own name is in Title Case.
 const NAMES = new Set([

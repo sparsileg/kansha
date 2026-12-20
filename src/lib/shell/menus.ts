@@ -34,8 +34,8 @@ export const MENUS: Menu[] = [
       { id: "file.backup", label: "Back Up Now", divider: true },
       { id: "file.restore", label: "Restore…" },
       { id: "file.import", label: "Import QIF…", divider: true },
-      // Vanguard transaction downloads (MIG-205).
-      { id: "file.import_vanguard", label: "Import Vanguard…" },
+      // Vanguard and Fidelity transaction downloads (MIG-205, MIG-206).
+      { id: "file.import_vanguard", label: "Import Vanguard or Fidelity…" },
       // Entries from the command line and phones (CLI-030 … CLI-080). The
       // count of entries waiting is filled in (App.svelte).
       { id: "file.import_entries", label: "Import Entries…" },

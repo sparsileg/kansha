@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.140 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.149 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-19                                                                                                                                                       |
+| **Last updated**     | 2026-12-20                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -395,6 +395,9 @@ splits into principal and interest and drive the payment reminder
      category's expense. Tax
      reports are unchanged: they still count the transfer by its tax
      line (CAT-050).
+     A distribution is money now the owner's to spend, not taxable
+     income: a qualified Roth or 529 withdrawal is tax-free and is
+     still listed (0.7.141, #96).
 
 #### 6.2 Payees
 
@@ -1027,14 +1030,20 @@ common patterns.
   form saves only by its buttons: Enter/Next (save, then a new one
   with the same action and date), Enter/Done (save, close); Cancel;
   Reset (the stored values when editing, else the defaults). After a
-  new transaction the register shows its bottom (0.7.10). Buy, Sell,
-  and the reinvestments: when Shares or the Amount is changed and both
-  are filled, Price per share is worked out again as Amount ÷ Shares
-  (Buy: (Amount − Commission) ÷ Shares; Sell: (Amount + Commission) ÷
-  Shares), to six decimals, half-even, so a fixed share count does not
-  leave a price that no longer fits (#66, 0.7.126). A price typed
-  after that is kept. Only Price changes; amounts, shares, lots, and
-  basis are saved as entered.
+  new transaction the register shows its bottom (0.7.10). Buy and
+  Sell keep Amount = Shares × Price ± Commission (0.7.143): of Price
+  and Amount, the one typed last stays and the other is worked out
+  again when Shares, Commission, or it changes; until either is
+  typed (a new form, an edit, Reset), Price stays. A filled Amount
+  changes; an empty one stays empty and shows the figure. The field
+  worked out is shown in italics. The reinvestments keep their
+  Amount (the dividend paid): when Shares or the Amount is changed
+  and both are filled, Price is worked out again, and a price typed
+  after that is kept (#66, 0.7.126). Price is Amount ÷ Shares (Buy:
+  (Amount − Commission) ÷ Shares; Sell: (Amount + Commission) ÷
+  Shares), to six decimals, half-even; Amount is Shares × Price ±
+  Commission; both worked out in Rust. Lots and basis are saved as
+  entered.
 
 - **INV-040** [1.0][S] Every investment transaction that affects cash
   also produces the corresponding ledger postings, so investment
@@ -1128,6 +1137,15 @@ common patterns.
   - **Linked cash account** — cash effects post to a designated
     checking/money-market account ("show cash in checking account" in
     the original notes).
+
+  Cash in and Cash out may name another open investment account that
+  keeps internal cash: the cash moves between the two accounts, and
+  the other account's register shows the move as the opposite action
+  (a Cash out arrives as Cash in). It is changed or deleted only in
+  the account it was entered in. Between two sheltered accounts it is
+  not a distribution (BUD-030); from a traditional IRA or 401(k) into a
+  Roth IRA it is refused (a Roth conversion, INV-070). An account with
+  a linked cash account is reached through that account (#100).
 - **INV-310** [1.0][S] Negative cash balances are allowed but flagged.
 
 #### 10.5 Lots and cost basis (LOT)
@@ -1317,6 +1335,10 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   parse → preview → map/resolve → commit. The file waits in memory;
   nothing touches the book until the user imports. A **test import**
   runs the whole import and rolls it back, to show the result.
+  Import is offered only after a test import of the answers as they
+  stand: the window opens with Test import, which becomes Import;
+  any answer that changes the preview brings Test import back
+  (0.7.144; QIF and Vanguard).
 - **MIG-050** [1.0][S] Preview shows the date range and order, counts
   (transactions, transfers matched, new payees, prices, memorized
   skipped), per account its records, dates, and what it adds to the
@@ -1426,7 +1448,8 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   from the command line or a phone (CLI-040), so a purchase entered
   on the road is not entered again from the statement. Includes
   payee renaming rules for imported names (formerly PAY-040). Not in
-  1.0.0 (#57), except Vanguard's transaction CSV (MIG-205).
+  1.0.0 (#57), except Vanguard's transaction CSV (MIG-205) and
+  Fidelity's account history CSV (MIG-206).
 - **MIG-205** [1.0][S] **Vanguard transaction download** (#97, a
   first piece of MIG-200): File > Import Vanguard… takes Vanguard's
   transaction CSV (`OfxDownload.csv`; CSV despite the name) and adds
@@ -1474,6 +1497,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     | Sell, Sell (exchange) | Sell, lots by the account's lot method |
     | Contribution, Funds Received | Transfer cash in from the money source |
     | Withdrawal | Transfer cash out to the money source |
+    | Transfer (Outgoing) (cash: no fund, no shares) | Transfer cash out to the money source, like Withdrawal (0.7.147) |
     | Sweep in, Sweep out | Left out (money market held as cash) |
     | Transfer (Outgoing) (shares, no amount) | Gift of shares (INV-060), or chosen per row: Transfer shares out to an account in the book (LOT-140) |
     | Conversion (outgoing) (shares and value) | Roth conversion in kind (INV-070) into the conversion target |
@@ -1527,9 +1551,18 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     in another shape (a Cash out on the dividend's date for the
     dividend's amount, where Vanguard's withdrawal follows days later
     with the interest in it) is not imported again. It defaults to
-    the date of the newest transaction already in the account (that
-    day still checked for duplicates), or none for an account with no
-    transactions; it can be changed or cleared.
+    5 days before the newest transaction already in the account (the
+    duplicate window), so rows from those days are still checked
+    against the register and a trade typed by hand just before it
+    (a Sell without its fee) shows as a near match (0.7.142); or none
+    for an account with no transactions. It can be changed or
+    cleared.
+  - *Repeated files.* A row that repeats, field for field (all but
+    the file and line), a row of another file chosen in the same
+    import is entered once: each copy is kept as many times as the
+    file with the most copies has it (two identical withdrawals in one
+    file stay two), and the rest are left out, "also in" the other
+    file (overlapping downloads; 0.7.149).
   - *Duplicates.* A row is already there when the register holds a
     transaction of the same account, kind, and security, matching
     as follows, from any origin: typed, QIF, command line, a
@@ -1555,18 +1588,85 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     Counted: two such rows and one register entry add one. Those are
     left out and counted. Near matches (the same but for shares
     beyond rounding, or an amount off by the commission) are listed
-    to import or leave out, never left out silently.
+    to leave out, import as well, or update, never left out silently.
+    *Update* gives the register entry Vanguard's shares, price,
+    commission, and amount; its date stays, and its cash is cleared.
+    Refused for that row, which is listed, when the entry is
+    reconciled, or its lots were chosen by hand and the shares differ
+    (0.7.146, #101). Rollback puts the old figures back from the
+    import's audit entries, refused when the entry was changed or
+    reconciled since.
   - *Status.* Imported transactions are cleared (`c`); a transfer's
     other side is left as it is entered.
   - *Prices.* The holdings' share prices are not imported.
   - *Check.* The test import and the result compare, per account,
     shares of each fund and the cash with the holdings part, marking
-    each difference (MIG-100).
+    each difference (MIG-100). Import is offered only after a test
+    import of the answers as they stand: the window opens with Test
+    import, which becomes Import; any answer that changes the preview
+    brings Test import back (0.7.144).
+  - *Adjust* (0.7.144). A fund whose shares differ can be brought to
+    the file's: ticked, the import adds Shares added (basis = shares
+    × the holdings part's price, against Opening Balance) or Shares
+    removed (no gain; lots chosen by hand are taken first in, first
+    out), dated today, memo "Match Vanguard holdings", in the same
+    batch, so a rollback takes it away. Nothing is adjusted unless
+    ticked. After a test import, a gap under one share is ticked
+    (rounding, likely); a larger one is not and is marked as likely
+    a missing transaction. A fund the book has no security for, or
+    shares to add with no price, cannot be adjusted. Cash is never
+    adjusted. The check shows the book before the adjustment.
   - *Rollback.* Past imports… rolls the whole batch back, every
     account at once, after a backup (MIG-080): transfers and
     conversions on both sides, lots by the lot engine, securities
     created unless used since. Refused once a posting of the batch
     is reconciled.
+- **MIG-206** [1.0][S] **Fidelity account history** (#103): the same
+  window, renamed File > Import Vanguard or Fidelity…, also takes
+  Fidelity's Activity & Orders history CSV. Its rows are given
+  Vanguard's types and go through MIG-205 unchanged: accounts by
+  number, start dates, money sources, duplicates, near matches and
+  updates, test import, one batch, rollback.
+  - *File.* A byte-order mark and blank lines, then the header `Run
+    Date,Account,Account Number,Action,Symbol,Description,Type,Price
+    ($),Quantity,Commission ($),Fees ($),Accrued Interest ($),Amount
+    ($),Settlement Date`; rows newest first, every account in one
+    file; the rows end at the first blank line (a notice and the
+    download time follow, not read). Dates M/D/YYYY; Settlement Date
+    empty but on trades (then the trade date is used). Quantity
+    signed (negative on sales, zero on dividends); Amount net of
+    commission and fees, read as both net and principal. No holdings
+    part: no holdings check.
+  - *Types.* Action is free text: the words before the fund's name
+    (Description) give the type; the fund comes from Symbol, never
+    from Action.
+
+    | Action starts with | Read as |
+    |---|---|
+    | DIVIDEND RECEIVED | Dividend |
+    | REINVESTMENT | Reinvestment (paired as MIG-205) |
+    | YOU SOLD (EXCHANGE among the words: an exchange) | Sell |
+    | YOU BOUGHT (words such as PROSPECTUS UNDER SEPARATE COVER may follow) | Buy |
+    | PURCHASE INTO CORE ACCOUNT, of a Dividend's account, day, fund and amount that no Reinvestment takes | Reinvestment of that Dividend |
+    | PURCHASE INTO CORE ACCOUNT, any other (MORNING TRADE after sales) | Sweep in |
+    | REDEMPTION FROM CORE ACCOUNT | Sweep out |
+    | NORMAL DISTR, RETURN EXCESS CONTR (no fund) | Withdrawal: Cash out to the money source; the money a distribution pays out, its tax withheld in the rows below |
+    | FED TAX W/H, STATE TAX W/H (TAX W/H among the words; no fund) | Tax withheld: the action Tax withheld, to the built-in Tax Withheld category; no money source. With the withdrawal it is the distribution (CAT-065) |
+    | TRANSFER OF ASSETS, no fund | Funds received: Cash in from the money source |
+    | TRANSFER OF ASSETS with a fund and shares; ROLLOVER SHARES | Shares received: Shares added, cost basis the row's Amount (its value), price that over the shares; dated the Action's "as of YYYY-MM-DD" when earlier than Run Date. A money market fund held as cash: Cash in |
+    | anything else | not understood: listed as an error, never imported |
+
+  - *Money market.* SPAXX, FDRXX, FZFXX, and SPRXX are money market
+    funds (INV-050) like VMFXX, whatever the book calls them.
+  - Built from eight real downloads of a rollover IRA and an HSA
+    (dividends, reinvestments, sales, exchanges, sweeps, a rollover
+    in kind, an HSA transfer in, an excess contribution returned,
+    distributions with tax withheld; 0.7.149). Other Actions
+    (contributions, capital gain distributions) are added when a real
+    row is seen.
+  - *Register matching.* Tax withheld matches a register Tax withheld
+    by amount; Shares received matches Shares added or an incoming
+    share transfer by shares.
 
 ### 12. Reports and Insights (RPT, CARD, INS)
 
@@ -3914,6 +4014,15 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.149 | 2026-12-20 | MIG-206, from four more Fidelity downloads: REDEMPTION FROM CORE ACCOUNT is a sweep out; NORMAL DISTR and RETURN EXCESS CONTR are withdrawals; FED/STATE TAX W/H is Tax withheld to the Tax Withheld category, no money source; TRANSFER OF ASSETS is funds received, or shares received with a fund and shares; ROLLOVER SHARES is shares received: Shares added at the row's value, dated its "as of" day. Register matching for both. MIG-205: a row repeating a row of another file of the same import is entered once (as many copies as the file with the most), the rest left out "also in" that file. Guide: Investments. No schema change, no API change. |
+| 0.7.148 | 2026-12-20 | MIG-206 (new, #103, from four Fidelity downloads): Fidelity's account history CSV through the Vanguard import (MIG-205). Rows end at the first blank line; Action's leading words give the type (DIVIDEND RECEIVED, REINVESTMENT, YOU SOLD, YOU BOUGHT, EXCHANGE among them an exchange); the fund from Symbol; PURCHASE INTO CORE ACCOUNT of an unreinvested dividend's day, fund and amount is its reinvestment, any other a sweep; other Actions listed as not understood. SPAXX, FDRXX, FZFXX, SPRXX are money market funds. File > Import Vanguard… renamed Import Vanguard or Fidelity…; the window's account column "Account number", its rows' type column "File says". MIG-200: Fidelity's CSV out of [Later]. §21: the freeze lifted for MIG-206. Guide: Investments, UI conventions. No schema change, no API change. |
+| 0.7.147 | 2026-12-20 | MIG-205: a Vanguard Transfer (Outgoing) of cash (no fund, no shares) is a Cash out to the money source, like Withdrawal, and matches Cash out entries in the register (was: refused as a transfer with no fund or shares). Guide: Investments. No schema change, no API change. |
+| 0.7.146 | 2026-12-20 | MIG-205 (#101): a Vanguard near match may update the register entry to Vanguard's figures (shares, price, commission, amount; the date stays), refused for that row when reconciled or lots chosen by hand with other shares; rollback restores the old figures from the audit log, refused when changed or reconciled since. Guide: Investments. No schema change. **API change:** `VanguardOptions.update_near`, `VgRow.update`, `VgResult.updated`, `RollbackResult.restored`. |
+| 0.7.145 | 2026-12-20 | INV-300: Cash in and Cash out may name another investment account with internal cash; both registers show the move; sheltered to sheltered is not a distribution; traditional IRA or 401(k) to Roth IRA refused (Roth conversion) (#100). Guide: Investments. No schema change, no API change. |
+| 0.7.144 | 2026-12-20 | MIG-205: *Adjust*: a fund whose shares differ from the holdings part can be brought to them on import (Shares added at Vanguard's price, or Shares removed, dated today, in the batch); only when ticked; a gap under one share is ticked after a test import (#97). MIG-040: Import is offered only after a test import of the current answers, in the QIF and Vanguard windows; the window opens with Test import, which becomes Import. Guide: Investments, Coming from Quicken. No schema change. **API change:** `VanguardOptions.adjust` (`VgAdjust`); `VgHoldingCheck` gains `price`, `small`, `adjust_action`, `adjust_quantity`, `adjusted`; `VgResult.adjustments`. |
+| 0.7.143 | 2026-12-20 | INV-030: Buy and Sell keep Amount = Shares × Price ± Commission; of Price and Amount the one typed last stays and the other follows a change to Shares or Commission; Price stays until either is typed, so a commission added to a saved sale changes its net proceeds (#97). The worked-out field is shown in italics. Reinvestments unchanged (#66). Guide: Investments. No schema change. No API change. |
+| 0.7.142 | 2026-12-20 | MIG-205 (#97): the Vanguard import's start date defaults to 5 days before the newest transaction in the account (was: its date), so rows from those days are checked for duplicates and near matches. No schema change. No API change. |
+| 0.7.141 | 2026-12-20 | CAT-065: a distribution in category reports is money now the owner's to spend, not taxable income; a qualified Roth or 529 withdrawal is tax-free and still listed (#96). Guide: Reports. No schema change. No API change. |
 | 0.7.140 | 2026-12-20 | INV-075 QCD (#98): action `qcd`, traditional IRA only, to a category; 1099-R Qualified charitable distrib. on the Tax Schedule, not Schedule A; Charity spending in reports. INV-076 (#99): money from a retirement account to a DAF asks first and counts as a distribution (CAT-065 rule 2). CAT-050, CAT-065, action table updated. **Schema change:** migration 0028 (`investment_txn` action `qcd`; tax line). **API change:** `InvAction::Qcd`, `EntryWarning::RetirementToDaf`, command `inv_warnings`; `InvInput.payee` and `InvRegisterRow.payee`; `inv_create` and `inv_update` take `payee_name`. |
 | 0.7.139 | 2026-12-19 | MIG-205 built (#97): an unpaired Conversion (incoming) is left out with a warning, not an error; shares equal within one unit of the fewer places, each side counted as at least two; lots first in, first out where the method is specific identification, listed to choose; start date none for an empty account. Money source and conversion target kept as settings (`import.vanguard.source.<id>`, `import.vanguard.roth.<id>`): no schema change. **API change:** `pick_vanguard_files`, `vanguard_open`, `vanguard_preview`, `vanguard_run`, `vanguard_cancel`. Guide: Investments > Import from Vanguard. |
 | 0.7.138 | 2026-12-19 | MIG-205 (new, #97, from five Vanguard downloads): Vanguard transaction CSV import into investment accounts of any book, by account number, one or more files as one import. Dividend + Reinvestment as one Reinvest dividend on the Reinvestment's date (it may follow the Dividend's trade date); Buy and Sell, exchanges included; Contribution, Funds Received, Withdrawal as transfers with a money source remembered per account (an account in the book or a category); Transfer (Outgoing) of shares as a gift (INV-060, Given to Charity:Noncash, price typed or from the price list) or a share transfer chosen per row; lots by the account's method, Sells and gifts listed to choose lots where it is specific identification; Conversion (outgoing/incoming) as one Roth conversion in kind (INV-070) into a conversion target; the money market as cash or a fund by INV-050, sweeps left out. Shares and Net Amount taken as given, price worked out, commission already in Principal; Vanguard's trade dates kept, cash below zero named; a start date per account (default: the newest transaction already there), rows before it left out; duplicates against the register from any origin, counted: dates within 5 days, same-day rows matching one entry of their total, shares equal when rounded to the fewer places, kinds matched loosely (a money market dividend matches a Reinvest dividend with no security); near matches listed; imported cleared; holdings prices not imported; holdings compared after the test import; batch rollback across all accounts. File > Import… renamed Import QIF… (MIG-010, MIG-080, guide, UI conventions); the new import is File > Import Vanguard…. MIG-200: Vanguard CSV comes out of [Later]. §21: the freeze lifted for MIG-205. Not built yet. **Schema change (when built):** money source and conversion target per account. **API change (when built):** import commands for the new file kind. |

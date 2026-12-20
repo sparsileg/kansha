@@ -3,7 +3,7 @@
 - Title bar at top of window with name of app and a small logo
 - Menu bar with following options: File, Edit, Tools, Reports, Budget, Help
 - File has the following options: New, Open, Backup, Restore, Import
-  QIF, Import Vanguard, Export, Integrity Check, Exit
+  QIF, Import Vanguard or Fidelity, Export, Integrity Check, Exit
 - Edit has: Settings, Renaming
 - Tools has: Accounts, Calendar, Reminders, Investments, Categories,
   Tags, Reconcile

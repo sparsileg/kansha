@@ -34,7 +34,7 @@ class DialogState {
   priceImport = $state(false);
   /** File > Import QIF… (Quicken QIF, MIG). */
   qifImport = $state(false);
-  /** File > Import Vanguard… (MIG-205). */
+  /** File > Import Vanguard or Fidelity… (MIG-205, MIG-206). */
   vanguardImport = $state(false);
   /** File > Review Entries… (CLI-040). */
   reviewEntries = $state(false);

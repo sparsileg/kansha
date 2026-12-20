@@ -28,7 +28,7 @@ const NAV_LABEL: Record<string, string> = {
   "file.backup": "Back up",
   "file.restore": "Restore",
   "file.import": "Import QIF",
-  "file.import_vanguard": "Import Vanguard",
+  "file.import_vanguard": "Import Vanguard or Fidelity",
   "file.export": "Export",
   "edit.navbar": "Navigation bar",
   "reports.saved": "Saved reports",

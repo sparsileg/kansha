@@ -562,6 +562,8 @@ pub struct RollbackResult {
     pub removed: i64,
     /// Ones still used by something entered since: kept.
     pub kept: i64,
+    /// Register entries it updated (#101): their old figures put back.
+    pub restored: i64,
 }
 
 /// Remove a committed import: its transactions (newest first, so each
@@ -569,7 +571,9 @@ pub struct RollbackResult {
 /// else uses. Refused while any of its postings has been reconciled in
 /// Kansha, or when something entered since stands in the way (a later
 /// sale of shares it bought, a closed account); nothing changes then.
-/// Prices it added to securities that stay are kept.
+/// Register entries it updated get their old figures back (#101),
+/// refused when one was changed or reconciled since. Prices it added
+/// to securities that stay are kept.
 pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackResult> {
     db.write(clock, Origin::Import(batch), |tx| {
         let conn = tx.conn();
@@ -592,6 +596,7 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
             transactions: 0,
             removed: 0,
             kept: 0,
+            restored: 0,
         };
         for (id, investment) in imports::txns_newest_first(conn, batch)? {
             let done = if investment {
@@ -602,6 +607,7 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
             done.map_err(|e| Error::Invalid(format!("transaction {}: {e}", id.0)))?;
             out.transactions += 1;
         }
+        out.restored = restore_updated(tx, batch)?;
         for (entity, id) in imports::created(conn, batch)? {
             let deleted = tx.savepoint(|| match entity {
                 AuditEntity::Account => accounts::delete(tx, AccountId(id)),
@@ -622,4 +628,67 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
         imports::mark_rolled_back(tx, batch)?;
         Ok(out)
     })
+}
+
+/// Investment entries the import updated (#101), newest change first:
+/// the figures from before its first change, when they still are as its
+/// last change left them. A change that only re-planned lots or set the
+/// cleared status leaves the figures alone and is skipped.
+fn restore_updated(tx: &Tx<'_>, batch: i64) -> Result<i64> {
+    // Per transaction: the first figures before, the last after.
+    let mut order: Vec<TxnId> = Vec::new();
+    let mut seen: HashMap<TxnId, (invest::InvTxn, invest::InvTxn)> = HashMap::new();
+    for (id, before, after) in imports::txn_updates(tx.conn(), batch)? {
+        let parse = |j: Option<String>| -> Option<invest::InvTxn> {
+            serde_json::from_str(j.as_deref()?).ok()
+        };
+        let (Some(before), Some(after)) = (parse(before), parse(after)) else {
+            continue;
+        };
+        match seen.get_mut(&id) {
+            Some(e) => e.1 = after,
+            None => {
+                order.push(id);
+                seen.insert(id, (before, after));
+            }
+        }
+    }
+    let mut restored = 0;
+    for id in order.into_iter().rev() {
+        let Some((before, after)) = seen.remove(&id) else {
+            continue;
+        };
+        let old = before.to_input();
+        if old == after.to_input() {
+            continue;
+        }
+        let now = match invest::get(tx.conn(), id) {
+            Ok(t) => t,
+            // Deleted by hand since.
+            Err(Error::NotFound { .. }) => continue,
+            Err(e) => return Err(e),
+        };
+        if now.to_input() != after.to_input() || now.txn.is_reconciled() {
+            return Err(Error::Invalid(format!(
+                "the import updated the entry of {} (transaction {}), which was changed \
+                 or reconciled since; it cannot be rolled back",
+                now.txn.date, id.0
+            )));
+        }
+        invest::update(tx, id, &old, false)
+            .map_err(|e| Error::Invalid(format!("transaction {}: {e}", id.0)))?;
+        for p in before.txn.postings.iter().filter(|p| p.security.is_none()) {
+            if let Target::Account(acct) = p.target {
+                let cur = invest::get(tx.conn(), id)?;
+                let differs = cur.txn.postings.iter().any(|q| {
+                    q.target == p.target && q.security.is_none() && q.cleared != p.cleared
+                });
+                if differs {
+                    ledger_repo::set_cleared(tx, id, acct, p.cleared)?;
+                }
+            }
+        }
+        restored += 1;
+    }
+    Ok(restored)
 }

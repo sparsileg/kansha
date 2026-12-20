@@ -138,13 +138,17 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
     expect(screen.getByText("1,555.68")).toBeTruthy();
     expect(screen.getByText(/22 \(5 transfers found on both sides/)).toBeTruthy();
     expect(screen.getByText(/"Foo" is not supported/)).toBeTruthy();
-    const importButton = screen.getByRole("button", { name: "Import" }) as HTMLButtonElement;
-    expect(importButton.disabled).toBe(true);
+    // Import is offered only after a test import.
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
     // Unused categories are hidden until asked for.
     expect(screen.queryByText("Never Used")).toBeNull();
     await fireEvent.click(screen.getByLabelText(/Show the 1 the imported transactions do not use/));
     expect(screen.getByText("Never Used")).toBeTruthy();
 
+    await fireEvent.click(screen.getByRole("button", { name: "Test import" }));
+    const importButton = (await screen.findByRole("button", { name: "Import" })) as HTMLButtonElement;
+    expect(screen.queryByRole("button", { name: "Test import" })).toBeNull();
+    expect(importButton.disabled).toBe(true);
     await fireEvent.click(screen.getByLabelText("Import the rest and leave these out"));
     expect(importButton.disabled).toBe(false);
   });

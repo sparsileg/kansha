@@ -408,7 +408,7 @@ impl InvInput {
 }
 
 /// A lot as recorded at acquisition (LOT-010).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Lot {
     pub id: LotId,
@@ -423,7 +423,7 @@ pub struct Lot {
 }
 
 /// Shares leaving a lot. A sale is a realized gain record (LOT-040).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Disposal {
     pub lot: LotId,
@@ -436,7 +436,7 @@ pub struct Disposal {
 }
 
 /// A split or return of capital on one lot (LOT-120, LOT-130).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Adjustment {
     pub lot: LotId,
@@ -447,7 +447,7 @@ pub struct Adjustment {
 
 /// A stored investment transaction: the ledger transaction with its
 /// trade detail and lot records.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct InvTxn {
     #[serde(flatten)]

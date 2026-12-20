@@ -16,7 +16,7 @@ use crate::accounts::LotMethod;
 use crate::date::Clock;
 use crate::error::{Error, Result};
 use crate::import::{ImportNote, SecurityChoice};
-use crate::invest::{self, InvInput};
+use crate::invest::{self, InvAction, InvInput};
 use crate::ledger::{Cleared, Target};
 use crate::money::{Money, Price, Quantity, extended_value};
 use crate::persistence::{
@@ -46,7 +46,7 @@ pub(super) fn run(
     let mut undone: Option<VgResult> = None;
     let outcome = db.write_import(clock, batch, |tx, id| {
         let mut r = write(tx, plan)?;
-        check_holdings(tx, plan, parsed, today, &mut r)?;
+        check_holdings(tx, plan, parsed, options, today, &mut r)?;
         r.dry_run = dry_run;
         let mut errors = plan.errors.clone();
         errors.append(&mut r.errors);
@@ -70,14 +70,14 @@ pub(super) fn run(
 
 fn rank(k: Kind) -> u8 {
     match k {
-        Kind::CashIn => 0,
+        Kind::CashIn | Kind::ShareIn => 0,
         Kind::Dividend => 1,
         Kind::Reinvest => 2,
         Kind::Buy => 3,
         Kind::Sell => 4,
         Kind::ShareOut => 5,
         Kind::ConvOut => 6,
-        Kind::CashOut => 7,
+        Kind::CashOut | Kind::Tax => 7,
         Kind::ConvIn | Kind::Nothing => 8,
     }
 }
@@ -127,12 +127,23 @@ fn write(tx: &Tx<'_>, plan: &Plan) -> Result<VgResult> {
         });
     }
 
-    let mut order: Vec<&Event> = plan.events.iter().filter(|e| e.writes()).collect();
+    let mut order: Vec<&Event> = plan
+        .events
+        .iter()
+        .filter(|e| e.writes() || e.update)
+        .collect();
     order.sort_by_key(|e| (e.date, rank(e.kind), e.id));
     for e in order {
         let a = &plan.accounts[e.acct];
-        let done = tx.savepoint(|| write_event(tx, plan, &sec_ids, e));
+        let done = tx.savepoint(|| {
+            if e.update {
+                update_event(tx, plan, e)
+            } else {
+                write_event(tx, plan, &sec_ids, e)
+            }
+        });
         match done {
+            Ok(_) if e.update => r.updated += 1,
             Ok(txn) => {
                 r.transactions += 1;
                 if e.choose_lots
@@ -183,6 +194,13 @@ fn write_event(
             i.amount = Some(e.amount);
             i.counterpart = e.source;
         }
+        Kind::Tax => i.amount = Some(e.amount),
+        Kind::ShareIn => {
+            i.security = security;
+            i.quantity = Some(e.qty);
+            i.amount = Some(e.amount);
+            i.price = e.price()?;
+        }
         Kind::Dividend => {
             i.security = e.ticker.as_ref().and(security);
             i.amount = Some(e.amount);
@@ -224,8 +242,17 @@ fn write_event(
         i.lot_method = Some(LotMethod::Fifo);
     }
     let t = invest::create(tx, &i)?;
-    // Vanguard has settled it: cleared (MIG-205).
-    if let Some(cash) = a.cash_account {
+    settled(tx, a.cash_account, &t)?;
+    Ok(t.txn.id)
+}
+
+/// Vanguard has settled it: cleared (MIG-205).
+fn settled(
+    tx: &Tx<'_>,
+    cash: Option<crate::accounts::AccountId>,
+    t: &invest::InvTxn,
+) -> Result<()> {
+    if let Some(cash) = cash {
         let has_cash = t
             .txn
             .postings
@@ -235,21 +262,64 @@ fn write_event(
             ledger_repo::set_cleared(tx, t.txn.id, cash, Cleared::Cleared)?;
         }
     }
-    Ok(t.txn.id)
+    Ok(())
 }
 
-/// The holdings part against the book, after the import (MIG-100).
+/// A near match's register entry brought to Vanguard's figures: shares,
+/// price, commission, and amount; the date stays (#101). Refused when
+/// it is reconciled, or its lots were chosen by hand and the shares
+/// differ. Rollback puts the old figures back from the audit log.
+fn update_event(tx: &Tx<'_>, plan: &Plan, e: &Event) -> Result<crate::ledger::TxnId> {
+    let a = &plan.accounts[e.acct];
+    let Some(id) = e.matched else {
+        return Err(Error::Invalid("no register entry to update".into()));
+    };
+    let t = invest_repo::get(tx.conn(), id)?;
+    if t.txn.is_reconciled() {
+        return Err(Error::Invalid(format!(
+            "the register entry on {} is reconciled; it was left as it is",
+            t.txn.date
+        )));
+    }
+    if t.lot_method == Some(LotMethod::Specific) && t.quantity != Some(e.qty) {
+        return Err(Error::Invalid(format!(
+            "the register entry on {} has its lots chosen by hand; \
+             change its shares there to {}",
+            t.txn.date, e.qty
+        )));
+    }
+    let mut i = t.to_input();
+    i.quantity = Some(e.qty);
+    i.amount = Some(e.amount);
+    i.price = e.price()?;
+    if matches!(e.kind, Kind::Buy | Kind::Sell) {
+        i.commission = e.commission;
+    }
+    let t = invest::update(tx, id, &i, false)?;
+    settled(tx, a.cash_account, &t)?;
+    Ok(id)
+}
+
+/// The holdings part against the book, after the import (MIG-100); then
+/// the holdings chosen in `options.adjust` brought to the file's shares
+/// (MIG-205).
 fn check_holdings(
     tx: &Tx<'_>,
     plan: &Plan,
     parsed: &Parsed,
+    options: &VanguardOptions,
     today: crate::date::Date,
     r: &mut VgResult,
 ) -> Result<()> {
     let conn = tx.conn();
-    let tickers: HashMap<SecurityId, String> = securities::list(conn)?
-        .into_iter()
-        .filter_map(|s| s.fields.ticker.map(|t| (s.id, t.to_uppercase())))
+    let all = securities::list(conn)?;
+    let tickers: HashMap<SecurityId, String> = all
+        .iter()
+        .filter_map(|s| s.fields.ticker.as_ref().map(|t| (s.id, t.to_uppercase())))
+        .collect();
+    let lot_methods: HashMap<SecurityId, Option<LotMethod>> = all
+        .iter()
+        .map(|s| (s.id, s.fields.default_lot_method))
         .collect();
     let mmf: Vec<String> = plan
         .securities
@@ -279,27 +349,36 @@ fn check_holdings(
             continue;
         }
         let mut file: BTreeMap<String, i64> = BTreeMap::new();
+        let mut prices: HashMap<String, Price> = HashMap::new();
         let mut file_cash: i64 = 0;
         for h in &held {
             match &h.symbol {
                 Some(s) if a.mmf_cash && mmf.contains(s) => {
                     file_cash += cash_of(h.shares)?;
                 }
-                Some(s) => *file.entry(s.clone()).or_default() += h.shares.raw(),
+                Some(s) => {
+                    *file.entry(s.clone()).or_default() += h.shares.raw();
+                    if let Some(p) = h.price {
+                        prices.insert(s.clone(), p);
+                    }
+                }
                 None => file_cash += cash_of(h.shares)?,
             }
         }
         let mut book: BTreeMap<String, i64> = BTreeMap::new();
+        let mut ids: HashMap<String, SecurityId> = HashMap::new();
         for l in invest_repo::open_lots(conn, Some(id), None, today)? {
             let t = tickers
                 .get(&l.lot.security)
                 .cloned()
                 .unwrap_or_else(|| format!("#{}", l.lot.security.0));
+            ids.insert(t.clone(), l.lot.security);
             *book.entry(t).or_default() += l.open_quantity.raw();
         }
         let mut names: Vec<&String> = file.keys().chain(book.keys()).collect();
         names.sort();
         names.dedup();
+        let mut adjust = Vec::new();
         for n in names {
             let f = file.get(n).copied().unwrap_or(0);
             let b = book.get(n).copied().unwrap_or(0);
@@ -308,14 +387,38 @@ fn check_holdings(
             }
             // The file shows three places at most: within rounding.
             let differs = (f - b).abs() >= 1_000 && !(a.mmf_cash && mmf.contains(n));
-            r.holdings.push(VgHoldingCheck {
+            let price = prices.get(n).copied();
+            let security = ids
+                .get(n)
+                .copied()
+                .or_else(|| tickers.iter().find(|(_, t)| *t == n).map(|(s, _)| *s));
+            let action = match (differs, security) {
+                (true, Some(_)) if f < b => Some(InvAction::SharesRemoved),
+                (true, Some(_)) if price.is_some() => Some(InvAction::SharesAdded),
+                _ => None,
+            };
+            let check = VgHoldingCheck {
                 account: id,
                 number: a.number.clone(),
                 security: n.clone(),
                 file: Quantity::from_raw(f),
                 book: Quantity::from_raw(b),
                 differs,
-            });
+                price,
+                small: (f - b).abs() < 1_000_000,
+                adjust_action: action.map(|x| x.label().to_string()).unwrap_or_default(),
+                adjust_quantity: Quantity::from_raw((f - b).abs()),
+                adjusted: false,
+            };
+            if let (Some(action), Some(security)) = (action, security)
+                && options
+                    .adjust
+                    .iter()
+                    .any(|x| x.number == a.number && x.security == *n)
+            {
+                adjust.push((r.holdings.len(), action, security));
+            }
+            r.holdings.push(check);
         }
         let book_cash = invest_repo::cash_balance(conn, cash_account, None)?;
         r.cash.push(VgCashCheck {
@@ -325,9 +428,48 @@ fn check_holdings(
             book: book_cash,
             differs: book_cash.cents() != file_cash,
         });
+
+        for (k, action, security) in adjust {
+            let h = &r.holdings[k];
+            let mut i = InvInput::new(id, action, today);
+            i.security = Some(security);
+            i.quantity = Some(h.adjust_quantity);
+            i.price = h.price;
+            i.memo = ADJUST_MEMO.into();
+            if action == InvAction::SharesAdded {
+                let p = h.price.ok_or(Error::Invalid("no price".into()))?;
+                i.amount = Some(extended_value(h.adjust_quantity, p)?);
+            } else {
+                // No gain either way: lots chosen by hand are taken first
+                // in, first out.
+                let method = lot_methods
+                    .get(&security)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(a.lot_method);
+                if method == LotMethod::Specific {
+                    i.lot_method = Some(LotMethod::Fifo);
+                }
+            }
+            match tx.savepoint(|| invest::create(tx, &i)) {
+                Ok(_) => {
+                    r.holdings[k].adjusted = true;
+                    r.adjustments += 1;
+                }
+                Err(Error::Database(m)) => return Err(Error::Database(m)),
+                Err(err) => r.errors.push(ImportNote {
+                    line: None,
+                    account: a.number.clone(),
+                    message: format!("adjusting {}: {err}", r.holdings[k].security),
+                }),
+            }
+        }
     }
     Ok(())
 }
+
+/// The memo of a share adjustment to the holdings part (MIG-205).
+const ADJUST_MEMO: &str = "Match Vanguard holdings";
 
 /// Shares at $1.00 as cents (a holdings line's "shares" of cash).
 fn cash_of(q: Quantity) -> Result<i64> {

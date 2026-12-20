@@ -141,6 +141,8 @@ fn cash_in_and_out_need_another_open_account() {
     let mut b = Book::new(date("2026-06-30")).unwrap();
     let (brk, _) = holding(&mut b, "Brokerage");
     let other = b.account("Other", AccountType::Brokerage).unwrap();
+    b.write(|tx| accounts::close(tx, other, date("2026-01-01")))
+        .unwrap();
     let chk = b.account("Old checking", AccountType::Checking).unwrap();
     b.write(|tx| accounts::close(tx, chk, date("2026-01-01")))
         .unwrap();
@@ -149,7 +151,7 @@ fn cash_in_and_out_need_another_open_account() {
     i.amount = Some(m("5.00"));
     for (to, text) in [
         (brk, "cash cannot move from an account to itself"),
-        (other, "is an investment account"),
+        (other, "account \"Other\" is closed"),
         (chk, "account \"Old checking\" is closed"),
     ] {
         i.counterpart = Some(Target::Account(to));

@@ -172,7 +172,9 @@ pub fn account_period(
         if date < from || date > to {
             continue;
         }
-        let incoming = t.to_account == Some(account);
+        // Into this account from another: shares or a Roth conversion
+        // (`to_account`), or Cash in or out with this one (INV-300).
+        let incoming = t.account != account;
         let neg = |m: Money| m.checked_neg().ok_or(Error::Overflow("performance"));
         let (sec_flow, acct_flow) = match (t.action, t.security) {
             (InvAction::TransferShares, Some(s)) if incoming => {
@@ -243,6 +245,17 @@ pub fn account_period(
                     (None, _) => (None, own_cash),
                 }
             }
+            // From or to another investment account (INV-300): its own
+            // posting, when this is the other account.
+            (InvAction::CashIn | InvAction::CashOut, _) if incoming => (
+                None,
+                t.txn
+                    .postings
+                    .iter()
+                    .filter(|p| p.target == Target::Account(account) && p.security.is_none())
+                    .map(|p| p.amount)
+                    .sum(),
+            ),
             (InvAction::CashIn | InvAction::CashOut, _) => (None, t.cash),
             // A QCD (INV-075) leaves for a charity: money out of the
             // account when its cash is its own.

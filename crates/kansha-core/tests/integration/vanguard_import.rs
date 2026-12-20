@@ -7,12 +7,12 @@ use kansha_core::accounts::{AccountFields, AccountId, AccountType, LotMethod, Mm
 use kansha_core::categories::CategoryKind;
 use kansha_core::date::Clock;
 use kansha_core::import::vanguard::{
-    ShareOutChoice, VanguardFiles, VanguardOptions, VgPreview, VgResult, VgStatus,
+    ShareOutChoice, VanguardFiles, VanguardOptions, VgAdjust, VgPreview, VgResult, VgStatus,
 };
 use kansha_core::import::{Staged, rollback};
 use kansha_core::invest::{self, InvAction, InvInput, InvRegisterRow};
 use kansha_core::ledger::{Cleared, Target};
-use kansha_core::persistence::{invest as repo, securities, settings};
+use kansha_core::persistence::{invest as repo, ledger as ledger_repo, securities, settings};
 use kansha_core::securities::{SecurityId, SecurityType};
 use kansha_core::testkit::Book;
 use kansha_core::{Money, Price, Quantity};
@@ -352,9 +352,9 @@ fn duplicates_by_date_window_total_combination_and_near() {
         ],
     );
     // The newest entry is 2026-07-01: by default all but the Sell would
-    // be before the start date.
+    // be before the start date, five days before it.
     let pv = preview(&b, &f, &VanguardOptions::default());
-    assert_eq!(pv.accounts[0].default_start, Some(date("2026-07-01")));
+    assert_eq!(pv.accounts[0].default_start, Some(date("2026-06-26")));
     assert_eq!(pv.before_start, 4);
 
     let o = no_start(&[A]);
@@ -414,13 +414,77 @@ fn rows_before_the_start_date_are_left_out() {
             ),
         ],
     );
+    // The newest entry is 2026-01-02; the start date is five days before.
     let pv = preview(&b, &f, &VanguardOptions::default());
-    assert_eq!(pv.accounts[0].start_date, Some(date("2026-01-02")));
-    assert_eq!(pv.before_start, 1);
-    assert_eq!(pv.transactions, 1);
+    assert_eq!(pv.accounts[0].start_date, Some(date("2025-12-28")));
+    assert_eq!(pv.before_start, 0);
+    assert_eq!(pv.transactions, 2);
     let mut o = VanguardOptions::default();
     o.start_dates.insert(A.into(), Some(date("2026-03-01")));
     assert_eq!(preview(&b, &f, &o).before_start, 2);
+}
+
+/// The start date defaults to five days before the newest entry, so a
+/// trade typed by hand just before it is still checked: a Sell entered
+/// without the fee is a near match, not skipped (MIG-205, #97).
+#[test]
+fn the_default_start_date_still_checks_the_last_five_days() {
+    let (mut b, a, vti, _) = setup();
+    b.invest(&trade(
+        InvAction::Buy,
+        a,
+        vti,
+        "2026-04-01",
+        "10",
+        "2500.00",
+    ))
+    .unwrap();
+    b.invest(&trade(InvAction::Sell, a, vti, "2026-12-07", "2", "500.00"))
+        .unwrap();
+    let mut div = InvInput::new(a, InvAction::Dividend, date("2026-12-09"));
+    div.security = Some(vti);
+    div.amount = Some(m("30.00"));
+    b.invest(&div).unwrap();
+
+    let f = files(
+        "",
+        &[
+            row(
+                A,
+                "2026-12-07",
+                "2026-12-08",
+                "Sell",
+                "VTI",
+                "-2",
+                "250.00",
+                "497.84",
+                "2.16",
+                "497.84",
+            ),
+            row(
+                A,
+                "2026-12-09",
+                "2026-12-09",
+                "Dividend",
+                "VTI",
+                "0",
+                "0",
+                "30.00",
+                "0",
+                "30.00",
+            ),
+        ],
+    );
+    let pv = preview(&b, &f, &VanguardOptions::default());
+    assert_eq!(pv.accounts[0].default_start, Some(date("2026-12-04")));
+    assert_eq!(pv.before_start, 0);
+    assert_eq!(status(&pv, "Sell"), vec![VgStatus::Near]);
+    assert!(
+        pv.rows[0].note.contains("the commission"),
+        "{}",
+        pv.rows[0].note
+    );
+    assert_eq!(status(&pv, "Dividend"), vec![VgStatus::Duplicate]);
 }
 
 fn mmf_rows() -> Vec<String> {
@@ -817,6 +881,107 @@ fn holdings_are_checked_after_the_import_and_rollback_removes_it() {
 }
 
 #[test]
+fn holdings_that_differ_are_adjusted_only_when_chosen() {
+    let (mut b, a, vti, vxus) = setup();
+    b.invest(&trade(
+        InvAction::Buy,
+        a,
+        vti,
+        "2026-02-01",
+        "10",
+        "2000.00",
+    ))
+    .unwrap();
+    b.invest(&trade(InvAction::Buy, a, vxus, "2026-02-01", "5", "300.00"))
+        .unwrap();
+    // VTI 0.004 short (rounding); VXUS 2 over (a missing sale, say);
+    // NEWF not in the book at all.
+    let f = files(
+        &format!(
+            "{A},VTI FUND,VTI,10.004,250.00,2501.00,,,,\n\
+             {A},VXUS FUND,VXUS,3,60.00,180.00,,,,\n\
+             {A},NEW FUND,NEWF,1,20.00,20.00,,,,\n\
+             {A},VANGUARD CASH DEPOSIT,null,7700.00,1.00,7700.00,,,,\n"
+        ),
+        &[],
+    );
+    let clock = *b.clock();
+    let r = f
+        .run(b.db_mut(), &clock, &VanguardOptions::default(), true, None)
+        .unwrap();
+    assert_eq!(r.adjustments, 0);
+    let h = |r: &VgResult, s: &str| {
+        r.holdings
+            .iter()
+            .find(|h| h.security == s)
+            .cloned()
+            .unwrap()
+    };
+    let vti_h = h(&r, "VTI");
+    assert!(vti_h.differs && vti_h.small && !vti_h.adjusted);
+    assert_eq!(vti_h.adjust_action, "Shares added");
+    assert_eq!(vti_h.adjust_quantity, q("0.004"));
+    assert_eq!(vti_h.price, Some(p("250.00")));
+    let vxus_h = h(&r, "VXUS");
+    assert!(vxus_h.differs && !vxus_h.small);
+    assert_eq!(vxus_h.adjust_action, "Shares removed");
+    assert_eq!(vxus_h.adjust_quantity, q("2"));
+    // No security to adjust: listed, not adjustable.
+    assert_eq!(h(&r, "NEWF").adjust_action, "");
+    assert!(!r.cash[0].differs);
+
+    let mut o = VanguardOptions::default();
+    for s in ["VTI", "VXUS", "NEWF"] {
+        o.adjust.push(VgAdjust {
+            number: A.into(),
+            security: s.into(),
+        });
+    }
+    let r = run(&mut b, &f, &o);
+    assert_eq!(r.adjustments, 2);
+    assert!(h(&r, "VTI").adjusted && h(&r, "VXUS").adjusted);
+    assert!(!h(&r, "NEWF").adjusted);
+    // The check still shows the book before the adjustment.
+    assert_eq!(h(&r, "VTI").book, q("10"));
+
+    let rows = register(&b, a);
+    let added = rows
+        .iter()
+        .find(|x| x.action == InvAction::SharesAdded)
+        .unwrap();
+    assert_eq!(added.date, date("2026-12-19"));
+    assert_eq!(added.quantity, Some(q("0.004")));
+    assert_eq!(added.price, Some(p("250.00")));
+    assert_eq!(added.memo, "Match Vanguard holdings");
+    let lots = repo::open_lots(b.conn(), Some(a), None, date("2026-12-19")).unwrap();
+    let held = |s: SecurityId| {
+        lots.iter()
+            .filter(|l| l.lot.security == s)
+            .map(|l| l.open_quantity)
+            .sum::<Quantity>()
+    };
+    assert_eq!(held(vti), q("10.004"));
+    // Basis: 0.004 × 250.00.
+    assert!(lots.iter().any(|l| l.lot.security == vti
+        && l.lot.quantity == q("0.004")
+        && l.lot.basis == m("1.00")));
+    assert_eq!(held(vxus), q("3"));
+    // Cash is not touched.
+    assert_eq!(r.cash[0].book, m("7700.00"));
+
+    // Checked again: VTI and VXUS match now.
+    let again = f
+        .run(b.db_mut(), &clock, &VanguardOptions::default(), true, None)
+        .unwrap();
+    assert!(!h(&again, "VTI").differs && !h(&again, "VXUS").differs);
+
+    // Undoing the import takes the adjustments away.
+    let rb = rollback(b.db_mut(), &clock, r.batch.unwrap()).unwrap();
+    assert_eq!(rb.transactions, 2);
+    assert_eq!(register(&b, a).len(), 3);
+}
+
+#[test]
 fn a_dry_run_leaves_nothing() {
     let (mut b, a, _, _) = setup();
     let f = files(
@@ -841,4 +1006,197 @@ fn a_dry_run_leaves_nothing() {
     assert!(r.dry_run && !r.committed);
     assert_eq!(r.transactions, 1);
     assert_eq!(register(&b, a).len(), 1);
+}
+
+/// A near match can update the register entry to Vanguard's figures
+/// instead (#101): shares, price, commission, and amount; the date
+/// stays. Refused for that row when the entry is reconciled or its
+/// lots were chosen by hand and the shares differ. Rollback puts the
+/// old figures back, unless the entry was changed since.
+#[test]
+fn a_near_match_updates_the_register_entry_to_vanguards_figures() {
+    let (mut b, a, vti, vxus) = setup();
+    let lot = b
+        .invest(&trade(
+            InvAction::Buy,
+            a,
+            vti,
+            "2026-04-01",
+            "10",
+            "2500.00",
+        ))
+        .unwrap()
+        .lots[0]
+        .id;
+    b.invest(&trade(
+        InvAction::Buy,
+        a,
+        vxus,
+        "2026-04-01",
+        "10",
+        "1000.00",
+    ))
+    .unwrap();
+    // Entered without the fee.
+    let sell = b
+        .invest(&trade(InvAction::Sell, a, vti, "2026-12-07", "2", "500.00"))
+        .unwrap()
+        .txn
+        .id;
+    // Lots chosen by hand; Vanguard has other shares.
+    let mut picked = trade(InvAction::Sell, a, vti, "2026-12-08", "1", "250.00");
+    picked.lot_method = Some(LotMethod::Specific);
+    picked.lots = vec![invest::LotPick {
+        lot,
+        quantity: q("1"),
+    }];
+    let picked = b.invest(&picked).unwrap().txn.id;
+    // Reconciled; Vanguard has other shares.
+    let rec = b
+        .invest(&trade(InvAction::Buy, a, vxus, "2026-12-09", "3", "300.00"))
+        .unwrap()
+        .txn
+        .id;
+    b.write(|tx| ledger_repo::set_cleared(tx, rec, a, Cleared::Reconciled))
+        .unwrap();
+
+    let f = files(
+        "",
+        &[
+            row(
+                A,
+                "2026-12-07",
+                "2026-12-08",
+                "Sell",
+                "VTI",
+                "-2",
+                "250.00",
+                "500.00",
+                "2.16",
+                "497.84",
+            ),
+            row(
+                A,
+                "2026-12-08",
+                "2026-12-09",
+                "Sell",
+                "VTI",
+                "-1.5",
+                "166.666667",
+                "250.00",
+                "0",
+                "250.00",
+            ),
+            row(
+                A,
+                "2026-12-09",
+                "2026-12-10",
+                "Buy",
+                "VXUS",
+                "4",
+                "75.00",
+                "-300.00",
+                "0",
+                "-300.00",
+            ),
+        ],
+    );
+    let pv = preview(&b, &f, &VanguardOptions::default());
+    use VgStatus::Near;
+    assert_eq!(
+        pv.rows.iter().map(|r| r.status).collect::<Vec<_>>(),
+        vec![Near, Near, Near]
+    );
+    let ids: Vec<i64> = pv.rows.iter().map(|r| r.id).collect();
+    let o = VanguardOptions {
+        update_near: ids.clone(),
+        skip_errors: true,
+        ..VanguardOptions::default()
+    };
+    let pv = preview(&b, &f, &o);
+    assert!(pv.rows.iter().all(|r| r.update && !r.chosen));
+    assert_eq!(pv.transactions, 0);
+
+    let r = run(&mut b, &f, &o);
+    assert_eq!(r.transactions, 0);
+    assert_eq!(r.updated, 1);
+    assert_eq!(r.errors.len(), 2, "{:?}", r.errors);
+    assert!(
+        r.errors[0].message.contains("chosen by hand"),
+        "{:?}",
+        r.errors
+    );
+    assert!(r.errors[1].message.contains("reconciled"), "{:?}", r.errors);
+
+    let t = repo::get(b.conn(), sell).unwrap();
+    assert_eq!(t.txn.date, date("2026-12-07"));
+    assert_eq!(t.quantity, Some(q("2")));
+    assert_eq!(t.commission, m("2.16"));
+    assert_eq!(t.cash, m("497.84"));
+    assert_eq!(repo::get(b.conn(), picked).unwrap().quantity, Some(q("1")));
+    assert_eq!(repo::get(b.conn(), rec).unwrap().quantity, Some(q("3")));
+
+    // Rollback puts the old figures back.
+    let clock = *b.clock();
+    let rb = rollback(b.db_mut(), &clock, r.batch.unwrap()).unwrap();
+    assert_eq!(rb.transactions, 0);
+    assert_eq!(rb.restored, 1);
+    let t = repo::get(b.conn(), sell).unwrap();
+    assert_eq!(t.commission, Money::ZERO);
+    assert_eq!(t.cash, m("500.00"));
+
+    // Changed by hand since: not rolled back.
+    let o = VanguardOptions {
+        update_near: vec![ids[0]],
+        ..VanguardOptions::default()
+    };
+    let r = run(&mut b, &f, &o);
+    assert_eq!(r.updated, 1);
+    let mut edit = repo::get(b.conn(), sell).unwrap().to_input();
+    edit.commission = m("3.00");
+    edit.amount = Some(m("497.00"));
+    b.write(|tx| invest::update(tx, sell, &edit, false))
+        .unwrap();
+    let err = rollback(b.db_mut(), &clock, r.batch.unwrap()).unwrap_err();
+    assert!(
+        err.to_string().contains("changed or reconciled since"),
+        "{err}"
+    );
+    assert_eq!(repo::get(b.conn(), sell).unwrap().commission, m("3.00"));
+}
+
+/// A Transfer (Outgoing) of cash (no fund, no shares) is a Cash out,
+/// like a Withdrawal: matched against Cash out entries in the register,
+/// otherwise sent to the money source (MIG-205).
+#[test]
+fn a_cash_transfer_out_is_a_cash_out() {
+    let (mut b, a, _, _) = setup();
+    let opening = b.find_category("Opening Balance").unwrap().unwrap();
+    for _ in 0..2 {
+        let mut out = InvInput::new(a, InvAction::CashOut, date("2026-02-24"));
+        out.amount = Some(m("7500.00"));
+        out.counterpart = Some(Target::Category(opening));
+        b.invest(&out).unwrap();
+    }
+    let t = |d: &str, amt: &str| row(A, d, d, "Transfer (Outgoing)", "", "0", "0", amt, "0", amt);
+    let f = files(
+        "",
+        &[
+            t("2026-02-25", "-7500"),
+            t("2026-02-25", "-7500"),
+            t("2026-03-02", "-1000.00"),
+        ],
+    );
+    let mut o = no_start(&[A]);
+    o.sources.insert(A.to_string(), Target::Category(opening));
+    let pv = preview(&b, &f, &o);
+    use VgStatus::{Duplicate, New};
+    assert_eq!(
+        status(&pv, "Transfer (Outgoing)"),
+        vec![Duplicate, Duplicate, New]
+    );
+    assert_eq!(pv.rows[2].action, "Cash out");
+    let r = run(&mut b, &f, &o);
+    assert_eq!(r.transactions, 1);
+    assert_eq!(b.balance(a).unwrap(), m("-6000.00"));
 }

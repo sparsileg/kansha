@@ -485,8 +485,11 @@
   {#if busy}<p role="status">{busy}</p>{/if}
   {#if !batches}
     <div class="buttons">
-      {#if preview}
+      <!-- Import only after a test import of the answers as they are:
+           any answer that changes the preview clears the result. -->
+      {#if preview && !result}
         <button type="button" onclick={() => run(true)} disabled={busy !== null}>Test import</button>
+      {:else if preview && result && !result.committed}
         <button type="button" onclick={() => run(false)} disabled={busy !== null || blocked}>Import</button>
       {/if}
       <button type="button" onclick={cancel} disabled={busy !== null}>{result?.committed ? "Close" : "Cancel"}</button>

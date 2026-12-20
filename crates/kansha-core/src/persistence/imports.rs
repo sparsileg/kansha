@@ -211,6 +211,23 @@ pub fn txns_newest_first(conn: &Connection, id: i64) -> Result<Vec<(TxnId, bool)
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// One change to a transaction: its ID, and before and after (JSON).
+pub type TxnChange = (TxnId, Option<String>, Option<String>);
+
+/// Changes a batch made to transactions it did not create (#101), in
+/// the order made.
+pub fn txn_updates(conn: &Connection, id: i64) -> Result<Vec<TxnChange>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT entity_id, before_json, after_json FROM audit_log
+         WHERE import_batch_id = ?1 AND entity = 'txn' AND action = 'update'
+           AND entity_id NOT IN (SELECT entity_id FROM audit_log
+               WHERE import_batch_id = ?1 AND entity = 'txn' AND action = 'create')
+         ORDER BY id",
+    )?;
+    let rows = stmt.query_map([id], |r| Ok((TxnId(r.get(0)?), r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// Postings of a batch's transactions reconciled in Kansha since (linked
 /// to a reconciliation; imported reconciled status has no link).
 pub fn reconciled_in_kansha(conn: &Connection, id: i64) -> Result<i64> {

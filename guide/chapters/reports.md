@@ -88,8 +88,11 @@ report.
   Accounts tab is listed in a TRANSFERS section.
   Money leaving an IRA, 401(k), Roth, HSA, or DAF for your own
   accounts isn't a transfer here: it's income, under **Retirement
-  Distributions** (from a 529, **Education Distributions**). Gains realized inside those accounts are left out
-  of the Realized Gain/Loss category.
+  Distributions** (from a 529, **Education Distributions**). This
+  income is money you can now spend, not taxable income: a qualified
+  Roth or 529 withdrawal is still tax-free, and tax reports follow
+  the account's tax lines. Gains realized inside those accounts are
+  left out of the Realized Gain/Loss category.
 - **Transactions** (the itemized reports): which cleared statuses to
   list (Uncleared, Cleared, Reconciled; all ticked lists every one),
   and **Amount from … to …**: only amounts of that size, whether money

@@ -62,6 +62,15 @@ pub struct RowSource {
     pub source: Target,
 }
 
+/// A holding to bring to the file's shares (MIG-205): by Vanguard
+/// account number and ticker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct VgAdjust {
+    pub number: String,
+    pub security: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct RowShareOut {
@@ -88,6 +97,15 @@ pub struct VanguardOptions {
     pub share_outs: Vec<RowShareOut>,
     /// Near matches to import after all, by row id.
     pub import_near: Vec<i64>,
+    /// Near matches whose register entry takes Vanguard's figures
+    /// instead (shares, price, commission, amount; the date stays), by
+    /// row id. Wins over `import_near` (#101).
+    #[serde(default)]
+    pub update_near: Vec<i64>,
+    /// Holdings that differ from the file, to adjust after the import:
+    /// shares added or removed, dated today. None unless chosen.
+    #[serde(default)]
+    pub adjust: Vec<VgAdjust>,
     /// Import the rest when some rows cannot be imported (they are
     /// listed). A mapping problem (no line) always stops the import.
     pub skip_errors: bool,
@@ -141,6 +159,9 @@ pub struct VgRow {
     pub status: VgStatus,
     /// Imported although a near match (`import_near`).
     pub chosen: bool,
+    /// A near match whose register entry takes Vanguard's figures
+    /// (`update_near`).
+    pub update: bool,
     /// Why it is left out, what it matched, or what to check.
     pub note: String,
     /// The register entry it matched.
@@ -227,8 +248,21 @@ pub struct VgHoldingCheck {
     pub number: String,
     pub security: String,
     pub file: Quantity,
+    /// Before any adjustment.
     pub book: Quantity,
     pub differs: bool,
+    /// The holdings part's price per share.
+    pub price: Option<Price>,
+    /// Under one share apart: rounding, likely. A larger gap is more
+    /// likely a missing transaction.
+    pub small: bool,
+    /// What an adjustment enters ("Shares added", "Shares removed"),
+    /// and how many shares; empty when it cannot be adjusted (no
+    /// security in the book, or shares to add without a price).
+    pub adjust_action: String,
+    pub adjust_quantity: Quantity,
+    /// Adjusted in this run (`VanguardOptions::adjust`).
+    pub adjusted: bool,
 }
 
 /// An account's cash: the holdings part against the book.
@@ -263,7 +297,11 @@ pub struct VgResult {
     pub committed: bool,
     pub dry_run: bool,
     pub transactions: i64,
+    /// Register entries updated to Vanguard's figures (`update_near`).
+    pub updated: i64,
     pub securities_created: i64,
+    /// Shares added or removed to match the holdings part.
+    pub adjustments: i64,
     pub errors: Vec<ImportNote>,
     /// Only for accounts the files have holdings of.
     pub holdings: Vec<VgHoldingCheck>,

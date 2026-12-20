@@ -6,6 +6,7 @@ const invCreate = vi.fn((..._: unknown[]) => ok(99));
 const invUpdate = vi.fn((..._: unknown[]) => ok(null));
 const invWarnings = vi.fn((_: unknown) => ok<string[]>([]));
 const invTradePrice = vi.fn((..._: unknown[]) => ok<string | null>("10.520049"));
+const invTradeAmount = vi.fn((..._: unknown[]) => ok("2005.00"));
 const stored = {
   account: 2, action: "dividend", date: "2026-03-15", settle_date: null, security: 1, quantity: null,
   price: null, commission: "0.00", amount: "12.00", split: null, to_account: null, lot_method: null,
@@ -24,7 +25,7 @@ vi.mock("../../api", async (orig) => {
       invWarnings: (input: unknown) => invWarnings(input),
       invInput: () => ok(input.current),
       invTradePrice: (...a: unknown[]) => invTradePrice(...a),
-      invTradeAmount: () => ok("2005.00"),
+      invTradeAmount: (...a: unknown[]) => invTradeAmount(...a),
       invLots: () =>
         ok([
           { id: 41, acquired: "2025-01-10", open_quantity: "10", open_basis: "1000.00", per_share: "100", term: "long", security: 1 },
@@ -50,6 +51,8 @@ beforeEach(() => {
   invWarnings.mockClear();
   invWarnings.mockImplementation(() => ok([]));
   invTradePrice.mockClear();
+  invTradeAmount.mockClear();
+  invTradeAmount.mockImplementation(() => ok("2005.00"));
   input.current = stored;
   listsState.today = "2026-06-30";
   listsState.accounts = [account] as never;
@@ -141,6 +144,23 @@ describe("Investment entry dialog (INV-030)", () => {
       counterpart: { kind: "category", id: 7 },
     });
     expect(invCreate.mock.calls[0][1]).toBe("Food Bank");
+  });
+
+  it("cash in or out lists other investment accounts keeping their own cash (INV-300)", async () => {
+    const ira = { id: 3, name: "IRA", status: "open", investment: { cash_mode: "internal" } } as never;
+    const linked = { id: 6, name: "Linked IRA", status: "open", investment: { cash_mode: "linked" } } as never;
+    const old = { id: 7, name: "Old IRA", status: "closed", investment: { cash_mode: "internal" } } as never;
+    const chk = { id: 5, name: "Checking", status: "open", investment: null } as never;
+    const self = { id: 2, name: "Brokerage", status: "open", investment: { cash_mode: "internal" } } as never;
+    listsState.accounts = [self, ira, linked, old, chk] as never;
+    render(InvEntryModal, { account, txn: null, onclose: () => {} });
+    await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "cash_out" } });
+    const group = screen.getByRole("group", { name: "Investment accounts" });
+    expect([...group.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["IRA"]);
+    expect(screen.getByRole("option", { name: "Checking" })).toBeTruthy();
+    // A gift of shares goes to a person or charity, never an account.
+    await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "shares_removed" } });
+    expect(screen.queryByRole("group", { name: "Investment accounts" })).toBeNull();
   });
 
   it("warns of money from a retirement account to a DAF and saves only if told to (INV-076)", async () => {
@@ -294,5 +314,48 @@ describe("Investment entry dialog (INV-030)", () => {
     await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "dividend" } });
     await fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "12" } });
     expect(invTradePrice).not.toHaveBeenCalled();
+  });
+
+  it("editing a sale: a commission typed works Net proceeds out again; the Price stays", async () => {
+    input.current = {
+      ...stored, action: "sell", quantity: "293", price: "358.43", amount: "105019.99", memo: "",
+    };
+    invTradeAmount.mockImplementation(() => ok("105017.83"));
+    render(InvEntryModal, { account, txn: 7, onclose: () => {} });
+    const net = () => screen.getByLabelText(/^Net proceeds/) as HTMLInputElement;
+    await waitFor(() => expect(net().value).toBe("105,019.99"));
+    await fireEvent.input(screen.getByLabelText("Commission"), { target: { value: "2.16" } });
+    expect(invTradeAmount).toHaveBeenLastCalledWith("sell", "293", "358.43", "2.16");
+    await waitFor(() => expect(net().value).toBe("105,017.83"));
+    expect(net().classList.contains("calc")).toBe(true);
+    expect(invTradePrice).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Price per share") as HTMLInputElement).value).toBe("358.43");
+    await fireEvent.click(screen.getByRole("button", { name: "Enter/Done" }));
+    await waitFor(() => expect(invUpdate).toHaveBeenCalledTimes(1));
+    expect(invUpdate.mock.calls[0][1]).toMatchObject({ price: "358.43", commission: "2.16", amount: "105017.83" });
+  });
+
+  it("a buy: of Price and Total cost, the one typed last stays and the other follows", async () => {
+    render(InvEntryModal, { account, txn: null, onclose: () => {} });
+    const price = () => screen.getByLabelText("Price per share") as HTMLInputElement;
+    const total = () => screen.getByLabelText(/^Total cost/) as HTMLInputElement;
+    await fireEvent.input(screen.getByLabelText("Shares"), { target: { value: "10" } });
+    await fireEvent.input(total(), { target: { value: "2005" } });
+    await waitFor(() => expect(price().value).toBe("10.520049"));
+    expect(price().classList.contains("calc")).toBe(true);
+
+    // Total cost typed last: a commission works the Price out again.
+    invTradePrice.mockClear();
+    await fireEvent.input(screen.getByLabelText("Commission"), { target: { value: "4.95" } });
+    expect(invTradePrice).toHaveBeenLastCalledWith("buy", "10", "2005.00", "4.95");
+    await waitFor(() => expect(price().value).toBe("10.520049"));
+    expect(total().value).toBe("2005");
+
+    // Price typed: now Total cost follows, and Price is no longer marked.
+    invTradeAmount.mockImplementation(() => ok("2004.95"));
+    await fireEvent.input(price(), { target: { value: "200" } });
+    await waitFor(() => expect(total().value).toBe("2,004.95"));
+    expect(price().classList.contains("calc")).toBe(false);
+    expect(total().classList.contains("calc")).toBe(true);
   });
 });

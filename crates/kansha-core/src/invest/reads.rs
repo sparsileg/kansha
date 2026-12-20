@@ -105,7 +105,9 @@ pub fn register(conn: &Connection, account: AccountId, today: Date) -> Result<In
     let mut running = Money::ZERO;
     for id in repo::register_ids(conn, account)? {
         let t = repo::get(conn, id)?;
-        let incoming = t.to_account == Some(account);
+        // Into this account from another: shares or a Roth conversion
+        // (`to_account`), or Cash in or out with this one (INV-300).
+        let incoming = t.account != account;
         // Coming in: the cash this account receives (a Roth conversion
         // in cash, INV-070); none for shares.
         let cash = if incoming {
@@ -152,14 +154,16 @@ pub fn register(conn: &Connection, account: AccountId, today: Date) -> Result<In
             t.to_account
         };
         let mut other_category = None;
-        if matches!(
-            t.action,
-            InvAction::CashIn
-                | InvAction::CashOut
-                | InvAction::MiscIncome
-                | InvAction::MiscExpense
-                | InvAction::Qcd
-        ) {
+        if !incoming
+            && matches!(
+                t.action,
+                InvAction::CashIn
+                    | InvAction::CashOut
+                    | InvAction::MiscIncome
+                    | InvAction::MiscExpense
+                    | InvAction::Qcd
+            )
+        {
             for p in others {
                 match p.target {
                     Target::Account(a) => other_account = Some(a),
@@ -174,6 +178,10 @@ pub fn register(conn: &Connection, account: AccountId, today: Date) -> Result<In
             action: t.action,
             action_label: if incoming && t.action == InvAction::RothConversion {
                 "Conversion in".into()
+            } else if incoming && t.action == InvAction::CashOut {
+                InvAction::CashIn.label().into()
+            } else if incoming && t.action == InvAction::CashIn {
+                InvAction::CashOut.label().into()
             } else if incoming {
                 "Transfer in".into()
             } else if t.action == InvAction::TransferShares {

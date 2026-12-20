@@ -11,7 +11,7 @@ use super::{
     Adjustment, AdjustmentKind, DisposalKind, InvAction, InvInput, InvTxn, LotId, Term,
     investment_account,
 };
-use crate::accounts::{AccountId, AccountStatus, CashMode, LotMethod, MmfMode};
+use crate::accounts::{Account, AccountId, AccountStatus, CashMode, LotMethod, MmfMode};
 use crate::categories::SystemCategory;
 use crate::date::Date;
 use crate::error::{Error, Result};
@@ -900,7 +900,7 @@ fn plan_with(
                     "choose the account or category the cash comes from or goes to".into(),
                 )
             })?;
-            check_counterpart(conn, other, a)?;
+            cash_counterpart(conn, other, &acct, action)?;
             let signed = if action == InvAction::CashIn {
                 amount
             } else {
@@ -1182,6 +1182,66 @@ fn choose_lots(
 
 /// Cash in or out: another open account that is not an investment
 /// account, or a category.
+/// Cash in or Cash out with `other` (INV-300): any open account or
+/// category, or another investment account that keeps its own cash (its
+/// register shows the move too). Cash from a traditional
+/// IRA or 401(k) into a Roth IRA is a Roth conversion (INV-070), not this.
+fn cash_counterpart(
+    conn: &Connection,
+    other: Target,
+    this: &Account,
+    action: InvAction,
+) -> Result<()> {
+    let Target::Account(id) = other else {
+        return check_counterpart(conn, other, this.id);
+    };
+    let acct = accounts::get(conn, id)?;
+    if !acct.fields.account_type.is_investment() {
+        return check_counterpart(conn, other, this.id);
+    }
+    if id == this.id {
+        return Err(Error::Invalid(
+            "cash cannot move from an account to itself".into(),
+        ));
+    }
+    if acct.status == AccountStatus::Closed {
+        return Err(Error::Invalid(format!(
+            "account {:?} is closed",
+            acct.fields.name
+        )));
+    }
+    if let Some(i) = &acct.fields.investment
+        && i.cash_mode == CashMode::Linked
+    {
+        let cash = match i.linked_cash_account {
+            Some(l) => accounts::get(conn, l)?.fields.name,
+            None => String::new(),
+        };
+        return Err(Error::Invalid(format!(
+            "{:?} keeps its cash in {cash:?}; choose that account",
+            acct.fields.name
+        )));
+    }
+    use crate::accounts::AccountType as T;
+    let (from, to) = if action == InvAction::CashOut {
+        (this, &acct)
+    } else {
+        (&acct, this)
+    };
+    if matches!(
+        from.fields.account_type,
+        T::TraditionalIra | T::Retirement401k
+    ) && to.fields.account_type == T::RothIra
+    {
+        return Err(Error::Invalid(format!(
+            "cash from {:?} into the Roth IRA {:?} is a Roth conversion: enter it as Roth \
+             conversion in {:?}",
+            from.fields.name, to.fields.name, from.fields.name
+        )));
+    }
+    Ok(())
+}
+
 fn check_counterpart(conn: &Connection, target: Target, this: AccountId) -> Result<()> {
     match target {
         Target::Account(other) => {
@@ -1193,7 +1253,7 @@ fn check_counterpart(conn: &Connection, target: Target, this: AccountId) -> Resu
             let acct = accounts::get(conn, other)?;
             if acct.fields.account_type.is_investment() {
                 return Err(Error::Invalid(format!(
-                    "{:?} is an investment account; move cash out of one and into the other",
+                    "{:?} is an investment account; move shares to it with Transfer shares",
                     acct.fields.name
                 )));
             }

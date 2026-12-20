@@ -1,7 +1,8 @@
 //! Quicken import commands (MIG): pick a file, stage and preview it, map,
 //! try or run the import, list and roll back batches. The staged file
 //! waits in `AppState` until it is imported or cancelled (MIG-040).
-//! Vanguard transaction downloads (MIG-205) the same way.
+//! Vanguard and Fidelity transaction downloads (MIG-205, MIG-206) the
+//! same way.
 
 use std::path::Path;
 
@@ -130,7 +131,7 @@ pub async fn import_rollback(state: State<'_, AppState>, batch: i64) -> CmdResul
     Ok(result)
 }
 
-/// Choose one or more Vanguard transaction downloads (CSV).
+/// Choose one or more Vanguard or Fidelity transaction downloads (CSV).
 #[tauri::command]
 #[specta::specta]
 pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -> Vec<String> {
@@ -138,7 +139,7 @@ pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -
     let mut d = app
         .dialog()
         .file()
-        .set_title("Import Vanguard transaction downloads")
+        .set_title("Import Vanguard or Fidelity transaction downloads")
         .add_filter("CSV", &["csv", "CSV"]);
     if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
         d = d.set_directory(s);

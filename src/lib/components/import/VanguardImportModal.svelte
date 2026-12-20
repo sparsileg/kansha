@@ -1,5 +1,5 @@
 <script lang="ts">
-  // File > Import Vanguard… (MIG-205): choose one or more Vanguard
+  // File > Import Vanguard or Fidelity… (MIG-205, MIG-206): choose one or more
   // transaction downloads, see what each row becomes and which are
   // already in the registers, answer what the file cannot say (money
   // source, conversion target, gifts), test, then import as one batch.
@@ -25,6 +25,7 @@
     Target,
     VanguardOptions,
     VgAccountPreview,
+    VgHoldingCheck,
     VgPreview,
     VgResult,
     VgRow,
@@ -43,8 +44,13 @@
     roth: {},
     share_outs: [],
     import_near: [],
+    update_near: [],
+    adjust: [],
     skip_errors: false,
   });
+  // Holdings whose Adjust box was ticked or cleared by hand: a later
+  // result leaves them as they are.
+  const decided = new Set<string>();
   let preview = $state<VgPreview | null>(null);
   let result = $state<VgResult | null>(null);
   let batches = $state<ImportBatch[] | null>(null);
@@ -103,12 +109,29 @@
     const r = await work(dryRun ? "Testing…" : "Importing…", () => call(commands.vanguardRun(options, dryRun)));
     if (!r) return;
     result = r;
+    // A gap under one share is likely rounding: ticked to adjust unless
+    // already decided (MIG-205).
+    for (const h of r.holdings) {
+      const k = holdingKey(h);
+      if (h.differs && h.adjust_action && h.small && !decided.has(k) && !adjusting(h)) {
+        options.adjust = [...(options.adjust ?? []), { number: h.number, security: h.security }];
+      }
+    }
     await tick();
     document.getElementById("vg-result")?.scrollIntoView({ behavior: "smooth", block: "start" });
     if (r.committed) {
       preview = null;
       await Promise.all([listsState.loadAll(), investState.loadSecurities(), scheduleState.changed()]);
     }
+  }
+
+  const holdingKey = (h: VgHoldingCheck) => `${h.number} ${h.security}`;
+  const adjusting = (h: VgHoldingCheck) =>
+    (options.adjust ?? []).some((x) => x.number === h.number && x.security === h.security);
+  function setAdjust(h: VgHoldingCheck, on: boolean) {
+    decided.add(holdingKey(h));
+    const rest = (options.adjust ?? []).filter((x) => !(x.number === h.number && x.security === h.security));
+    options.adjust = on ? [...rest, { number: h.number, security: h.security }] : rest;
   }
 
   function cancel() {
@@ -195,8 +218,12 @@
     }
   }
 
-  function toggleNear(r: VgRow, on: boolean) {
-    options.import_near = on ? [...options.import_near, r.id] : options.import_near.filter((x) => x !== r.id);
+  // A near match: left out, imported as well, or the register entry
+  // updated to Vanguard's figures (#101).
+  function setNear(r: VgRow, choice: string) {
+    const others = (ids: number[] | undefined) => (ids ?? []).filter((x) => x !== r.id);
+    options.import_near = choice === "import" ? [...others(options.import_near), r.id] : others(options.import_near);
+    options.update_near = choice === "update" ? [...others(options.update_near), r.id] : others(options.update_near);
     void refresh();
   }
 
@@ -237,18 +264,18 @@
 
   async function rollBack(b: ImportBatch) {
     const ok = await confirmState.ask(
-      `Roll back the import of ${b.source_file}? Its ${b.txns} transactions are deleted, with the securities it created that nothing else uses. The book is backed up first.`,
+      `Roll back the import of ${b.source_file}? Its ${b.txns} transactions are deleted, with the securities it created that nothing else uses; register entries it updated get their old figures back. The book is backed up first.`,
     );
     if (!ok) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     batches = await call(commands.importBatches());
-    rolledBack = `Rolled back: ${r.transactions} transactions deleted; ${r.removed} created records removed, ${r.kept} kept (in use).`;
+    rolledBack = `Rolled back: ${r.transactions} transactions deleted${r.restored ? `, ${r.restored} updated entries restored` : ""}; ${r.removed} created records removed, ${r.kept} kept (in use).`;
     await Promise.all([listsState.loadAll(), investState.loadSecurities(), scheduleState.changed()]);
   }
 </script>
 
-<Modal help="investments/import-from-vanguard" title="Import from Vanguard" fit onclose={cancel}>
+<Modal help="investments/import-from-vanguard-or-fidelity" title="Import from Vanguard or Fidelity" fit onclose={cancel}>
   {#if batches}
     <h3>Past imports</h3>
     {#if batches.length === 0}<p>None yet.</p>{/if}
@@ -276,8 +303,8 @@
     <!-- Done: only the result below. -->
   {:else if !preview}
     <p>
-      Choose one or more transaction downloads from Vanguard (CSV). Each Vanguard account goes to the investment account
-      with the same account number. Rows already in a register are left out. Nothing is imported until you check and
+      Choose one or more transaction downloads from Vanguard or Fidelity (CSV). Each account in them goes to the investment
+      account with the same account number. Rows already in a register are left out. Nothing is imported until you check and
       confirm.
     </p>
     <p class="row">
@@ -313,7 +340,7 @@
       <table>
         <thead>
           <tr>
-            <th>Vanguard</th><th>Import into</th><th class="num">Rows</th><th>Start date</th><th>Money from / to</th>
+            <th>Account number</th><th>Import into</th><th class="num">Rows</th><th>Start date</th><th>Money from / to</th>
             <th>Converts to</th><th class="num">New</th><th class="num">In register</th><th class="num">Near</th>
           </tr>
         </thead>
@@ -340,7 +367,7 @@
                       None
                     </label>
                     {#if a.number in options.start_dates}
-                      <button type="button" class="link" onclick={() => resetStart(a)} title="The newest transaction already in the account">Default</button>
+                      <button type="button" class="link" onclick={() => resetStart(a)} title="5 days before the newest transaction already in the account">Default</button>
                     {/if}
                   </div>
                 {/if}
@@ -413,13 +440,13 @@
       <table>
         <thead>
           <tr>
-            <th>Account</th><th>Date</th><th>Vanguard</th><th>Enters</th><th>Security</th><th class="num">Shares</th>
+            <th>Account</th><th>Date</th><th>File says</th><th>Enters</th><th>Security</th><th class="num">Shares</th>
             <th class="num">Price</th><th class="num">Amount</th><th>Status</th><th>Note</th>
           </tr>
         </thead>
         <tbody>
           {#each shownRows as r (r.id)}
-            <tr class:off={!(r.status === "new" || (r.status === "near" && r.chosen))} class:bad={r.status === "error"}>
+            <tr class:off={!(r.status === "new" || (r.status === "near" && (r.chosen || r.update)))} class:bad={r.status === "error"}>
               <td>{r.account}</td>
               <td>{displayDate(r.date)}</td>
               <td>{r.vanguard}</td>
@@ -430,7 +457,15 @@
               <td class="num">{r.amount !== null ? formatMoney(r.amount) : ""}</td>
               <td>
                 {#if r.status === "near"}
-                  <label class="inline"><input type="checkbox" checked={r.chosen} onchange={(e) => toggleNear(r, e.currentTarget.checked)} /> Import</label>
+                  <select
+                    aria-label="Near match"
+                    value={r.update ? "update" : r.chosen ? "import" : "leave"}
+                    onchange={(e) => setNear(r, e.currentTarget.value)}
+                  >
+                    <option value="leave">Leave out</option>
+                    <option value="import">Import as well</option>
+                    <option value="update">Update register entry</option>
+                  </select>
                 {:else}
                   {STATUS[r.status]}
                 {/if}
@@ -497,31 +532,52 @@
   {#if result}
     <h3 class="sect" class:good={result.committed || (result.dry_run && (result.errors.length === 0 || options.skip_errors))} id="vg-result">
       {result.committed
-        ? `✓ Imported ${result.transactions} transactions (import #${result.batch}).`
+        ? `✓ Imported ${result.transactions} transactions${result.updated ? `, updated ${result.updated} register entries` : ""}${result.adjustments ? `, adjusted ${result.adjustments} holdings` : ""} (import #${result.batch}).`
         : result.dry_run && (result.errors.length === 0 || options.skip_errors)
-          ? `Test import: ${result.transactions} transactions would be imported. Nothing was written.`
+          ? `Test import: ${result.transactions} transactions would be imported${result.updated ? `, ${result.updated} register entries updated` : ""}${result.adjustments ? `, ${result.adjustments} holdings adjusted` : ""}. Nothing was written.`
           : `Not imported: ${result.errors.length} row(s) cannot be imported. Nothing was written.`}
     </h3>
     {#if result.securities_created > 0}<p>New securities: {result.securities_created}.</p>{/if}
     {#if result.holdings.length || result.cash.length}
       <table>
-        <thead><tr><th></th><th>Account</th><th>Holding</th><th class="num">Vanguard</th><th class="num">Kansha</th></tr></thead>
+        <thead><tr><th></th><th>Account</th><th>Holding</th><th class="num">Vanguard</th><th class="num">Kansha</th><th>Adjust</th></tr></thead>
         <tbody>
           {#each result.holdings as h (`${h.number} ${h.security}`)}
             <tr>
-              <td class="mark">{h.differs ? "≠" : ""}</td><td>{h.number}</td><td class:b={h.differs}>{h.security}</td>
+              <td class="mark">{h.adjusted ? "✓" : h.differs ? "≠" : ""}</td><td>{h.number}</td><td class:b={h.differs}>{h.security}</td>
               <td class="num">{h.file}</td><td class="num" class:b={h.differs}>{h.book}</td>
+              <td>
+                {#if h.differs && h.adjust_action}
+                  {@const what = `${h.adjust_action} ${h.adjust_quantity}${h.price ? ` @ ${h.price}` : ""}`}
+                  {#if result.committed}
+                    {h.adjusted ? what : ""}
+                  {:else}
+                    <label class="inline">
+                      <input type="checkbox" checked={adjusting(h)} onchange={(e) => setAdjust(h, e.currentTarget.checked)} />
+                      {what}
+                    </label>
+                  {/if}
+                  {#if !h.small && !h.adjusted}<small>Probably a missing transaction: look for it first.</small>{/if}
+                {:else if h.differs}
+                  <small>Cannot adjust: {h.price ? "no such security in Kansha" : "no price in the file"}.</small>
+                {/if}
+              </td>
             </tr>
           {/each}
           {#each result.cash as c (c.number)}
             <tr>
               <td class="mark">{c.differs ? "≠" : ""}</td><td>{c.number}</td><td class:b={c.differs}>Cash</td>
-              <td class="num">{formatMoney(c.file)}</td><td class="num" class:b={c.differs}>{formatMoney(c.book)}</td>
+              <td class="num">{formatMoney(c.file)}</td><td class="num" class:b={c.differs}>{formatMoney(c.book)}</td><td></td>
             </tr>
           {/each}
         </tbody>
       </table>
-      <p class="note">Shares and cash after the import, against the holdings part of the files.</p>
+      <p class="note">
+        Shares and cash after the import, before any adjustment, against the holdings part of the files.
+        {#if !result.committed && result.holdings.some((h) => h.differs && h.adjust_action)}
+          A ticked holding is adjusted when you import: shares added or removed, dated today, at Vanguard's price.
+        {/if}
+      </p>
     {/if}
     {#if result.lots_to_choose.length}
       <h3>Lots to choose</h3>
@@ -541,8 +597,11 @@
   {#if busy}<p role="status">{busy}</p>{/if}
   {#if !batches}
     <div class="buttons">
-      {#if preview}
+      <!-- Import only after a test import of the answers as they are:
+           any answer that changes the preview clears the result. -->
+      {#if preview && !result}
         <button type="button" onclick={() => run(true)} disabled={busy !== null}>Test import</button>
+      {:else if preview && result && !result.committed}
         <button type="button" onclick={() => run(false)} disabled={busy !== null || blocked}>Import</button>
       {/if}
       <button type="button" onclick={cancel} disabled={busy !== null}>{result?.committed ? "Close" : "Cancel"}</button>

@@ -24,7 +24,8 @@ use crate::persistence::{accounts, categories, invest as invest_repo, securities
 use crate::securities::{Security, SecurityType};
 
 /// The settlement fund, whatever the book calls it.
-const SETTLEMENT_FUNDS: [&str; 1] = ["VMFXX"];
+/// Vanguard's settlement fund and Fidelity's core money market funds.
+const SETTLEMENT_FUNDS: [&str; 5] = ["VMFXX", "SPAXX", "FDRXX", "FZFXX", "SPRXX"];
 
 /// Days a duplicate's date may be from the row's.
 const WINDOW: i64 = 5;
@@ -92,6 +93,10 @@ pub(super) enum Kind {
     ConvOut,
     ConvIn,
     CashOut,
+    /// Tax withheld: a cash out to the Tax Withheld category (MIG-206).
+    Tax,
+    /// Shares arriving at their value: Shares added (MIG-206).
+    ShareIn,
     /// Left out or not readable: nothing to enter.
     Nothing,
 }
@@ -121,6 +126,8 @@ pub(super) struct Event {
     pub mmf: bool,
     pub status: VgStatus,
     pub chosen: bool,
+    /// Near match: update the register entry instead (#101).
+    pub update: bool,
     pub note: String,
     pub matched: Option<TxnId>,
     pub source: Option<Target>,
@@ -138,7 +145,7 @@ impl Event {
     fn moves_cash(&self) -> bool {
         matches!(
             self.kind,
-            Kind::CashIn | Kind::CashOut | Kind::Dividend | Kind::Buy | Kind::Sell
+            Kind::CashIn | Kind::CashOut | Kind::Tax | Kind::Dividend | Kind::Buy | Kind::Sell
         ) || (self.kind == Kind::ConvOut && self.ticker.is_none())
     }
 
@@ -147,7 +154,7 @@ impl Event {
         let neg = Money::from_cents(-self.amount.cents());
         match self.kind {
             Kind::CashIn | Kind::Dividend | Kind::Sell => self.amount,
-            Kind::CashOut | Kind::Buy => neg,
+            Kind::CashOut | Kind::Tax | Kind::Buy => neg,
             Kind::ConvOut if self.ticker.is_none() => neg,
             _ => Money::ZERO,
         }
@@ -157,6 +164,8 @@ impl Event {
         Some(match self.kind {
             Kind::CashIn => InvAction::CashIn,
             Kind::CashOut => InvAction::CashOut,
+            Kind::Tax => InvAction::TaxWithholding,
+            Kind::ShareIn => InvAction::SharesAdded,
             Kind::Dividend => InvAction::Dividend,
             Kind::Reinvest => InvAction::ReinvestDividend,
             Kind::Buy => InvAction::Buy,
@@ -187,6 +196,7 @@ impl Event {
                 Some(a) => invest::trade_price(a, self.qty, self.amount, self.commission),
                 None => Ok(None),
             },
+            Kind::ShareIn => Price::per_share(self.amount, self.qty),
             Kind::ConvOut | Kind::ConvIn if self.ticker.is_some() => {
                 Price::per_share(self.amount, self.qty)
             }
@@ -264,6 +274,7 @@ impl Plan {
                 amount: (e.amount != Money::ZERO).then_some(e.amount),
                 status: e.status,
                 chosen: e.chosen,
+                update: e.update,
                 note: e.note.clone(),
                 matched: e.matched,
                 source: e.source,
@@ -415,6 +426,8 @@ enum RowType {
     ShareOut,
     ConvOut,
     ConvIn,
+    Tax,
+    ShareIn,
     Unknown,
 }
 
@@ -431,8 +444,54 @@ fn row_type(kind: &str) -> RowType {
         "transfer (outgoing)" => RowType::ShareOut,
         "conversion (outgoing)" => RowType::ConvOut,
         "conversion (incoming)" => RowType::ConvIn,
+        // Fidelity's own (MIG-206).
+        "tax withheld" => RowType::Tax,
+        "shares received" => RowType::ShareIn,
         _ => RowType::Unknown,
     }
+}
+
+/// Rows that repeat a row of another file of the import, with the file
+/// that has it: each copy of a row is entered once, as many times as the
+/// file with the most copies has it (MIG-205).
+fn repeated(parsed: &Parsed) -> HashMap<usize, usize> {
+    /// Every field but the file and line.
+    type Same = (String, Date, Date, String, String, Option<String>, [i64; 5]);
+    let same = |r: &Row| -> Same {
+        (
+            r.account.clone(),
+            r.trade,
+            r.settle,
+            r.kind.clone(),
+            r.name.clone(),
+            r.symbol.clone(),
+            [
+                r.shares.raw(),
+                r.price.raw(),
+                r.principal.cents(),
+                r.fees.cents(),
+                r.net.cents(),
+            ],
+        )
+    };
+    // The file that brought in each copy, in order.
+    let mut copies: HashMap<Same, Vec<usize>> = HashMap::new();
+    let mut seen: HashMap<(Same, usize), usize> = HashMap::new();
+    let mut also = HashMap::new();
+    for (ri, r) in parsed.rows.iter().enumerate() {
+        let k = same(r);
+        let n = seen.entry((k.clone(), r.file)).or_insert(0);
+        let nth = *n;
+        *n += 1;
+        let files = copies.entry(k).or_default();
+        match files.get(nth) {
+            Some(&f) => {
+                also.insert(ri, f);
+            }
+            None => files.push(r.file),
+        }
+    }
+    also
 }
 
 fn abs(m: Money) -> Money {
@@ -469,6 +528,7 @@ fn event(row: &Row, acct: usize, kind: Kind) -> Event {
         mmf: false,
         status: VgStatus::New,
         chosen: false,
+        update: false,
         note: String::new(),
         matched: None,
         source: None,
@@ -558,6 +618,8 @@ pub(super) fn build(
     }
     let is_mmf = |r: &Row| r.symbol.as_ref().is_some_and(|s| mmf.contains(s));
 
+    let also = repeated(parsed);
+
     // Each Reinvestment with its Dividend: the same fund and amount, the
     // Reinvestment dated from the Dividend's trade date to its
     // settlement date; the nearest first.
@@ -565,7 +627,11 @@ pub(super) fn build(
     let mut paired_div: HashSet<usize> = HashSet::new();
     for (ri, r) in parsed.rows.iter().enumerate() {
         let a = &p.accounts[acct_of[r.account.as_str()]];
-        if row_type(&r.kind) != RowType::Reinv || a.id.is_none() || (is_mmf(r) && a.mmf_cash) {
+        if row_type(&r.kind) != RowType::Reinv
+            || a.id.is_none()
+            || (is_mmf(r) && a.mmf_cash)
+            || also.contains_key(&ri)
+        {
             continue;
         }
         let best = parsed
@@ -575,6 +641,7 @@ pub(super) fn build(
             .filter(|(di, d)| {
                 row_type(&d.kind) == RowType::Div
                     && !paired_div.contains(di)
+                    && !also.contains_key(di)
                     && d.account == r.account
                     && d.symbol == r.symbol
                     && abs(d.net) == abs(r.net)
@@ -596,6 +663,12 @@ pub(super) fn build(
         let mut e = event(r, ai, Kind::Nothing);
         if a.id.is_none() {
             left_out(&mut e, "account not imported");
+            p.events.push(e);
+            continue;
+        }
+        if let Some(&f) = also.get(&ri) {
+            let other = names.get(f).map_or("", String::as_str);
+            left_out(&mut e, &format!("also in {other}"));
             p.events.push(e);
             continue;
         }
@@ -672,6 +745,37 @@ pub(super) fn build(
                     left_out(&mut e, "no amount");
                 }
             }
+            // Cash sent to another account: a Cash out, like a
+            // Withdrawal (MIG-205).
+            RowType::ShareOut if e.ticker.is_none() && e.qty.is_zero() => {
+                e.kind = Kind::CashOut;
+                if e.amount == Money::ZERO {
+                    left_out(&mut e, "no amount");
+                }
+            }
+            RowType::Tax => {
+                e.kind = Kind::Tax;
+                e.ticker = None;
+                e.qty = Quantity::ZERO;
+                if e.amount == Money::ZERO {
+                    left_out(&mut e, "no amount");
+                }
+            }
+            // Money market shares held as cash: cash arriving.
+            RowType::ShareIn if as_cash => {
+                e.kind = Kind::CashIn;
+                e.ticker = None;
+                e.qty = Quantity::ZERO;
+            }
+            RowType::ShareIn => {
+                e.kind = Kind::ShareIn;
+                if e.ticker.is_none() || e.qty.is_zero() || e.amount == Money::ZERO {
+                    error(
+                        &mut e,
+                        "shares received with no fund, shares or value".into(),
+                    );
+                }
+            }
             RowType::ShareOut => {
                 e.kind = Kind::ShareOut;
                 e.amount = Money::ZERO;
@@ -699,7 +803,10 @@ pub(super) fn build(
     let mut sec_of: HashMap<String, usize> = HashMap::new();
     for i in 0..p.events.len() {
         let e = &p.events[i];
-        let needs = !matches!(e.kind, Kind::Nothing | Kind::CashIn | Kind::CashOut);
+        let needs = !matches!(
+            e.kind,
+            Kind::Nothing | Kind::CashIn | Kind::CashOut | Kind::Tax
+        );
         let Some(ticker) = e.ticker.clone().filter(|_| needs) else {
             continue;
         };
@@ -796,7 +903,9 @@ pub(super) fn build(
 
     // Near matches chosen.
     for e in &mut p.events {
-        if e.status == VgStatus::Near && options.import_near.contains(&e.id) {
+        if e.status == VgStatus::Near && options.update_near.contains(&e.id) {
+            e.update = true;
+        } else if e.status == VgStatus::Near && options.import_near.contains(&e.id) {
             e.chosen = true;
         }
     }
@@ -940,7 +1049,13 @@ fn account_plan(
     a.lot_method = inv.default_lot_method;
     a.cash_account = Some(invest_repo::cash_account(conn, id)?);
     let register = invest::register(conn, id, today)?.rows;
-    a.default_start = register.iter().map(|r| r.date).max();
+    // Five days (WINDOW) before the newest entry, so trades typed by hand
+    // just before it are still checked against the file (MIG-205).
+    a.default_start = register.iter().map(|r| r.date).max().map(|d| {
+        d.naive()
+            .checked_sub_days(chrono::Days::new(WINDOW.unsigned_abs()))
+            .map_or(d, Date::from_naive)
+    });
     a.start = match options.start_dates.get(number) {
         Some(d) => *d,
         None => a.default_start,
@@ -987,13 +1102,15 @@ fn register_entries(
                 InvAction::CashIn => Kind::CashIn,
                 // A QCD leaves as a withdrawal on the broker's side.
                 InvAction::CashOut | InvAction::Qcd => Kind::CashOut,
+                InvAction::TaxWithholding => Kind::Tax,
                 InvAction::SharesRemoved => Kind::ShareOut,
                 InvAction::TransferShares if !r.incoming => Kind::ShareOut,
+                InvAction::SharesAdded | InvAction::TransferShares => Kind::ShareIn,
                 InvAction::RothConversion if r.incoming => Kind::ConvIn,
                 InvAction::RothConversion => Kind::ConvOut,
                 _ => return None,
             };
-            if matches!(kind, Kind::CashIn | Kind::CashOut) {
+            if matches!(kind, Kind::CashIn | Kind::CashOut | Kind::Tax) {
                 ticker = None;
             }
             Some(Reg {
@@ -1067,14 +1184,14 @@ impl<'a> Want<'a> {
                     Fit::No
                 }
             }
-            Kind::Dividend | Kind::CashIn | Kind::CashOut => {
+            Kind::Dividend | Kind::CashIn | Kind::CashOut | Kind::Tax => {
                 if a_ok {
                     Fit::Yes
                 } else {
                     Fit::No
                 }
             }
-            Kind::ShareOut | Kind::ConvOut | Kind::ConvIn => {
+            Kind::ShareOut | Kind::ShareIn | Kind::ConvOut | Kind::ConvIn => {
                 let ok = if self.ticker.is_some() { q_ok } else { a_ok };
                 if ok { Fit::Yes } else { Fit::No }
             }

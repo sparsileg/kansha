@@ -667,7 +667,7 @@ export const commands = {
 	importBatches: () => typedError<ImportBatch[], IpcError>(__TAURI_INVOKE("import_batches")),
 	/**  Roll a committed import back (MIG-080), after a backup. */
 	importRollback: (batch: number) => typedError<RollbackResult, IpcError>(__TAURI_INVOKE("import_rollback", { batch })),
-	/**  Choose one or more Vanguard transaction downloads (CSV). */
+	/**  Choose one or more Vanguard or Fidelity transaction downloads (CSV). */
 	pickVanguardFiles: (start: string | null) => __TAURI_INVOKE<string[]>("pick_vanguard_files", { start }),
 	/**
 	 *  Read and stage Vanguard files; their preview with the defaults
@@ -3430,6 +3430,8 @@ export type RollbackResult = {
 	removed: number,
 	/**  Ones still used by something entered since: kept. */
 	kept: number,
+	/**  Register entries it updated (#101): their old figures put back. */
+	restored: number,
 };
 
 /**
@@ -4155,6 +4157,17 @@ export type VanguardOptions = {
 	/**  Near matches to import after all, by row id. */
 	import_near: number[],
 	/**
+	 *  Near matches whose register entry takes Vanguard's figures
+	 *  instead (shares, price, commission, amount; the date stays), by
+	 *  row id. Wins over `import_near` (#101).
+	 */
+	update_near?: number[],
+	/**
+	 *  Holdings that differ from the file, to adjust after the import:
+	 *  shares added or removed, dated today. None unless chosen.
+	 */
+	adjust?: VgAdjust[],
+	/**
 	 *  Import the rest when some rows cannot be imported (they are
 	 *  listed). A mapping problem (no line) always stops the import.
 	 */
@@ -4217,6 +4230,15 @@ export type VgAccountPreview = {
 	left_out: number,
 };
 
+/**
+ *  A holding to bring to the file's shares (MIG-205): by Vanguard
+ *  account number and ticker.
+ */
+export type VgAdjust = {
+	number: string,
+	security: string,
+};
+
 /**  An account's cash: the holdings part against the book. */
 export type VgCashCheck = {
 	account: AccountId,
@@ -4232,8 +4254,25 @@ export type VgHoldingCheck = {
 	number: string,
 	security: string,
 	file: string,
+	/**  Before any adjustment. */
 	book: string,
 	differs: boolean,
+	/**  The holdings part's price per share. */
+	price: string | null,
+	/**
+	 *  Under one share apart: rounding, likely. A larger gap is more
+	 *  likely a missing transaction.
+	 */
+	small: boolean,
+	/**
+	 *  What an adjustment enters ("Shares added", "Shares removed"),
+	 *  and how many shares; empty when it cannot be adjusted (no
+	 *  security in the book, or shares to add without a price).
+	 */
+	adjust_action: string,
+	adjust_quantity: string,
+	/**  Adjusted in this run (`VanguardOptions::adjust`). */
+	adjusted: boolean,
 };
 
 /**
@@ -4278,7 +4317,11 @@ export type VgResult = {
 	committed: boolean,
 	dry_run: boolean,
 	transactions: number,
+	/**  Register entries updated to Vanguard's figures (`update_near`). */
+	updated: number,
 	securities_created: number,
+	/**  Shares added or removed to match the holdings part. */
+	adjustments: number,
 	errors: ImportNote[],
 	/**  Only for accounts the files have holdings of. */
 	holdings: VgHoldingCheck[],
@@ -4314,6 +4357,11 @@ export type VgRow = {
 	status: VgStatus,
 	/**  Imported although a near match (`import_near`). */
 	chosen: boolean,
+	/**
+	 *  A near match whose register entry takes Vanguard's figures
+	 *  (`update_near`).
+	 */
+	update: boolean,
 	/**  Why it is left out, what it matched, or what to check. */
 	note: string,
 	/**  The register entry it matched. */

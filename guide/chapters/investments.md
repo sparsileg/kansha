@@ -124,7 +124,7 @@ the open lots with Shares to take.
 | Shares removed | Shares that left without cash, such as a gift to charity |
 | Roth conversion | Shares or cash moved from a traditional IRA to a Roth |
 | QCD | A qualified charitable distribution: cash from a traditional IRA straight to a charity |
-| Cash in, Cash out | Money moved into or out of the account |
+| Cash in, Cash out | Money moved into or out of the account: from or to a bank account, a category, or another investment account |
 | Fee | A fee charged to the account |
 | Tax withheld | Tax held back from a payment |
 | Misc income, Misc expense | Anything else |
@@ -135,10 +135,16 @@ The fields every action shares:
 - **Shares**, **Price per share**, and **Commission**. Kansha works
   out shares × price, with the commission, and shows it under the
   amount; leave the amount empty to take it.
-- For a buy, sell, or reinvestment, changing **Shares** or the
-  amount, with both filled in, works out **Price per share** again
-  from them (and the commission), as Quicken does. Fix a share count
-  and the price follows. A price you type after that is kept.
+- For a buy or sell, the amount is shares × price ± commission, and
+  the fields keep to it. Of **Price per share** and the amount, the
+  one you typed last stays and the other follows when you change
+  **Shares** or **Commission**. Until you type either, the price
+  stays: add a missed fee to a saved sale and its net proceeds
+  change. The field Kansha filled in is shown in italics; type over
+  it to keep your own figure.
+- For a reinvestment, the amount is the dividend paid and stays.
+  Changing **Shares** or the amount works out **Price per share**
+  again; a price you type after that is kept.
 - **Memo**.
 
 The buttons at the bottom:
@@ -174,6 +180,25 @@ With no security chosen, the conversion is in cash. Tax withheld is
 paid from the IRA's cash on top of the value converted; leave it
 empty if you pay the tax from elsewhere.
 
+### Cash rollovers between investment accounts
+
+To move cash from one investment account to another, such as a
+rollover from one IRA to another, choose **Cash out** and, under
+**From or to**, pick the other account from **Investment accounts**.
+Kansha takes the cash from this account and adds it to the other.
+The other account's register shows the move as **Cash in**, and the
+Security column names the other account in both registers. To change
+or delete the move, open it in the account it was entered in.
+
+Reports don't count cash moved between two retirement accounts as
+income. Cash from a retirement account to a taxable account is
+counted as Retirement Distributions.
+
+Kansha won't let a Cash out move cash from a traditional IRA or
+401(k) into a Roth IRA, because that is a conversion: use **Roth
+conversion** instead. An account that keeps its cash in a bank
+account isn't listed: pick the bank account instead.
+
 ### Qualified charitable distributions (QCD)
 
 A QCD pays a charity straight from a traditional IRA. It is not
@@ -200,7 +225,14 @@ charity: reports would count it as a taxable distribution, and the
 gift as a Schedule A deduction.
 :::
 
-Kansha does not check your age or the yearly QCD limit.
+::: note
+Kansha does not check whether you may make a QCD. The rules can
+change: as of 2026, you must be 70½ or older on the day of the gift,
+and the yearly limit per person rises with inflation. Check the
+current rules in IRS
+[Publication 590-B](https://www.irs.gov/publications/p590b) before
+you give.
+:::
 
 ### Retirement money to a donor advised fund
 
@@ -268,22 +300,30 @@ a **Shares added** transaction on the seeding date and keeps its
 acquired date. Use it for shares from before your records start.
 **Preview** checks the file first.
 
-## Import from Vanguard
+## Import from Vanguard or Fidelity
 
-**File > Import Vanguard…** reads Vanguard's transaction download
-and adds what is not yet in your registers. On Vanguard's site,
-download your transactions as CSV, one file or one per account.
+**File > Import Vanguard or Fidelity…** reads Vanguard's transaction
+download or Fidelity's account history and adds what is not yet in
+your registers. On Vanguard's site, download your transactions as
+CSV, one file or one per account. On Fidelity's, download **Activity
+& Orders** history as CSV; one file holds all your accounts, and
+files for several date ranges can be chosen together. The steps
+below are the same for both; see **Fidelity's history** further on
+for what differs.
 
 1. Click **Choose files…** and pick one or more downloads.
 2. Under **Accounts**, each Vanguard account number goes to the
    investment account with the same **Account number** (see
    [Accounts](accounts.md)). Choose another, or **Skip**.
 3. Check the **Start date**: rows before it are left out. It starts
-   at the newest transaction already in the account; tick **None** to
-   check every row.
+   5 days before the newest transaction already in the account, so
+   anything you typed in those days is checked against the file (a
+   sale entered without its fee shows as a near match). Tick **None**
+   to check every row.
 4. Answer what the file cannot say:
    - **Money from / to**, once per account: where contributions come
-     from and withdrawals go, an account or a category. Kansha
+     from and withdrawals go (a **Transfer (Outgoing)** of cash is a
+     withdrawal), an account or a category. Kansha
      remembers it. One row can go elsewhere: in **Rows**, change its
      **Note** from **The account's money source**.
    - **Converts to**: the Roth IRA a conversion goes to. With one
@@ -299,10 +339,19 @@ download your transactions as CSV, one file or one per account.
    **End of the list** means you have seen them all.
 6. In **Rows**, **Import** rows are new. **In the register** rows
    match a transaction you have. A **Near match** is close but not
-   the same (other shares, or the commission); tick **Import** if it
-   is really new.
+   the same (other shares, or the commission). Choose **Leave out**,
+   **Import as well** if it is really new, or **Update register
+   entry** to give your entry Vanguard's shares, price, commission,
+   and amount; its date stays. An entry that is reconciled, or a sale
+   whose lots you chose by hand with other shares, is not updated:
+   the result lists it, and you change it yourself. Downloads that
+   overlap (a year's file and a quarter's) are safe to choose
+   together: a row exactly the same as one in another file is left
+   out, **also in** that file. Two identical rows in one file are
+   both kept.
 7. Click **Test import**. Nothing is written; the window scrolls to
-   the result.
+   the result, and **Test import** becomes **Import**. Change any
+   answer above and it is **Test import** again.
 8. Click **Import**. The window then shows only the result and
    **Close**.
 
@@ -316,7 +365,16 @@ with one new fund, and the Rows table fading out at the bottom.
 The result shows each fund's shares and the cash, Vanguard's beside
 Kansha's after the import; **≠** marks a difference. The holdings in
 the file are used only for this check: the import enters
-transactions, never balances.
+transactions, never balances, unless you adjust a holding.
+
+To fix a fund whose shares differ, tick **Adjust** on its row and
+click **Import**. Kansha adds **Shares added** or **Shares removed**
+for the difference, dated today, at Vanguard's price, with the memo
+"Match Vanguard holdings". A difference under one share is usually
+rounding from old records, and is ticked for you after **Test
+import**. A larger one is left unticked: it is probably a missing
+transaction, so find and enter it first. Undoing the import also
+removes the adjustments. Cash is never adjusted.
 
 ::: {.shot id="vanguard-result"}
 The window after Test import: the Rows box with its "2 more rows
@@ -342,6 +400,35 @@ How rows become transactions:
   fewer places still match. Reading the same file twice is safe: the
   second time every row is **In the register**.
 
+**Fidelity's history.** Fidelity's file reads the same way, with
+these differences:
+
+- Its **Action** text says what each row is: **DIVIDEND RECEIVED**
+  and **REINVESTMENT** become one **Reinvest div**; **YOU SOLD** and
+  **YOU BOUGHT** are sells and buys, an exchange being one of each.
+- **PURCHASE INTO CORE ACCOUNT** on the day of a money market
+  dividend, for its amount, is that dividend reinvested. Any other
+  (**MORNING TRADE**, after a sale) is a sweep: left out when the
+  money market is held as cash, a buy of it when held as a security.
+  The core funds (SPAXX and the like) are treated as money market.
+- **REDEMPTION FROM CORE ACCOUNT** is the other way: a sweep out.
+- **NORMAL DISTR** (an IRA distribution) and **RETURN EXCESS CONTR**
+  are withdrawals: a **Cash out** to **Money from / to**. The tax
+  Fidelity held back, **FED TAX W/H** and **STATE TAX W/H**, comes
+  in rows of its own: each a **Tax withheld** to the Tax Withheld
+  category. The withdrawal is what reached you; with the tax it is
+  the whole distribution, as reports show it.
+- **TRANSFER OF ASSETS** of cash (from another HSA, say) is a
+  **Cash in** from **Money from / to**: your old account if it is in
+  Kansha, or **Opening Balance**.
+- **ROLLOVER SHARES** (shares arriving in kind from a 401(k)) is
+  **Shares added** on its **as of** day, the cost basis being the
+  value Fidelity gives.
+- A row whose Action Kansha does not know is listed as not
+  understood and is not imported. Enter it yourself.
+- The file has no holdings, so the result has no holdings check.
+  Compare the shares with Fidelity's Positions page.
+
 **An account older than the file.** The file starts partway through
 the account's life, so enter what it held the day before the first
 row: **Seed lots…** (see Matching your broker) or **Shares added**,
@@ -355,7 +442,9 @@ as the account's **Money from / to**.
 
 ::: note
 The import does not change prices. **Past imports…** lists each
-import; **Roll back…** removes one, across all its accounts.
+import; **Roll back…** removes one, across all its accounts, and
+puts back the old figures of entries it updated (not if you changed
+one since).
 :::
 
 ## Prices

@@ -9,10 +9,12 @@
 mod attention;
 mod backup;
 mod budgets;
+mod cash_between_investments;
 mod compare;
 mod copy_carry;
 mod encryption;
 mod entries;
+mod fidelity_import;
 mod find_replace;
 mod fixture;
 mod fx;

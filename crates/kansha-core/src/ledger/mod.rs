@@ -87,7 +87,7 @@ impl Cleared {
 }
 
 /// Where a transaction came from (TXN-070, REC-160, MIG-080).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TxnSource {
@@ -148,7 +148,7 @@ pub struct TxnInput {
 }
 
 /// A stored posting.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Posting {
     pub id: PostingId,
@@ -168,7 +168,7 @@ pub struct Posting {
 }
 
 /// A stored transaction with its postings in line order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Txn {
     pub id: TxnId,

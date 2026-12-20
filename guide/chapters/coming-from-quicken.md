@@ -132,6 +132,8 @@ Kansha says which.
 
 Click **Test import**. Kansha runs the whole import, shows the
 result, and then puts everything back as it was. Nothing is kept.
+**Test import** then becomes **Import**; change any answer above and
+it is **Test import** again.
 
 The result lists each account's balance before and after, against
 what the file says it adds, and marks any difference.
