@@ -356,7 +356,7 @@ for what differs.
    **Close**.
 
 ::: {.shot id="vanguard-preview"}
-The Import from Vanguard window after choosing a download: the
+The Import from Vanguard or Fidelity window after choosing a download: the
 summary, the line listing its four parts, the Accounts table with
 Import into, Start date, and Money from / to, the Securities table
 with one new fund, and the Rows table fading out at the bottom.

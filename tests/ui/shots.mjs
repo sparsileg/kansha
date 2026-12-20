@@ -160,14 +160,14 @@ async function vanguardFile(run) {
     return file;
 }
 
-/** Opens File > Import Vanguard… on the made-up download, money source set. */
+/** Opens File > Import Vanguard or Fidelity… on the made-up download, money source set. */
 async function vanguardPreview(p, run) {
     const file = await vanguardFile(run);
     // Again, so the account just made is in the lists.
     await run.open();
     await closeDue(p);
     await pick(p, 'pick_vanguard_files', [file]);
-    await menu(p, 'File', 'Import Vanguard…');
+    await menu(p, 'File', 'Import Vanguard or Fidelity…');
     await p.getByRole('button', { name: 'Choose files…' }).click();
     await p.waitForTimeout(1500);
     await dialog(p).getByLabel('Money source for 90005555').selectOption({ label: 'Checking' });
