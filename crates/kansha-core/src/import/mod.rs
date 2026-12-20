@@ -16,6 +16,7 @@ mod commit;
 mod plan;
 pub mod qif;
 pub mod tax_codes;
+pub mod vanguard;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

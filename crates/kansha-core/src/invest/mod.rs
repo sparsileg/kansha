@@ -109,6 +109,9 @@ text_enum! {
         /// Roth conversion (INV-070): cash, or shares in kind, from a
         /// traditional IRA or 401(k) into a Roth IRA (`to_account`).
         RothConversion = "roth_conversion",
+        /// Qualified charitable distribution (INV-075): cash from a
+        /// traditional IRA straight to a charity (a category).
+        Qcd = "qcd",
     }
 }
 
@@ -157,6 +160,7 @@ impl InvAction {
                 | InvAction::MiscIncome
                 | InvAction::MiscExpense
                 | InvAction::RothConversion
+                | InvAction::Qcd
         )
     }
 
@@ -169,7 +173,10 @@ impl InvAction {
 
     /// May name a security (interest, fees, and the like optionally do).
     pub const fn allows_security(self) -> bool {
-        !matches!(self, InvAction::CashIn | InvAction::CashOut)
+        !matches!(
+            self,
+            InvAction::CashIn | InvAction::CashOut | InvAction::Qcd
+        )
     }
 
     /// Takes a number of shares.
@@ -249,7 +256,8 @@ impl InvAction {
             | InvAction::Fee
             | InvAction::TaxWithholding
             | InvAction::MiscExpense
-            | InvAction::RothConversion => -1,
+            | InvAction::RothConversion
+            | InvAction::Qcd => -1,
             _ => 0,
         }
     }
@@ -294,6 +302,7 @@ impl InvAction {
             InvAction::MiscExpense => "Misc expense",
             InvAction::TrueUp => "Lot true-up",
             InvAction::RothConversion => "Roth conversion",
+            InvAction::Qcd => "QCD",
         }
     }
 }
@@ -354,6 +363,9 @@ pub struct InvInput {
     /// withheld from it; `None` is all zero.
     #[serde(default)]
     pub conversion: Option<ConversionTax>,
+    /// QCD only (INV-075): the charity.
+    #[serde(default)]
+    pub payee: Option<crate::categories::PayeeId>,
 }
 
 /// The tax side of a Roth conversion (INV-070). The distribution is the
@@ -390,6 +402,7 @@ impl InvInput {
             counterpart: None,
             memo: String::new(),
             conversion: None,
+            payee: None,
         }
     }
 }
@@ -495,7 +508,7 @@ impl InvTxn {
             _ => self.cash.checked_neg().map(|n| n.max(self.cash)),
         };
         let counterpart = match self.action {
-            InvAction::CashIn | InvAction::CashOut => self
+            InvAction::CashIn | InvAction::CashOut | InvAction::Qcd => self
                 .txn
                 .postings
                 .iter()
@@ -546,6 +559,7 @@ impl InvTxn {
             counterpart,
             memo: self.txn.memo.clone(),
             conversion: self.conversion,
+            payee: self.txn.payee,
         }
     }
 }

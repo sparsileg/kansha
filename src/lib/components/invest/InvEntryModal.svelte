@@ -9,7 +9,7 @@
   import { completeDate, datePattern, displayDate, parseDate } from "../../format/date";
   import { formatMoney, parseMoney } from "../../format/money";
   import { formatPrice, formatQuantity, parsePrice, parseQuantity } from "../../format/quantity";
-  import { ACTIONS, LOT_METHODS, TRUE_UP, buildInput, canConvert, emptyForm, fieldsFor, formFromInput, type InvForm } from "../../invest/form";
+  import { ACTIONS, LOT_METHODS, RETIREMENT_TO_DAF, TRUE_UP, buildInput, canConvert, canQcd, emptyForm, fieldsFor, formFromInput, type InvForm } from "../../invest/form";
   import { confirmState } from "../../state/confirm.svelte";
   import { dialogState } from "../../state/dialogs.svelte";
   import { investState } from "../../state/invest.svelte";
@@ -43,7 +43,13 @@
   let busy = $state(false);
 
   const info = $derived(fieldsFor(form));
-  const actions = $derived(ACTIONS.filter((a) => !a.conversion || canConvert(account.account_type)));
+  const actions = $derived(
+    ACTIONS.filter(
+      (a) =>
+        (!a.conversion || canConvert(account.account_type)) &&
+        (a.value !== "qcd" || canQcd(account.account_type)),
+    ),
+  );
   const today = $derived(listsState.today);
   const securities = $derived(
     investState.securities.filter((s) => !s.hidden || s.id === form.security),
@@ -64,14 +70,25 @@
     listsState.categories.filter((c) => !c.hidden && (info.counterpart !== "category" || c.kind !== "equity")),
   );
 
+  const payees = $derived(listsState.payees.filter((p) => !p.hidden));
+
+  /** A known charity with a default category fills an empty category. */
+  function onPayeeChange() {
+    const name = form.payee.trim().toLowerCase();
+    const p = payees.find((x) => x.name.toLowerCase() === name);
+    const c = p?.default_category;
+    if (!form.counterpart && c != null && categories.some((x) => x.id === c)) form.counterpart = `c:${c}`;
+  }
+
   // Editing: load the stored input once.
   $effect(() => {
     if (txn === null) return;
     const id = txn;
     void call(commands.invInput(id))
       .then((input) => {
-        stored = formFromInput(input);
-        form = formFromInput(input);
+        const payee = input.payee ? (listsState.payee(input.payee)?.name ?? "") : "";
+        stored = formFromInput(input, payee);
+        form = formFromInput(input, payee);
       })
       .catch((e) => (error = e instanceof Error ? e.message : String(e)));
   });
@@ -138,18 +155,24 @@
     }
     busy = true;
     try {
+      // INV-076: warned, not refused.
+      const found = await call(commands.invWarnings(built.input));
+      if (found.includes("retirement_to_daf") && !(await confirmState.ask(`${RETIREMENT_TO_DAF} Save anyway?`))) {
+        return;
+      }
       const created = editing === null;
       if (editing === null) {
-        await call(commands.invCreate(built.input));
+        await call(commands.invCreate(built.input, built.payeeName));
       } else {
         const id = editing;
         const r = await withConfirmation(
-          (confirmed) => commands.invUpdate(id, built.input, confirmed),
+          (confirmed) => commands.invUpdate(id, built.input, built.payeeName, confirmed),
           confirmState.ask,
         );
         if (r === DECLINED) return;
       }
       entryDing();
+      if (built.payeeName) await listsState.loadPayees();
       await investState.refresh();
       onentered?.(created);
       if (!next) {
@@ -265,6 +288,13 @@
     {/if}
     {#if info.acquired}
       <label>Originally acquired <input bind:value={form.acquired} placeholder="the trade date if empty" onblur={() => (form.acquired = completeDate(form.acquired, today))} /></label>
+    {/if}
+    {#if info.payee}
+      <label>
+        Payee (charity)
+        <input bind:value={form.payee} list="inv-payees" autocomplete="off" onchange={onPayeeChange} />
+      </label>
+      <datalist id="inv-payees">{#each payees as p (p.id)}<option value={p.name}></option>{/each}</datalist>
     {/if}
     {#if info.counterpart !== "none"}
       <label>

@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
-const invCreate = vi.fn((_: unknown) => ok(99));
+const invCreate = vi.fn((..._: unknown[]) => ok(99));
 const invUpdate = vi.fn((..._: unknown[]) => ok(null));
+const invWarnings = vi.fn((_: unknown) => ok<string[]>([]));
 const invTradePrice = vi.fn((..._: unknown[]) => ok<string | null>("10.520049"));
 const stored = {
   account: 2, action: "dividend", date: "2026-03-15", settle_date: null, security: 1, quantity: null,
   price: null, commission: "0.00", amount: "12.00", split: null, to_account: null, lot_method: null,
-  lots: [], acquired: null, counterpart: null, memo: "Q1", conversion: null,
+  lots: [], acquired: null, counterpart: null, memo: "Q1", conversion: null, payee: null,
 };
 /** What `invInput` returns: the stored dividend unless a test says. */
 const input: { current: object } = { current: stored };
@@ -18,8 +19,9 @@ vi.mock("../../api", async (orig) => {
   return {
     ...real,
     commands: {
-      invCreate: (input: unknown) => invCreate(input),
+      invCreate: (...a: unknown[]) => invCreate(...a),
       invUpdate: (...a: unknown[]) => invUpdate(...a),
+      invWarnings: (input: unknown) => invWarnings(input),
       invInput: () => ok(input.current),
       invTradePrice: (...a: unknown[]) => invTradePrice(...a),
       invTradeAmount: () => ok("2005.00"),
@@ -28,6 +30,7 @@ vi.mock("../../api", async (orig) => {
           { id: 41, acquired: "2025-01-10", open_quantity: "10", open_basis: "1000.00", per_share: "100", term: "long", security: 1 },
         ]),
       securityList: () => ok([]),
+      payeeList: () => ok([]),
       invRegister: () => ok({ account: 2, rows: [], cash: "0.00", negative_cash: false, today: "2026-06-30" }),
       accountBar: () => ok({ balances: [], section_totals: [], net_worth: "0.00" }),
     },
@@ -44,6 +47,8 @@ beforeEach(() => {
   cleanup();
   invCreate.mockClear();
   invUpdate.mockClear();
+  invWarnings.mockClear();
+  invWarnings.mockImplementation(() => ok([]));
   invTradePrice.mockClear();
   input.current = stored;
   listsState.today = "2026-06-30";
@@ -101,6 +106,61 @@ describe("Investment entry dialog (INV-030)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Enter/Done" }));
     expect(screen.getByRole("alert").textContent).toMatch(/date/);
     expect(invCreate).not.toHaveBeenCalled();
+  });
+
+  it("a QCD: only in a traditional IRA, to a charity's category (INV-075)", async () => {
+    render(InvEntryModal, { account, txn: null, onclose: () => {} });
+    const offered = () => [...(screen.getByLabelText("Action") as HTMLSelectElement).options].map((o) => o.value);
+    expect(offered()).not.toContain("qcd");
+    cleanup();
+
+    const ira = { id: 3, name: "IRA", status: "open", account_type: "traditional_ira", investment: {} } as never;
+    const chk = { id: 5, name: "Checking", status: "open", account_type: "checking", investment: null } as never;
+    listsState.accounts = [ira, chk] as never;
+    listsState.categories = [{ id: 7, name: "Charity", kind: "expense", hidden: false, parent: null }] as never;
+    listsState.payees = [{ id: 9, name: "Food Bank", default_category: 7, hidden: false }] as never;
+    render(InvEntryModal, { account: ira, txn: null, onclose: () => {} });
+    expect(offered()).toContain("qcd");
+    await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "qcd" } });
+    expect(screen.queryByLabelText("Security")).toBeNull();
+    const to = screen.getByLabelText("Charity (category)") as HTMLSelectElement;
+    // Categories only: no accounts, so no DAF.
+    expect(to.querySelector('optgroup[label="Accounts"]')).toBeNull();
+    // The charity is the payee; its default category fills the category.
+    const payee = screen.getByLabelText("Payee (charity)");
+    await fireEvent.input(payee, { target: { value: "Food Bank" } });
+    await fireEvent.change(payee);
+    expect(to.value).toBe("c:7");
+    await fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "2,000" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Enter/Done" }));
+    await waitFor(() => expect(invCreate).toHaveBeenCalledTimes(1));
+    expect(invCreate.mock.calls[0][0]).toMatchObject({
+      action: "qcd",
+      security: null,
+      amount: "2000.00",
+      counterpart: { kind: "category", id: 7 },
+    });
+    expect(invCreate.mock.calls[0][1]).toBe("Food Bank");
+  });
+
+  it("warns of money from a retirement account to a DAF and saves only if told to (INV-076)", async () => {
+    invWarnings.mockImplementation(() => ok(["retirement_to_daf"]));
+    const { confirmState } = await import("../../state/confirm.svelte");
+    const ask = vi.spyOn(confirmState, "ask").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    try {
+      render(InvEntryModal, { account, txn: null, onclose: () => {} });
+      await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "dividend" } });
+      await fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "5" } });
+      const enter = screen.getByRole("button", { name: "Enter/Done" });
+      await fireEvent.click(enter);
+      await waitFor(() => expect(ask).toHaveBeenCalledWith(expect.stringMatching(/donor advised fund.*Save anyway\?$/)));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(invCreate).not.toHaveBeenCalled();
+      await fireEvent.click(enter);
+      await waitFor(() => expect(invCreate).toHaveBeenCalledTimes(1));
+    } finally {
+      ask.mockRestore();
+    }
   });
 
   it("a Roth conversion: only in an IRA or 401(k); in cash without a security, in kind with one", async () => {

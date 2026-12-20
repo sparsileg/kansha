@@ -7,7 +7,7 @@ const today = "2026-06-30";
 describe("action list", () => {
   it("covers every investment action once (INV-010)", () => {
     const values = ACTIONS.map((a) => a.value);
-    expect(new Set(values).size).toBe(21);
+    expect(new Set(values).size).toBe(22);
     expect(actionInfo("split").split).toBe(true);
     expect(actionInfo("cash_in").security).toBe("none");
     expect(actionInfo("sell").lots).toBe(true);
@@ -34,7 +34,17 @@ describe("buildInput", () => {
         lots: [],
         lot_method: null,
       }),
+      payeeName: null,
     });
+  });
+
+  it("a QCD sends the typed charity as the payee name (INV-075)", () => {
+    const f = { ...emptyForm("qcd", "2026-10-06"), amount: "2,000", counterpart: "c:5", payee: " Food Bank " };
+    const r = buildInput(7, f, today);
+    expect(r.ok && r.payeeName).toBe("Food Bank");
+    expect(r.ok && r.input.payee).toBeNull();
+    expect(fieldsFor(f).payee).toBe(true);
+    expect(fieldsFor(emptyForm("cash_out")).payee).toBe(false);
   });
 
   it("a sale from chosen lots sends each lot's shares", () => {
@@ -135,11 +145,12 @@ describe("formFromInput", () => {
       counterpart: null,
       memo: "rebalance",
       conversion: null,
+      payee: null,
     };
     const f = formFromInput(stored);
     expect(f.quantity).toBe("1,000.5");
     expect(f.price).toBe("41.20");
     expect(f.date).toBe("03/01/2026");
-    expect(buildInput(7, f, today)).toEqual({ ok: true, input: stored });
+    expect(buildInput(7, f, today)).toEqual({ ok: true, input: stored, payeeName: null });
   });
 });

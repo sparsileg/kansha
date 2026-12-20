@@ -2,7 +2,7 @@
 
 ::: {.note title="At a glance"}
 Export your whole Quicken file as one QIF file, then import it with
-**File > Import…**. Kansha shows what it found before it changes
+**File > Import QIF…**. Kansha shows what it found before it changes
 anything, lets you test the import first, and can take a whole import
 back out again. Schedules are entered again by hand.
 :::
@@ -52,7 +52,7 @@ transactions go to an account named after the file.
 
 ## Import the File
 
-Choose **File > Import…** and click **Choose QIF file…**. Kansha reads
+Choose **File > Import QIF…** and click **Choose QIF file…**. Kansha reads
 the file and shows the **Import from Quicken** window. Nothing has
 been changed yet; the file waits in memory until you click
 **Import**.
@@ -175,7 +175,7 @@ broker as CSV, then use **True up lots…** in **Tools > Securities**
 
 ## Undo an Import
 
-**File > Import… > Past imports…** lists every import with its file
+**File > Import QIF… > Past imports…** lists every import with its file
 and the number of transactions. **Roll back…** deletes that import's
 transactions, with the accounts, categories, payees, tags, and
 securities it created that nothing else uses. The book is backed up

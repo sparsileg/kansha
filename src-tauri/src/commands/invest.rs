@@ -19,6 +19,7 @@ use kansha_core::securities::{
 use kansha_core::{Date, Money, Origin, Price, Quantity};
 use tauri::State;
 
+use crate::commands::ledger::name_payee;
 use crate::state::{AppState, CmdResult, IpcError};
 
 // ---------------------------------------------------------------------------
@@ -207,31 +208,55 @@ pub fn inv_input(state: State<'_, AppState>, txn: TxnId) -> CmdResult<InvInput> 
     state.read(|db, _| invest::get(db.conn(), txn).map(|t| t.to_input()))
 }
 
+/// What to confirm before saving `input` (INV-076).
 #[tauri::command]
 #[specta::specta]
-pub fn inv_create(state: State<'_, AppState>, input: InvInput) -> CmdResult<TxnId> {
+pub fn inv_warnings(
+    state: State<'_, AppState>,
+    input: InvInput,
+) -> CmdResult<Vec<kansha_core::ledger::EntryWarning>> {
+    state.read(|db, _| kansha_core::ledger::investment_warnings(db.conn(), &input))
+}
+
+/// Save a new investment transaction. `payee_name` (a QCD's charity,
+/// INV-075) sets the payee, adding it to the list if new.
+#[tauri::command]
+#[specta::specta]
+pub fn inv_create(
+    state: State<'_, AppState>,
+    mut input: InvInput,
+    payee_name: Option<String>,
+) -> CmdResult<TxnId> {
     state.write_undoable(
         None,
         "New transaction",
-        |tx| invest::create(tx, &input).map(|t| t.txn.id),
+        |tx| {
+            name_payee(tx, &mut input.payee, payee_name.as_deref())?;
+            invest::create(tx, &input).map(|t| t.txn.id)
+        },
         |id| *id,
     )
 }
 
 /// Replace an investment transaction; a reconciled cash posting fails
-/// with `confirmation_required` until `confirmed`.
+/// with `confirmation_required` until `confirmed`. `payee_name` (a QCD's
+/// charity, INV-075) works as in [`inv_create`].
 #[tauri::command]
 #[specta::specta]
 pub fn inv_update(
     state: State<'_, AppState>,
     txn: TxnId,
-    input: InvInput,
+    mut input: InvInput,
+    payee_name: Option<String>,
     confirmed: bool,
 ) -> CmdResult<()> {
     state.write_undoable(
         Some(txn),
         "Edit",
-        |tx| invest::update(tx, txn, &input, confirmed).map(|_| ()),
+        |tx| {
+            name_payee(tx, &mut input.payee, payee_name.as_deref())?;
+            invest::update(tx, txn, &input, confirmed).map(|_| ())
+        },
         |()| txn,
     )
 }

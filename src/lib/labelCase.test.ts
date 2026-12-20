@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 
 // Capitalized words allowed after the first: names, not ordinary words.
-const PROPER = new Set(["Kansha", "Quicken", "Roth", "Downloads"]);
+const PROPER = new Set(["Kansha", "Quicken", "Roth", "Downloads", "Vanguard"]);
 
 // Whole labels that name something whose own name is in Title Case.
 const NAMES = new Set([
@@ -29,6 +29,7 @@ const NAMES = new Set([
   "Previous match (Shift+Enter)", // key names (#90)
   "Open in the User's Guide", // the guide's name (#86)
   "Next match (Enter)",
+  "Gift (Shares removed)", // the investment action's name (MIG-205)
 ]);
 
 // Labels in these files are Title Case on purpose, as in Quicken.

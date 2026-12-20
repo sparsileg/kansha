@@ -30,7 +30,8 @@ as_of = "2026-03-15"              # "today" for the engine
 name = "Visa"
 type = "credit_card"              # checking, savings, credit_card, cash, money_market,
                                   # other_asset, other_liability, loan, brokerage,
-                                  # traditional_ira, roth_ira, hsa, retirement_401k
+                                  # traditional_ira, roth_ira, hsa, retirement_401k,
+                                  # donor_advised_fund, education_529
 credit_limit = "5000.00"          # optional, credit cards only
 opening_balance = "-500.00"       # optional, ledger sign (negative = owed)
 opening_date = "2026-01-01"       # required with opening_balance

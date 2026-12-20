@@ -1,5 +1,5 @@
 <script lang="ts">
-  // File > Import… (MIG-040 … MIG-100): choose a Quicken QIF file, see
+  // File > Import QIF… (MIG-040 … MIG-100): choose a Quicken QIF file, see
   // what it holds, map accounts, categories, and securities, try the
   // import, then import it as one batch. Past imports can be rolled back.
   // Every figure comes from Rust; this only shows it and collects the
@@ -44,6 +44,7 @@
     ["hsa", "HSA"],
     ["retirement_401k", "401(k)/403(b)"],
     ["donor_advised_fund", "Donor Advised Fund (DAF)"],
+    ["education_529", "529 education savings"],
     ["other_asset", "Other asset"],
     ["other_liability", "Other liability"],
     ["loan", "Loan"],

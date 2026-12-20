@@ -47,6 +47,8 @@ export interface ActionInfo {
   counterpartLabel: string;
   /** Roth conversion (INV-070): nontaxable part and tax withheld. */
   conversion: boolean;
+  /** QCD (INV-075): the charity, as a payee. */
+  payee: boolean;
 }
 
 const base: Omit<ActionInfo, "value" | "label"> = {
@@ -63,6 +65,7 @@ const base: Omit<ActionInfo, "value" | "label"> = {
   counterpart: "none",
   counterpartLabel: "From or to",
   conversion: false,
+  payee: false,
 };
 
 const a = (value: InvAction, label: string, over: Partial<ActionInfo> = {}): ActionInfo => ({
@@ -110,6 +113,13 @@ export const ACTIONS: ActionInfo[] = [
     lots: true,
     conversion: true,
   }),
+  // INV-075: from a traditional IRA straight to a charity's category.
+  a("qcd", "QCD (qualified charitable distribution)", {
+    security: "none",
+    counterpart: "category",
+    counterpartLabel: "Charity (category)",
+    payee: true,
+  }),
   a("cash_in", "Cash in", { security: "none", counterpart: "account_or_category" }),
   a("cash_out", "Cash out", { security: "none", counterpart: "account_or_category" }),
   a("fee", "Fee", { security: "optional" }),
@@ -142,6 +152,16 @@ export function fieldsFor(f: Pick<InvForm, "action" | "security">): ActionInfo {
 export const canConvert = (accountType: string | undefined): boolean =>
   accountType === "traditional_ira" || accountType === "retirement_401k";
 
+/** Only a traditional IRA makes a QCD (INV-075). */
+export const canQcd = (accountType: string | undefined): boolean => accountType === "traditional_ira";
+
+/** The note for money from a retirement account to a donor advised fund
+ * (INV-076), in the register and the investment form. */
+export const RETIREMENT_TO_DAF =
+  "Money from an IRA, 401(k), HSA, or Roth IRA to a donor advised fund is a taxable " +
+  "distribution, and it can't be a QCD. Record it as a distribution to your own account, " +
+  "then a gift to the DAF.";
+
 export interface InvForm {
   action: InvAction;
   date: string;
@@ -161,6 +181,8 @@ export interface InvForm {
   acquired: string;
   /** "a:<id>" an account, "c:<id>" a category, "" none. */
   counterpart: string;
+  /** QCD: the charity's name, typed. */
+  payee: string;
   memo: string;
   /** Roth conversion: nontaxable part and tax withheld, typed. */
   nontaxable: string;
@@ -185,6 +207,7 @@ export function emptyForm(action: InvAction = "buy", date = ""): InvForm {
     picks: {},
     acquired: "",
     counterpart: "",
+    payee: "",
     memo: "",
     nontaxable: "",
     withheldFederal: "",
@@ -195,8 +218,9 @@ export function emptyForm(action: InvAction = "buy", date = ""): InvForm {
 const targetKey = (t: Target | null): string =>
   t === null ? "" : `${t.kind === "account" ? "a" : "c"}:${t.id}`;
 
-/** A stored transaction's input (from `inv_input`), as the form shows it. */
-export function formFromInput(i: InvInput): InvForm {
+/** A stored transaction's input (from `inv_input`), as the form shows
+ * it; `payeeName` is the name of its payee, if any. */
+export function formFromInput(i: InvInput, payeeName = ""): InvForm {
   const picks: Record<number, string> = {};
   for (const p of i.lots) picks[p.lot] = formatQuantity(p.quantity);
   return {
@@ -215,6 +239,7 @@ export function formFromInput(i: InvInput): InvForm {
     picks,
     acquired: i.acquired ? displayDate(i.acquired) : "",
     counterpart: targetKey(i.counterpart),
+    payee: payeeName,
     memo: i.memo,
     nontaxable: optionalMoney(i.conversion?.nontaxable),
     withheldFederal: optionalMoney(i.conversion?.withheld_federal),
@@ -225,7 +250,9 @@ export function formFromInput(i: InvInput): InvForm {
 const optionalMoney = (m: string | undefined): string =>
   m === undefined || m === "0.00" ? "" : formatMoney(m);
 
-export type BuildResult = { ok: true; input: InvInput } | { ok: false; error: string };
+/** `payeeName`: the typed payee for the command to resolve (a QCD's
+ * charity; "" clears it), or `null` for an action without one. */
+export type BuildResult = { ok: true; input: InvInput; payeeName: string | null } | { ok: false; error: string };
 
 function whole(text: string): number | null {
   const t = text.trim();
@@ -261,6 +288,7 @@ export function buildInput(account: AccountId, f: InvForm, today: string): Build
     counterpart: null,
     memo: f.memo,
     conversion: null,
+    payee: null,
   };
   if (info.security === "required" && f.security === null) return fail("Choose a security.");
   if (info.shares) {
@@ -317,5 +345,5 @@ export function buildInput(account: AccountId, f: InvForm, today: string): Build
     const [kind, id] = f.counterpart.split(":");
     input.counterpart = { kind: kind === "a" ? "account" : "category", id: Number(id) };
   }
-  return { ok: true, input };
+  return { ok: true, input, payeeName: info.payee ? f.payee.trim() : null };
 }

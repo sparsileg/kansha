@@ -60,6 +60,8 @@ pub struct InvRegisterRow {
     pub other_account: Option<AccountId>,
     /// A category the cash came from or went to (cash in/out, misc).
     pub other_category: Option<crate::categories::CategoryId>,
+    /// The payee: a QCD's charity (INV-075).
+    pub payee: Option<crate::categories::PayeeId>,
     /// Shares arriving here from another account.
     pub incoming: bool,
     /// Dated after today (REG-070).
@@ -152,7 +154,11 @@ pub fn register(conn: &Connection, account: AccountId, today: Date) -> Result<In
         let mut other_category = None;
         if matches!(
             t.action,
-            InvAction::CashIn | InvAction::CashOut | InvAction::MiscIncome | InvAction::MiscExpense
+            InvAction::CashIn
+                | InvAction::CashOut
+                | InvAction::MiscIncome
+                | InvAction::MiscExpense
+                | InvAction::Qcd
         ) {
             for p in others {
                 match p.target {
@@ -194,6 +200,7 @@ pub fn register(conn: &Connection, account: AccountId, today: Date) -> Result<In
             },
             other_account,
             other_category,
+            payee: t.txn.payee,
             incoming,
             future: t.txn.date > today,
         });

@@ -413,6 +413,10 @@ fn check_fields(i: &InvInput) -> Result<()> {
     if !a.allows_security() && i.security.is_some() {
         return unused("security");
     }
+    // Only a QCD names its charity (INV-075).
+    if a != InvAction::Qcd && i.payee.is_some() {
+        return unused("payee");
+    }
     // A Roth conversion in kind has a security and shares; in cash,
     // neither (INV-070).
     let in_kind = a == InvAction::RothConversion && i.security.is_some();
@@ -506,6 +510,18 @@ fn check_fields(i: &InvInput) -> Result<()> {
         }
         // Shares given away: the recipient (a charity category, say).
         InvAction::SharesRemoved => true,
+        // INV-075: the charity, as a category; never an account (a DAF
+        // cannot receive a QCD).
+        InvAction::Qcd => {
+            return match i.counterpart {
+                Some(Target::Category(_)) => check_settle(i),
+                _ => Err(Error::Invalid(
+                    "a QCD goes to a charity: choose its category (a donor advised fund \
+                     cannot receive a QCD)"
+                        .into(),
+                )),
+            };
+        }
         _ => i.counterpart.is_none(),
     };
     if !counterpart_ok {
@@ -620,6 +636,15 @@ fn plan_with(
             linked
         }
     };
+
+    if action == InvAction::Qcd
+        && acct.fields.account_type != crate::accounts::AccountType::TraditionalIra
+    {
+        return Err(Error::Invalid(format!(
+            "a QCD is entered in a traditional IRA, not {:?}",
+            acct.fields.name
+        )));
+    }
 
     let to = match input.to_account {
         Some(to) => {
@@ -884,6 +909,15 @@ fn plan_with(
             b.post(cash, None, signed);
             b.post(other, None, neg(signed)?);
         }
+        // INV-075: from the IRA's cash to the charity's category.
+        InvAction::Qcd => {
+            let Some(Target::Category(c)) = input.counterpart else {
+                return Err(Error::Invalid("a QCD goes to a charity's category".into()));
+            };
+            categories::get(conn, c)?;
+            b.post(cash, None, neg(amount)?);
+            b.post(Target::Category(c), None, amount);
+        }
         InvAction::TrueUp => {
             return Err(Error::Invalid(
                 "a lot true-up is made from the broker's lot list (True up lots)".into(),
@@ -998,7 +1032,7 @@ fn plan_with(
     Ok(Plan {
         txn: TxnInput {
             date: input.date,
-            payee: None,
+            payee: input.payee,
             check_num: String::new(),
             memo: memo(input),
             notes: String::new(),

@@ -327,7 +327,8 @@ fn rollback_removes_the_batch_and_what_it_created() {
         .run(&mut db, &clock(), &skipping(), false, None)
         .unwrap();
     let batch = r.batch.unwrap();
-    let categories_before = 12;
+    // The built-in categories (0023 and 0027 each add one).
+    let categories_before = 13;
     let rb = rollback(&mut db, &clock(), batch).unwrap();
     assert_eq!(rb.transactions, 22);
     assert_eq!(rb.kept, 0);

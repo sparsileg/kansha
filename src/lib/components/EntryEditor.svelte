@@ -11,6 +11,7 @@
     sanitizeSumInput,
   } from "../format/money";
   import { amountLabels } from "../register/columns";
+  import { RETIREMENT_TO_DAF } from "../invest/form";
   import {
     SPLIT,
     buildEntry,
@@ -582,6 +583,9 @@
       }
       if (found.includes("uncategorized")) {
         notes.push("A line is in Uncategorized.");
+      }
+      if (found.includes("retirement_to_daf")) {
+        notes.push(RETIREMENT_TO_DAF);
       }
     }
     if (txn !== null && bookSettings.value.confirm_save_change) {

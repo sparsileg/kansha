@@ -132,7 +132,7 @@
     other: "Other",
   };
 
-  const INVESTMENT = new Set(["brokerage", "traditional_ira", "roth_ira", "hsa", "retirement_401k", "donor_advised_fund"]);
+  const INVESTMENT = new Set(["brokerage", "traditional_ira", "roth_ira", "hsa", "retirement_401k", "donor_advised_fund", "education_529"]);
 
   function items(t: FilterTab): Item[] {
     switch (t) {

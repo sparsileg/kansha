@@ -23,12 +23,13 @@ changed later.
 | HSA | A health savings account | Asset |
 | 401(k)/403(b) | An employer retirement plan | Asset |
 | Donor Advised Fund (DAF) | A charitable fund you advise | Asset |
+| 529 education savings | A 529 college savings plan you own | Asset |
 | Other asset | A house, a car, money someone owes you | Asset |
 | Other liability | Money you owe that isn't a loan or card | Liability |
 | Loan | A mortgage, car loan, or student loan | Liability |
 
 An **asset** adds to your net worth; a **liability** takes away from
-it. The six investment types (Brokerage through DAF) have an
+it. The seven investment types (Brokerage through 529) have an
 investment register that tracks securities, shares, and lots as well
 as cash (see [Investments](investments.md)). The rest have the
 ordinary register (see [The Register](register.md)).
@@ -103,8 +104,8 @@ An investment account starts with its holdings instead; see
   and capital gains go on your tax return.
 - **Tax-deferred**: a traditional IRA or 401(k). Nothing is taxed
   until it's taken out. New IRA and 401(k) accounts start here.
-- **Tax-exempt**: a Roth IRA, an HSA, or a DAF. New Roth, HSA, and DAF
-  accounts start here.
+- **Tax-exempt**: a Roth IRA, an HSA, a DAF, or a 529. New Roth, HSA,
+  DAF, and 529 accounts start here.
 
 The tax reports and capital gains reports use it to leave out what
 isn't taxed (see [Reports](reports.md)).

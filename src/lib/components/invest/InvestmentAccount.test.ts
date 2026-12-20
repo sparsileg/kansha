@@ -33,6 +33,7 @@ vi.mock("../../api", async (orig) => {
       invInput: () => new Promise(() => {}),
       invTradeAmount: () => ok("2005.00"),
       invCreate: () => ok(99),
+      invWarnings: () => ok([]),
     },
   };
 });

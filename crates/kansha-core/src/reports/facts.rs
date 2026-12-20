@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 
 use super::{DetailSort, Drill, ReportSettings, ResolvedRange};
-use crate::accounts::{Account, AccountId, TaxTreatment};
+use crate::accounts::{Account, AccountId, AccountType, TaxTreatment};
 use crate::categories::{
     Category, CategoryId, CategoryKind, PayeeId, SystemCategory, TagId, TaxLine, TaxLineId,
 };
@@ -36,6 +36,14 @@ pub(super) struct Lookups {
     sheltered: HashSet<AccountId>,
     /// Retirement Distributions.
     distributions: Option<CategoryId>,
+    /// 529 accounts, with cash accounts linked only to them.
+    education: HashSet<AccountId>,
+    /// Education Distributions.
+    education_distributions: Option<CategoryId>,
+    /// Donor advised funds, with cash accounts linked only to them: money
+    /// from another sheltered account into one is a distribution
+    /// (INV-076).
+    daf: HashSet<AccountId>,
 }
 
 impl Lookups {
@@ -72,23 +80,45 @@ impl Lookups {
             .filter(|a| !taxable(a))
             .map(|a| a.id)
             .collect();
+        let is_529 = |a: &Account| a.fields.account_type == AccountType::Education529;
+        let mut education: HashSet<AccountId> = accounts
+            .iter()
+            .filter(|a| is_529(a))
+            .map(|a| a.id)
+            .collect();
+        let is_daf = |a: &Account| a.fields.account_type == AccountType::DonorAdvisedFund;
+        let mut daf: HashSet<AccountId> = accounts
+            .iter()
+            .filter(|a| is_daf(a))
+            .map(|a| a.id)
+            .collect();
         let linked = |a: &Account| a.fields.investment.as_ref()?.linked_cash_account;
         for cash in accounts.iter().filter_map(linked) {
-            if accounts
-                .iter()
-                .filter(|a| linked(a) == Some(cash))
-                .all(|a| !taxable(a))
-            {
+            let owners = || accounts.iter().filter(|a| linked(a) == Some(cash));
+            if owners().all(|a| !taxable(a)) {
                 sheltered.insert(cash);
             }
+            if owners().all(is_529) {
+                education.insert(cash);
+            }
+            if owners().all(is_daf) {
+                daf.insert(cash);
+            }
         }
-        let distributions = categories
-            .iter()
-            .find(|c| c.system == Some(SystemCategory::RetirementDistributions))
-            .map(|c| c.id);
+        let system = |s: SystemCategory| {
+            categories
+                .iter()
+                .find(|c| c.system == Some(s))
+                .map(|c| c.id)
+        };
+        let distributions = system(SystemCategory::RetirementDistributions);
+        let education_distributions = system(SystemCategory::EducationDistributions);
         Ok(Lookups {
             sheltered,
             distributions,
+            education,
+            education_distributions,
+            daf,
             accounts,
             account_index,
             categories,
@@ -128,6 +158,24 @@ impl Lookups {
     /// Money here is not yet the owner's to spend (BUD-030).
     pub fn sheltered(&self, id: AccountId) -> bool {
         self.sheltered.contains(&id)
+    }
+
+    /// Money that left sheltered account `source` for `to` was paid out
+    /// of it: `to` is outside the sheltered accounts, or a donor advised
+    /// fund that `source` is not (INV-076).
+    fn paid_out(&self, source: AccountId, to: AccountId) -> bool {
+        !self.sheltered(to) || (self.daf.contains(&to) && !self.daf.contains(&source))
+    }
+
+    /// The category money leaving sheltered account `source` is listed
+    /// under (CAT-065): Education Distributions from a 529 or its linked
+    /// cash, Retirement Distributions from any other.
+    fn distribution_category(&self, source: AccountId) -> Option<CategoryId> {
+        if self.education.contains(&source) {
+            self.education_distributions
+        } else {
+            self.distributions
+        }
     }
 
     pub fn category(&self, id: CategoryId) -> Option<&Category> {
@@ -311,10 +359,11 @@ impl TxnFacts {
             .map(|(i, a, _)| (i, a))
     }
 
-    /// Money leaving a tax-sheltered account for accounts outside them,
-    /// or as tax withheld (BUD-030): the posting to list it on, and the
-    /// amount. A trade's cash and a Roth conversion stay inside.
-    fn distribution(&self, lk: &Lookups) -> Result<Option<(usize, Money)>> {
+    /// Money leaving a tax-sheltered account for accounts outside them
+    /// or a donor advised fund, or as tax withheld (BUD-030, INV-076): the posting to list it on, the
+    /// category to list it under, and the amount. A trade's cash and a
+    /// Roth conversion stay inside.
+    fn distribution(&self, lk: &Lookups) -> Result<Option<(usize, CategoryId, Money)>> {
         let overflow = || crate::Error::Overflow("report");
         if self.linked_cash().is_some()
             || self
@@ -324,16 +373,19 @@ impl TxnFacts {
         {
             return Ok(None);
         }
-        let Some((source, ..)) = self
+        let Some((source, source_account, _)) = self
             .account_postings()
             .find(|(_, a, p)| lk.sheltered(*a) && p.amount.is_negative())
         else {
             return Ok(None);
         };
+        let Some(category) = lk.distribution_category(source_account) else {
+            return Ok(None);
+        };
         let mut first = None;
         let mut gross = Money::ZERO;
         for (i, a, p) in self.account_postings() {
-            if !lk.sheltered(a) && p.amount > Money::ZERO {
+            if lk.paid_out(source_account, a) && p.amount > Money::ZERO {
                 first = first.or(Some(i));
                 gross = gross.checked_add(p.amount).ok_or_else(overflow)?;
             }
@@ -348,7 +400,7 @@ impl TxnFacts {
                 gross = gross.checked_add(p.amount).ok_or_else(overflow)?;
             }
         }
-        Ok(first.map(|i| (i, gross)))
+        Ok(first.map(|i| (i, category, gross)))
     }
 
     /// The main account (the register the entry was written in): the
@@ -558,6 +610,15 @@ pub(super) fn lines(
             out.extend(conversion_lines(t, inv, s, lk)?);
             continue;
         }
+        // INV-075: a QCD is on 1099-R's QCD line only, never Schedule A.
+        if let Some(inv) = t.inv.as_ref().filter(|i| i.action == InvAction::Qcd) {
+            if want == Want::TaxLines {
+                out.extend(qcd_line(t, inv, s, lk)?);
+            }
+            if by_tax {
+                continue;
+            }
+        }
         let description = t.description(lk);
         let num = t.num();
         let split = t.is_split();
@@ -636,9 +697,7 @@ pub(super) fn lines(
         let cash: Vec<(usize, AccountId)> = t.account_postings().map(|(i, a, _)| (i, a)).collect();
         match want {
             Want::All | Want::Budget => {
-                if let Some(d) = lk.distributions
-                    && let Some((i, gross)) = t.distribution(lk)?
-                {
+                if let Some((i, d, gross)) = t.distribution(lk)? {
                     let p = &t.postings[i];
                     if let Some(a) = p.account
                         && s.account_ok(a)
@@ -803,6 +862,53 @@ fn num_key(num: &str) -> (u8, u64, String) {
         Err(_) => (1, 0, num.to_lowercase()),
     }
 }
+
+/// A QCD's line on the Tax Schedule (INV-075): the amount the charity
+/// received, on 1099-R's "Qualified charitable distrib." line, under its
+/// category. Not income, and not a deduction.
+fn qcd_line(t: &TxnFacts, inv: &Inv, s: &ReportSettings, lk: &Lookups) -> Result<Option<Line>> {
+    if !s.account_ok(inv.account) {
+        return Ok(None);
+    }
+    let Some(tax_line) = lk
+        .tax_lines
+        .iter()
+        .find(|x| x.form == "1099-R" && x.line == QCD_LINE)
+        .map(|x| x.id)
+    else {
+        return Ok(None);
+    };
+    let Some((p, cid)) = t.postings.iter().find_map(|p| p.category.map(|c| (p, c))) else {
+        return Ok(None);
+    };
+    if !tags_ok(s, &t.tags_for(p)) {
+        return Ok(None);
+    }
+    Ok(Some(Line {
+        section: Section::Transfers,
+        target: Target::Category(cid),
+        txn: t.id,
+        line_no: p.line_no,
+        date: t.date,
+        account: inv.account,
+        payee: t.payee,
+        payee_name: t.payee_name.clone(),
+        num: t.num(),
+        description: t.description(lk),
+        memo: t.memo_of(p),
+        category: lk.category_path(cid),
+        tag: lk.tag_names(&t.tags_for(p)),
+        tags: t.tags_for(p),
+        tax_line: Some(tax_line),
+        clr: t.clr(inv.account),
+        cleared: t.cleared(inv.account),
+        split: false,
+        amount: p.amount,
+    }))
+}
+
+/// 1099-R's QCD line (migration 0028).
+const QCD_LINE: &str = "Qualified charitable distrib.";
 
 /// A line's cell for a column ID.
 /// A Roth conversion's tax lines (INV-070), on 1099-R whatever the

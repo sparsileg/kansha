@@ -34,7 +34,7 @@ pub use service::{
     update_entry, void,
 };
 pub(crate) use service::{create_carried, create_with_source};
-pub use warnings::{EntryWarning, entry_warnings};
+pub use warnings::{EntryWarning, entry_warnings, investment_warnings};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};

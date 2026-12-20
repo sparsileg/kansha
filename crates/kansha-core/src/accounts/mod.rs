@@ -33,6 +33,8 @@ text_enum! {
         Retirement401k = "retirement_401k",
         /// Donor advised fund; holds securities, or only cash.
         DonorAdvisedFund = "donor_advised_fund",
+        /// 529 education savings plan; holds plan portfolios, or only cash.
+        Education529 = "education_529",
         OtherAsset = "other_asset",
         OtherLiability = "other_liability",
         /// Loan or mortgage; may hold loan terms (LOAN, §5.4).
@@ -123,6 +125,7 @@ impl AccountType {
                 | AccountType::Hsa
                 | AccountType::Retirement401k
                 | AccountType::DonorAdvisedFund
+                | AccountType::Education529
         )
     }
 
@@ -151,9 +154,10 @@ impl AccountType {
     pub const fn default_tax_treatment(self) -> TaxTreatment {
         match self {
             AccountType::TraditionalIra | AccountType::Retirement401k => TaxTreatment::TaxDeferred,
-            AccountType::RothIra | AccountType::Hsa | AccountType::DonorAdvisedFund => {
-                TaxTreatment::TaxExempt
-            }
+            AccountType::RothIra
+            | AccountType::Hsa
+            | AccountType::DonorAdvisedFund
+            | AccountType::Education529 => TaxTreatment::TaxExempt,
             _ => TaxTreatment::Taxable,
         }
     }
@@ -166,7 +170,9 @@ impl AccountType {
             | AccountType::Cash
             | AccountType::MoneyMarket => AccountGroup::Banking,
             AccountType::CreditCard => AccountGroup::Credit,
-            AccountType::Brokerage | AccountType::DonorAdvisedFund => AccountGroup::Investments,
+            AccountType::Brokerage | AccountType::DonorAdvisedFund | AccountType::Education529 => {
+                AccountGroup::Investments
+            }
             AccountType::TraditionalIra | AccountType::RothIra | AccountType::Retirement401k => {
                 AccountGroup::Retirement
             }
@@ -349,6 +355,16 @@ mod tests {
             AccountType::DonorAdvisedFund.default_tax_treatment(),
             TaxTreatment::TaxExempt
         );
+        // Qualified withdrawals are tax-free (#96).
+        assert_eq!(
+            AccountType::Education529.default_tax_treatment(),
+            TaxTreatment::TaxExempt
+        );
+        assert_eq!(
+            AccountType::Education529.default_group(),
+            AccountGroup::Investments
+        );
+        assert!(AccountType::Education529.is_investment());
         assert_eq!(AccountType::Loan.default_group(), AccountGroup::Liabilities);
         assert_eq!(AccountType::Hsa.default_group(), AccountGroup::Other);
         assert!(

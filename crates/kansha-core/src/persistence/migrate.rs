@@ -183,6 +183,18 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0026_spending_card_rows_by.sql"),
         foreign_keys_off: false,
     },
+    Migration {
+        version: 27,
+        description: "529 account type and education distributions",
+        sql: include_str!("migrations/0027_education_529.sql"),
+        foreign_keys_off: true,
+    },
+    Migration {
+        version: 28,
+        description: "qualified charitable distributions",
+        sql: include_str!("migrations/0028_qcd.sql"),
+        foreign_keys_off: true,
+    },
 ];
 
 /// The newest schema version this build understands.

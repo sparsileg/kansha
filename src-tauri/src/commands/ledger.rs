@@ -147,8 +147,18 @@ pub fn entry_warnings(
 }
 
 fn resolve_payee(tx: &Tx<'_>, entry: &mut Entry, name: Option<&str>) -> kansha_core::Result<()> {
+    name_payee(tx, &mut entry.payee, name)
+}
+
+/// Set `payee` from a typed `name`, adding it to the payee list if new;
+/// an empty name clears it, and `None` leaves it as it is.
+pub(crate) fn name_payee(
+    tx: &Tx<'_>,
+    payee: &mut Option<kansha_core::categories::PayeeId>,
+    name: Option<&str>,
+) -> kansha_core::Result<()> {
     if let Some(name) = name {
-        entry.payee = if name.trim().is_empty() {
+        *payee = if name.trim().is_empty() {
             None
         } else {
             let name = kansha_core::settings::tidy_name(tx.conn(), name)?;

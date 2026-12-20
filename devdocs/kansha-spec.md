@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.136 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.140 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-11                                                                                                                                                       |
+| **Last updated**     | 2026-12-19                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -121,6 +121,10 @@ Once Stan accepts a recommendation, its tag changes from [R] to [S].
   split payments and add its reminder (§5.4, LOAN; 0.7.93). Add account
   type Donor Advised Fund (DAF): an investment account that holds
   securities or only cash, in the Investments group (migration 0007).
+  Add account type 529 education savings (`education_529`; 0.7.137,
+  #96): an investment account that holds plan portfolios or only cash,
+  in the Investments group (migration 0027). Its beneficiary goes in
+  the description or notes.
 
 - **ACCT-030** [1.0][S] Each account has a **tax treatment** of
   Taxable, Tax-Deferred, or Tax-Exempt, defaulted by type:
@@ -129,6 +133,8 @@ Once Stan accepts a recommendation, its tag changes from [R] to [S].
   - Roth IRA, HSA (qualified use) → Tax-Exempt
   - Donor Advised Fund → Tax-Exempt (0.7.79): its income and grants
     are not the donor's for tax; the deduction is the contribution
+  - 529 education savings → Tax-Exempt (0.7.137): qualified
+    withdrawals are tax-free
   - All others → Taxable
   
   > **Correction to original notes:** the draft listed Roth IRA as
@@ -149,7 +155,7 @@ Once Stan accepts a recommendation, its tag changes from [R] to [S].
 - **ACCT-120** [1.0][S] Credit Card additional attributes: credit
   limit.
 - **ACCT-130** [1.0][S] Investment accounts (Brokerage, IRA, Roth,
-  HSA, 401(k)) additional attributes: account subtype, cash handling
+  HSA, 401(k), DAF, 529) additional attributes: account subtype, cash handling
   mode (see INV-300).
 - **ACCT-140** [1.0][S] Other Asset additional attributes: asset
   subtype (house, vehicle, other), optional link to an associated
@@ -349,7 +355,9 @@ splits into principal and interest and drive the payment reminder
   Schedule A, B, …; built-in list, migration 0003). An account maps
   transfers out of it and transfers into it to a line each (an IRA
   distribution to 1099-R). Schedule D comes from lot disposals, not a
-  category. A Roth conversion (INV-070) goes to 1099-R by itself.
+  category. A Roth conversion (INV-070) goes to 1099-R by itself, and
+  a QCD (INV-075) to 1099-R Qualified charitable distrib. (0.7.140,
+  migration 0028).
   Forms list as Quicken lists them (0.7.6, migration 0010): Form 1040,
   Schedule A, Schedule B, Schedule D, 1099-DIV, W-2, SSA-1099, 1099-R,
   1099-G, 1099-SA, Form 8889. Quicken's tax codes (the QIF category
@@ -359,7 +367,9 @@ splits into principal and interest and drive the payment reminder
   income and transfers (Dividends, Interest, Capital Gains
   Distributions, Realized Gain/Loss, Investment Fees) that cannot be
   deleted. Retirement Distributions (0.7.120, migration 0023) is one
-  too; reports list distributions under it (CAT-065).
+  too; reports list distributions under it (CAT-065). Education
+  Distributions (0.7.137, migration 0027) is one too, for
+  distributions from a 529.
 - **CAT-065** [1.0][S] A **sheltered account** is one whose tax
   treatment is tax-deferred or tax-exempt, or a cash account linked
   only to such accounts (0.7.120). Its money is not the owner's to
@@ -372,11 +382,17 @@ splits into principal and interest and drive the payment reminder
      gain. Dividends and other income stay in reports (budgets: BUD-030).
   2. Money leaving a sheltered account for a non-sheltered one, or as
      tax withheld, is a **distribution**: Income, under Retirement
-     Distributions, on the date it moved, in place of the transfer lines.
+     Distributions (from a 529, or a cash account linked only to 529s:
+     Education Distributions; 0.7.137), on the date it moved, in place
+     of the transfer lines.
      It is listed under the account the money reached (tax withheld:
      under the sheltered account). Tax withheld also stays an expense.
      A trade's linked cash, a Roth conversion, money between sheltered
-     accounts, and shares moved in kind are not distributions. Tax
+     accounts, and shares moved in kind are not distributions, except
+     that cash to a donor advised fund (or a cash account linked only
+     to DAFs) from a sheltered account that is not a DAF is one
+     (INV-076, 0.7.140). A QCD (INV-075) is not: it is the charity
+     category's expense. Tax
      reports are unchanged: they still count the transfer by its tax
      line (CAT-050).
 
@@ -991,6 +1007,7 @@ common patterns.
   | Tax withholding (federal/foreign)             | none                         | −                                       | Recorded for tax reporting                                |
   | Miscellaneous income/expense [R]              | none                         | ±                                       | Categorized                                               |
   | Roth conversion (INV-070)                     | − here, + Roth IRA (in kind) | − tax withheld (and the value, in cash) | New Roth lot at value; 1099-R distribution                |
+  | QCD (INV-075)                                 | none                         | −                                       | Charity category; 1099-R Qualified charitable distrib.    |
   
   A dividend names the security that paid it, or none when the
   account's cash paid it (a settlement fund, 0.7.8), as interest may.
@@ -1059,6 +1076,32 @@ common patterns.
   (0.7.28).
   The registers show Roth conversion in the IRA and Conversion in in
   the Roth IRA.
+
+- **INV-075** [1.0][S] **Qualified charitable distribution** (built,
+  0.7.140, #98, migration 0028): action QCD, entered only in a
+  traditional IRA. Cash only: no security or shares, no tax withheld.
+  The money goes from the IRA's cash (or its linked cash) straight to
+  a category (Charity), never an account, so it cannot go to a donor
+  advised fund. The charity is the transaction's payee (optional; a
+  new name joins the payee list, and a known payee's default category
+  fills an empty category); no other investment action takes a payee.
+  The investment register shows it in the Security column. Reports: Charity spending, as any gift
+  (Income/Expense, budgets); not Retirement Distributions income. Tax
+  Schedule: on 1099-R Qualified charitable distrib. (new built-in
+  line), never on Schedule A, whatever the category's tax line; the
+  Tax Summary leaves it out of its sections. Performance counts it as
+  money out. Not checked: the owner's age (70½), the yearly limit.
+
+- **INV-076** [1.0][S] **Retirement to DAF** (built, 0.7.140, #99):
+  money from a traditional IRA, Roth IRA, 401(k), or HSA (or a cash
+  account linked only to one kind of them) to a donor advised fund (or
+  a cash account linked only to DAFs) is a taxable distribution, not a
+  QCD. Saving one asks first, in the register and in the investment
+  form (warning `retirement_to_daf`; Cash out, Cash in, Shares removed
+  to an account, Transfer shares); it is not refused. Reports count
+  cash moved so as a distribution (CAT-065 rule 2); the Tax Schedule
+  counts it by the source account's transfer tax line (CAT-050).
+  Shares moved in kind are warned about but not counted.
 
 - **INV-080** [1.0][S] **Export CSV…** (built, 0.7.126, #65) on an
   investment account's gear menu writes the register's transactions
@@ -1257,7 +1300,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
 
 - **MIG-010** [1.0][S] Import income/expense history (banking, cash,
   credit card, other asset and liability accounts) from a Quicken
-  whole-file QIF export (File > Import…). A per-account QIF also
+  whole-file QIF export (File > Import QIF…). A per-account QIF also
   imports (its records go to an account named after the file), for
   trials.
 - **MIG-020** [1.0][S] Import the category list, including hierarchy
@@ -1304,7 +1347,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   (same date, opposite amounts, each naming the other) and imported
   once. Rules in §18 (import rules).
 - **MIG-080** [1.0][S] Each import commit is atomic and tagged with an
-  import batch ID; a whole batch can be rolled back (File > Import… >
+  import batch ID; a whole batch can be rolled back (File > Import QIF… >
   Past imports…). A record that cannot be imported stops the whole
   import unless the user chooses to leave such records out; they are
   then listed. Both an import and a rollback back up the book first.
@@ -1383,7 +1426,147 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   from the command line or a phone (CLI-040), so a purchase entered
   on the road is not entered again from the statement. Includes
   payee renaming rules for imported names (formerly PAY-040). Not in
-  1.0.0 (#57).
+  1.0.0 (#57), except Vanguard's transaction CSV (MIG-205).
+- **MIG-205** [1.0][S] **Vanguard transaction download** (#97, a
+  first piece of MIG-200): File > Import Vanguard… takes Vanguard's
+  transaction CSV (`OfxDownload.csv`; CSV despite the name) and adds
+  its transactions to investment registers, leaving out what is
+  already there. One file may hold several accounts; several files
+  may be chosen at once and are one import. Through the staging area
+  (MIG-040): preview, test import, commit as one batch (MIG-080),
+  archive (MIG-170).
+  - *File.* Two parts separated by empty rows, each found by its
+    header: holdings (`Account Number, Investment Name, Symbol,
+    Shares, Share Price, Total Value`) and transactions (`Account
+    Number, Trade Date, Settlement Date, Transaction Type,
+    Transaction Description, Investment Name, Symbol, Shares, Share
+    Price, Principal Amount, Commissions and Fees, Net Amount,
+    Accrued Interest, Account Type`). Dates ISO; numbers read as
+    decimal text, never floats. Rows need not be in date order. A
+    file with other headers is refused.
+  - *Accounts.* Any book: each Vanguard account number goes to the
+    investment account whose account number (ACCT-100) has the same
+    digits. One with no match is mapped to an investment account or
+    skipped in the preview, and the account number is not changed.
+  - *Securities.* By ticker; an unknown ticker is mapped to a
+    security or created (ticker, name, type) in the preview.
+  - *Money market.* In an account that holds money market funds as
+    cash (INV-050), the settlement fund (`VMFXX`) is the account's
+    cash: its dividends are Dividends to cash, its Reinvestment rows
+    (no shares) and Sweep in / Sweep out rows are left out. In an
+    account that holds them as a security, `VMFXX` is a fund like any
+    other, and the holdings line `VANGUARD CASH DEPOSIT` (symbol
+    `null`) is the cash.
+  - *Amounts.* Shares and Net Amount are taken as given; Vanguard
+    rounds price to 2 places and shares to 3, so shares × price is
+    often a few cents off. Price is worked out from them (six places,
+    half-even, as INV-030), with Commissions and Fees as the
+    commission (Principal Amount is already net of it). A row is
+    listed when the gap is more than the rounding of the shown shares
+    and price explains.
+  - *Mapping.*
+
+    | Vanguard type | Kansha |
+    |---|---|
+    | Dividend + Reinvestment of the same fund and amount | Reinvest dividend on the Reinvestment's date |
+    | Dividend alone | Dividend to cash |
+    | Buy, Buy (exchange) | Buy |
+    | Sell, Sell (exchange) | Sell, lots by the account's lot method |
+    | Contribution, Funds Received | Transfer cash in from the money source |
+    | Withdrawal | Transfer cash out to the money source |
+    | Sweep in, Sweep out | Left out (money market held as cash) |
+    | Transfer (Outgoing) (shares, no amount) | Gift of shares (INV-060), or chosen per row: Transfer shares out to an account in the book (LOT-140) |
+    | Conversion (outgoing) (shares and value) | Roth conversion in kind (INV-070) into the conversion target |
+    | Conversion (incoming) | The other side of a conversion: matched, not imported again |
+
+    The Reinvestment of a pair may be dated after its Dividend (the
+    Dividend's settlement date); the pair is the same fund and
+    amount, the Reinvestment dated from the Dividend's trade date to
+    its settlement date. An unpaired Reinvestment or any other type
+    stops the preview, listed by line ("unknown type X"); nothing is
+    guessed. A Conversion (incoming) whose outgoing side is in
+    neither the book nor the import is left out with a warning
+    (import the traditional IRA's file too). Capital gain distributions, IRA distributions, and tax
+    withheld are added when a file shows Vanguard's names for them.
+  - *Gift of shares.* A Transfer (Outgoing) with no match is a gift
+    by default (Shares removed, INV-060), as the guide's "Give Shares
+    to Charity": cash does not change; a DAF kept in the book is
+    updated by hand, as before. The row has no value, so the preview
+    asks for the price per share (fair market value on the receipt),
+    filled from the price list for that day if it has one and marked
+    to check; and for Given to, filled with a category named
+    Charity:Noncash if the book has one. Without a price it cannot be
+    imported.
+  - *Lots.* The file does not say which lots a Sell or a gift used.
+    They are taken by the account's lot method; where that method is
+    specific identification they are taken first in, first out, and
+    the preview and the result list those Sells and gifts, to choose
+    lots by editing each one (as for any investment transaction).
+  - *Dates.* Vanguard's trade dates are kept. A Buy placed before
+    the contribution that pays for it settles takes cash below zero
+    for those days; it is allowed (INV-310), and the preview names
+    the days ("cash below zero 2026-02-24 to 2026-02-25").
+  - *Money source.* The file does not say where money came from or
+    went (`CASH` is the settlement fund). Each investment account
+    remembers a money source (a setting,
+    `import.vanguard.source.<account id>`, saved with the import), asked
+    the first time a file needs it:
+    an account in the book (a transfer; checking, savings, cash, or
+    money market) or a category (money from outside the book, e.g. a
+    gift; the giver's book records its own side). It serves
+    contributions, deposits, and withdrawals; money leaving a
+    retirement account this way is a distribution (CAT-065). The
+    preview shows it on each row and can change it for one row.
+  - *Conversion target.* The Roth IRA a traditional IRA converts
+    into: the book's only Roth IRA, else chosen in the preview and
+    remembered (setting `import.vanguard.roth.<account id>`). The value is Net Amount; no tax withheld unless the
+    file shows it. When both sides are in the import, or one is
+    already in the register, it is one conversion.
+  - *Start date.* Each account has a start date in the preview:
+    rows dated before it are left out and counted, so history entered
+    in another shape (a Cash out on the dividend's date for the
+    dividend's amount, where Vanguard's withdrawal follows days later
+    with the interest in it) is not imported again. It defaults to
+    the date of the newest transaction already in the account (that
+    day still checked for duplicates), or none for an account with no
+    transactions; it can be changed or cleared.
+  - *Duplicates.* A row is already there when the register holds a
+    transaction of the same account, kind, and security, matching
+    as follows, from any origin: typed, QIF, command line, a
+    transfer or conversion entered from the other side, an earlier
+    import.
+    1. *Date:* the same, or within 5 days (a dividend entered on
+       the fund's month-end date, an exchange on its settlement
+       date); a match by a different date says so in the preview.
+    2. *Totals:* rows of the same account, kind, security, and date
+       match one register entry equal to their total (a buy of
+       174,000 entered once for two of 114,000 and 60,000).
+    3. *Shares:* equal when they differ by less than one unit of the
+       fewer decimal places of the two, each counted as at least two
+       (91.19 against 91.195, 10 against 10.004; not 2 against 2.5).
+    4. *Amount:* exact cents.
+    5. *Kind,* matched loosely where Kansha has several ways to
+       enter one thing: a Transfer (Outgoing) matches Shares
+       removed or Transfer shares out; a Reinvest dividend matches a
+       Dividend and a Buy of the same amount on the same day; a
+       money market Dividend to cash matches a Reinvest dividend
+       with no security.
+
+    Counted: two such rows and one register entry add one. Those are
+    left out and counted. Near matches (the same but for shares
+    beyond rounding, or an amount off by the commission) are listed
+    to import or leave out, never left out silently.
+  - *Status.* Imported transactions are cleared (`c`); a transfer's
+    other side is left as it is entered.
+  - *Prices.* The holdings' share prices are not imported.
+  - *Check.* The test import and the result compare, per account,
+    shares of each fund and the cash with the holdings part, marking
+    each difference (MIG-100).
+  - *Rollback.* Past imports… rolls the whole batch back, every
+    account at once, after a backup (MIG-080): transfers and
+    conversions on both sides, lots by the lot engine, securities
+    created unless used since. Refused once a posting of the batch
+    is reconciled.
 
 ### 12. Reports and Insights (RPT, CARD, INS)
 
@@ -3592,7 +3775,9 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   2026-11-16). Exception: issues #71–#77 (Reconcile dates and
   buttons, the Calendar day dialog closing, the split line that
   follows, the first split line category, payee completion replacing
-  QuickFill) go in as 0.96.0 (Stan, 2026-12-10). Fixes to how
+  QuickFill) go in as 0.96.0 (Stan, 2026-12-10). Exception: the
+  Vanguard transaction import (MIG-205, #97) goes in before 1.0.0
+  (Stan, 2026-12-19). Fixes to how
   releases are built and downloaded also go in at once (Stan,
   2026-11-04).
 - Database schema has its own version number; migrations run
@@ -3729,6 +3914,10 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.140 | 2026-12-20 | INV-075 QCD (#98): action `qcd`, traditional IRA only, to a category; 1099-R Qualified charitable distrib. on the Tax Schedule, not Schedule A; Charity spending in reports. INV-076 (#99): money from a retirement account to a DAF asks first and counts as a distribution (CAT-065 rule 2). CAT-050, CAT-065, action table updated. **Schema change:** migration 0028 (`investment_txn` action `qcd`; tax line). **API change:** `InvAction::Qcd`, `EntryWarning::RetirementToDaf`, command `inv_warnings`; `InvInput.payee` and `InvRegisterRow.payee`; `inv_create` and `inv_update` take `payee_name`. |
+| 0.7.139 | 2026-12-19 | MIG-205 built (#97): an unpaired Conversion (incoming) is left out with a warning, not an error; shares equal within one unit of the fewer places, each side counted as at least two; lots first in, first out where the method is specific identification, listed to choose; start date none for an empty account. Money source and conversion target kept as settings (`import.vanguard.source.<id>`, `import.vanguard.roth.<id>`): no schema change. **API change:** `pick_vanguard_files`, `vanguard_open`, `vanguard_preview`, `vanguard_run`, `vanguard_cancel`. Guide: Investments > Import from Vanguard. |
+| 0.7.138 | 2026-12-19 | MIG-205 (new, #97, from five Vanguard downloads): Vanguard transaction CSV import into investment accounts of any book, by account number, one or more files as one import. Dividend + Reinvestment as one Reinvest dividend on the Reinvestment's date (it may follow the Dividend's trade date); Buy and Sell, exchanges included; Contribution, Funds Received, Withdrawal as transfers with a money source remembered per account (an account in the book or a category); Transfer (Outgoing) of shares as a gift (INV-060, Given to Charity:Noncash, price typed or from the price list) or a share transfer chosen per row; lots by the account's method, Sells and gifts listed to choose lots where it is specific identification; Conversion (outgoing/incoming) as one Roth conversion in kind (INV-070) into a conversion target; the money market as cash or a fund by INV-050, sweeps left out. Shares and Net Amount taken as given, price worked out, commission already in Principal; Vanguard's trade dates kept, cash below zero named; a start date per account (default: the newest transaction already there), rows before it left out; duplicates against the register from any origin, counted: dates within 5 days, same-day rows matching one entry of their total, shares equal when rounded to the fewer places, kinds matched loosely (a money market dividend matches a Reinvest dividend with no security); near matches listed; imported cleared; holdings prices not imported; holdings compared after the test import; batch rollback across all accounts. File > Import… renamed Import QIF… (MIG-010, MIG-080, guide, UI conventions); the new import is File > Import Vanguard…. MIG-200: Vanguard CSV comes out of [Later]. §21: the freeze lifted for MIG-205. Not built yet. **Schema change (when built):** money source and conversion target per account. **API change (when built):** import commands for the new file kind. |
+| 0.7.137 | 2026-12-19 | ACCT-020 (#96): account type 529 education savings (`education_529`), an investment account in the Investments group; ACCT-030: defaults to Tax-Exempt; ACCT-130 lists DAF and 529. CAT-060: Education Distributions built in; CAT-065: a distribution from a 529, or a cash account linked only to 529s, is listed under it in place of Retirement Distributions. Guide: Accounts, Investments, Reports, Budgets. **Schema change:** migration 0027 (account type `education_529`; the account table rebuilt with foreign keys off; category Education Distributions, or a book's top-level income category of that name taken up). **API change:** `AccountType` gains `education_529`; `SystemCategory` gains `education_distributions`. |
 | 0.7.136 | 2026-12-11 | CONVENTIONS §3 amended for the tax planner (`devdocs/tax-module-spec.md` 0.2, post-1.0.0): financial logic may live in `kansha-tax` as well as `kansha-core`, neither with a Tauri dependency; tax law lives in tax packs (TOML plus sandboxed Rhai scripts); pack signatures checked with `ed25519-dalek`. Workspace dependencies `rhai` 1.27.0 and `ed25519-dalek` 3.0.0 added, unused until the tax crate exists. No schema change. No API change. |
 | 0.7.135 | 2026-12-10 | INT-030: the Integrity check window shows the change history's size (entries, bytes, share of the book), measured with SQLite's `dbstat`. No schema change. **API change:** `IntegrityReport` gains `size` (new type `HistorySize`). |
 | 0.7.134 | 2026-12-10 | UI-048, UI-050 (#86): F1 and the new Help > Help for this screen show a help popup with the guide section for where you are, over whatever is open; under a dialog, the dialog's section (Modal `help`), the dialog staying open. Links move within it; Escape or F1 again leaves all as it was; Open in the User's Guide goes to the Guide view. Help > User's Guide loses F1. Guide: new section "Search Every Account" for the Search screen. The #93 guide window was built and withdrawn (NVIDIA + Wayland rendering; deferred). No schema change. No API change. |

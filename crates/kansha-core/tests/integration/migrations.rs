@@ -113,8 +113,9 @@ fn migration_0001_seeds_system_categories() {
             |r| r.get(0),
         )
         .unwrap();
-    // Eleven from 0001; Retirement Distributions from 0023.
-    assert_eq!(n, 12);
+    // Eleven from 0001; Retirement Distributions from 0023; Education
+    // Distributions from 0027.
+    assert_eq!(n, 13);
     assert_eq!(count(&db, "audit_log"), 0);
 }
 
@@ -657,7 +658,11 @@ fn migration_0008_drops_tithing_purges_price_audit_and_accepts_true_ups() {
     assert_eq!(rows(&db, disp), disp_before);
     let cat_after = rows(&db, cat);
     assert_eq!(cat_after[..cat_before.len()], cat_before);
-    assert_eq!(cat_after.len(), cat_before.len() + 1, "0023 adds one");
+    assert_eq!(
+        cat_after.len(),
+        cat_before.len() + 2,
+        "0023 and 0027 add one each"
+    );
     assert_eq!(count(&db, "audit_log"), audits - 2);
     let c = db.conn();
     let price_audits: i64 = c
@@ -787,9 +792,12 @@ fn migration_0010_accepts_roth_conversions_and_orders_forms_as_quicken() {
 
     assert_eq!(db.migrate(&clock).unwrap(), LATEST_VERSION);
     assert_eq!(rows(&db, inv), before);
+    // 0028 adds 1099-R's QCD line.
+    let mut lines_want = lines_before;
+    lines_want.push("1099-RQualified charitable distrib.".into());
     assert_eq!(
         rows(&db, "SELECT form || line FROM tax_line ORDER BY id"),
-        lines_before
+        lines_want
     );
     // Forms by their first line, as Quicken lists them; lines keep their
     // order within a form.
@@ -816,9 +824,10 @@ fn migration_0010_accepts_roth_conversions_and_orders_forms_as_quicken() {
         rows(
             &db,
             "SELECT line FROM tax_line WHERE form = '1099-R' ORDER BY sort_order"
-        )[..3],
+        )[..4],
         [
             "Total IRA taxable distrib.",
+            "Qualified charitable distrib.",
             "IRA federal tax withheld",
             "IRA state tax withheld"
         ]
@@ -1615,4 +1624,69 @@ fn migration_0026_gives_every_spending_card_rows_by_category() {
             .is_err(),
         "only category or tag"
     );
+}
+
+#[test]
+fn migration_0027_accepts_529_accounts_and_adds_education_distributions() {
+    let clock = clock();
+    let mut db = Db::open_in_memory_at(&clock, 26).unwrap();
+    let c = db.conn();
+    c.execute_batch(
+        "INSERT INTO account (name, type, account_group, tax_treatment, created_at)
+             VALUES ('Savings', 'savings', 'banking', 'taxable', '2026-06-30T12:00:00Z');
+         INSERT INTO account (name, type, account_group, tax_treatment, cash_mode,
+                 linked_cash_account_id, mmf_mode, default_lot_method, created_at)
+             VALUES ('Giving', 'donor_advised_fund', 'investments', 'tax_exempt', 'linked',
+                 1, 'cash', 'fifo', '2026-06-30T12:00:00Z');
+         INSERT INTO category (id, kind, name, created_at)
+             VALUES (900, 'income', 'Education Distributions', '2026-06-30T12:00:00Z');",
+    )
+    .unwrap();
+    let plan = "INSERT INTO account (name, type, account_group, tax_treatment, cash_mode,
+             mmf_mode, default_lot_method, created_at)
+         VALUES ('529 Plan', 'education_529', 'investments', 'tax_exempt',
+             'internal', 'cash', 'average', '2026-06-30T12:00:00Z')";
+    assert!(c.execute(plan, []).is_err());
+    assert_eq!(db.migrate(&clock).unwrap(), LATEST_VERSION);
+    let c = db.conn();
+    assert_eq!(count(&db, "account"), 2);
+    let linked: i64 = c
+        .query_row(
+            "SELECT linked_cash_account_id FROM account WHERE name = 'Giving'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked, 1, "rows and links kept");
+    c.execute(plan, []).unwrap();
+    // An investment type must say how cash is held.
+    assert!(
+        c.execute(
+            "INSERT INTO account (name, type, account_group, tax_treatment, created_at)
+             VALUES ('Bad', 'education_529', 'investments', 'tax_exempt', '2026-06-30T12:00:00Z')",
+            [],
+        )
+        .is_err()
+    );
+    // The book's income category of that name becomes the built-in one.
+    let id: i64 = c
+        .query_row(
+            "SELECT id FROM category WHERE system_key = 'education_distributions'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(id, 900);
+
+    let mut fresh = Db::open_in_memory_at(&clock, 26).unwrap();
+    assert_eq!(fresh.migrate(&clock).unwrap(), LATEST_VERSION);
+    let name: String = fresh
+        .conn()
+        .query_row(
+            "SELECT name FROM category WHERE system_key = 'education_distributions'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(name, "Education Distributions");
 }

@@ -60,6 +60,9 @@ export function runAction(id: string): void {
       case "file.import":
         dialogState.qifImport = true;
         break;
+      case "file.import_vanguard":
+        dialogState.vanguardImport = true;
+        break;
       case "file.import_entries":
         void entriesState.importFile();
         break;

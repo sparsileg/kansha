@@ -553,12 +553,19 @@ export const commands = {
 	invRegister: (account: AccountId) => typedError<InvRegister, IpcError>(__TAURI_INVOKE("inv_register", { account })),
 	/**  The stored transaction as an input, to edit and send back. */
 	invInput: (txn: TxnId) => typedError<InvInput, IpcError>(__TAURI_INVOKE("inv_input", { txn })),
-	invCreate: (input: InvInput) => typedError<TxnId, IpcError>(__TAURI_INVOKE("inv_create", { input })),
+	/**  What to confirm before saving `input` (INV-076). */
+	invWarnings: (input: InvInput) => typedError<EntryWarning[], IpcError>(__TAURI_INVOKE("inv_warnings", { input })),
+	/**
+	 *  Save a new investment transaction. `payee_name` (a QCD's charity,
+	 *  INV-075) sets the payee, adding it to the list if new.
+	 */
+	invCreate: (input: InvInput, payeeName: string | null) => typedError<TxnId, IpcError>(__TAURI_INVOKE("inv_create", { input, payeeName })),
 	/**
 	 *  Replace an investment transaction; a reconciled cash posting fails
-	 *  with `confirmation_required` until `confirmed`.
+	 *  with `confirmation_required` until `confirmed`. `payee_name` (a QCD's
+	 *  charity, INV-075) works as in [`inv_create`].
 	 */
-	invUpdate: (txn: TxnId, input: InvInput, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("inv_update", { txn, input, confirmed })),
+	invUpdate: (txn: TxnId, input: InvInput, payeeName: string | null, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("inv_update", { txn, input, payeeName, confirmed })),
 	invDelete: (txn: TxnId, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("inv_delete", { txn, confirmed })),
 	/**
 	 *  Shares × price ± commission for the entry form; the UI does no money
@@ -660,6 +667,22 @@ export const commands = {
 	importBatches: () => typedError<ImportBatch[], IpcError>(__TAURI_INVOKE("import_batches")),
 	/**  Roll a committed import back (MIG-080), after a backup. */
 	importRollback: (batch: number) => typedError<RollbackResult, IpcError>(__TAURI_INVOKE("import_rollback", { batch })),
+	/**  Choose one or more Vanguard transaction downloads (CSV). */
+	pickVanguardFiles: (start: string | null) => __TAURI_INVOKE<string[]>("pick_vanguard_files", { start }),
+	/**
+	 *  Read and stage Vanguard files; their preview with the defaults
+	 *  (MIG-205).
+	 */
+	vanguardOpen: (paths: string[]) => typedError<VgPreview, IpcError>(__TAURI_INVOKE("vanguard_open", { paths })),
+	/**  The staged Vanguard files' preview with these answers. */
+	vanguardPreview: (options: VanguardOptions) => typedError<VgPreview, IpcError>(__TAURI_INVOKE("vanguard_preview", { options })),
+	/**
+	 *  Import the staged Vanguard files as one batch, or with `dry_run` try
+	 *  it and roll it back. A real run backs up first and keeps an
+	 *  encrypted copy of each file.
+	 */
+	vanguardRun: (options: VanguardOptions, dryRun: boolean) => typedError<VgResult, IpcError>(__TAURI_INVOKE("vanguard_run", { options, dryRun })),
+	vanguardCancel: () => typedError<null, IpcError>(__TAURI_INVOKE("vanguard_cancel")),
 	/**  A report's standard settings. */
 	reportDefaults: (kind: ReportKind) => __TAURI_INVOKE<ReportSettings>("report_defaults", { kind }),
 	/**  The columns a report can show, for the Customize dialog. */
@@ -898,7 +921,9 @@ export type AccountType = "checking" | "savings" | "credit_card" | "cash" | "mon
 /**  401(k)/403(b). */
 "retirement_401k" | 
 /**  Donor advised fund; holds securities, or only cash. */
-"donor_advised_fund" | "other_asset" | "other_liability" | 
+"donor_advised_fund" | 
+/**  529 education savings plan; holds plan portfolios, or only cash. */
+"education_529" | "other_asset" | "other_liability" | 
 /**  Loan or mortgage; may hold loan terms (LOAN, §5.4). */
 "loan";
 
@@ -1717,7 +1742,12 @@ export type EntryWarning =
  *  A line, split lines included, is in the top-level Uncategorized
  *  category.
  */
-"uncategorized";
+"uncategorized" | 
+/**
+ *  Money from an IRA, 401(k), HSA, or Roth IRA to a donor advised
+ *  fund: a taxable distribution, and never a QCD (INV-076).
+ */
+"retirement_to_daf";
 
 export type ErrorKind = 
 /**  The request broke a domain rule; show the message. */
@@ -2227,7 +2257,12 @@ export type InvAction = "buy" | "sell" | "dividend" | "interest" | "reinvest_div
  *  Roth conversion (INV-070): cash, or shares in kind, from a
  *  traditional IRA or 401(k) into a Roth IRA (`to_account`).
  */
-"roth_conversion";
+"roth_conversion" | 
+/**
+ *  Qualified charitable distribution (INV-075): cash from a
+ *  traditional IRA straight to a charity (a category).
+ */
+"qcd";
 
 /**
  *  An investment transaction to be written (INV-010, INV-020). Fields an
@@ -2276,6 +2311,8 @@ export type InvInput = {
 	 *  withheld from it; `None` is all zero.
 	 */
 	conversion?: ConversionTax | null,
+	/**  QCD only (INV-075): the charity. */
+	payee?: PayeeId | null,
 };
 
 /**  An investment account's register. */
@@ -2322,6 +2359,8 @@ export type InvRegisterRow = {
 	other_account: AccountId | null,
 	/**  A category the cash came from or went to (cash in/out, misc). */
 	other_category: CategoryId | null,
+	/**  The payee: a QCD's charity (INV-075). */
+	payee: PayeeId | null,
 	/**  Shares arriving here from another account. */
 	incoming: boolean,
 	/**  Dated after today (REG-070). */
@@ -3416,6 +3455,17 @@ export type RowKind =
 /**  The closing total of the whole report. */
 "total";
 
+export type RowShareOut = {
+	row: number,
+	choice: ShareOutChoice,
+};
+
+/**  One row's money source, instead of its account's. */
+export type RowSource = {
+	row: number,
+	source: Target,
+};
+
 /**  What was generated. */
 export type SampleSummary = {
 	accounts: number,
@@ -3816,6 +3866,13 @@ export type Settings = {
 	entry_sound: boolean,
 };
 
+/**  What a Transfer (Outgoing) of shares becomes. */
+export type ShareOutChoice = 
+/**  Shares removed (INV-060): price per share and Given to. */
+{ kind: "gift"; price: string | null; to: Target | null } | 
+/**  Transfer shares out to another investment account (LOT-140). */
+{ kind: "transfer"; to: AccountId };
+
 /**  One spending card. */
 export type SpendingCard = {
 	id: SpendingCardId,
@@ -3920,7 +3977,7 @@ export type Summary = {
 };
 
 /**
- *  Built-in categories seeded by migrations 0001 and 0023 (CAT-060,
+ *  Built-in categories seeded by migrations 0001, 0023, and 0027 (CAT-060,
  *  RCN-040).
  */
 export type SystemCategory = "dividends" | "interest" | "cg_dist_short" | "cg_dist_long" | "realized_gain" | "investment_income" | "investment_fees" | "investment_expense" | "tax_withheld" | "balance_adjustment" | "opening_balance" | 
@@ -3928,7 +3985,12 @@ export type SystemCategory = "dividends" | "interest" | "cg_dist_short" | "cg_di
  *  Listed by reports for money leaving a tax-sheltered account
  *  (BUD-030); it is a transfer in the ledger.
  */
-"retirement_distributions";
+"retirement_distributions" | 
+/**
+ *  As Retirement Distributions, for money leaving a 529 account
+ *  (CAT-065, #96).
+ */
+"education_distributions";
 
 /**  A stored tag. */
 export type Tag = {
@@ -4074,6 +4136,32 @@ export type Usage = {
 };
 
 /**
+ *  The preview's answers. Anything left out gets its default, which the
+ *  preview shows.
+ */
+export type VanguardOptions = {
+	/**  By Vanguard account number. */
+	accounts: { [key in string]: VgAccountChoice },
+	/**  By ticker (upper case). */
+	securities: { [key in string]: SecurityChoice },
+	/**  By account number; `null` is no start date. */
+	start_dates: { [key in string]: string | null },
+	/**  Money source by account number. */
+	sources: { [key in string]: Target },
+	row_sources: RowSource[],
+	/**  Conversion target by account number. */
+	roth: { [key in string]: AccountId },
+	share_outs: RowShareOut[],
+	/**  Near matches to import after all, by row id. */
+	import_near: number[],
+	/**
+	 *  Import the rest when some rows cannot be imported (they are
+	 *  listed). A mapping problem (no line) always stops the import.
+	 */
+	skip_errors: boolean,
+};
+
+/**
  *  Verify backup… (BAK-080): decrypt with the passphrase and run the
  *  integrity check. A clean result is recorded in the open book.
  */
@@ -4096,6 +4184,182 @@ export type VerifyResult_Serialize = {
 	manifest: Manifest_Serialize,
 	integrity: IntegrityReport,
 };
+
+/**
+ *  Where a Vanguard account goes: an investment account of the book, or
+ *  nowhere.
+ */
+export type VgAccountChoice = { kind: "skip" } | { kind: "existing"; id: AccountId };
+
+export type VgAccountPreview = {
+	number: string,
+	choice: VgAccountChoice,
+	/**  The Kansha account's name, when mapped. */
+	name: string | null,
+	rows: number,
+	first_date: string | null,
+	last_date: string | null,
+	start_date: string | null,
+	/**  The newest transaction already in the account. */
+	default_start: string | null,
+	/**  Money market funds are held as cash (INV-050). */
+	mmf_cash: boolean,
+	source: Target | null,
+	/**  Rows to import move cash in or out. */
+	source_needed: boolean,
+	roth: AccountId | null,
+	/**  Rows to import convert to a Roth IRA. */
+	roth_needed: boolean,
+	new: number,
+	duplicates: number,
+	near: number,
+	before_start: number,
+	left_out: number,
+};
+
+/**  An account's cash: the holdings part against the book. */
+export type VgCashCheck = {
+	account: AccountId,
+	number: string,
+	file: string,
+	book: string,
+	differs: boolean,
+};
+
+/**  Shares of one fund: the holdings part against the book (MIG-100). */
+export type VgHoldingCheck = {
+	account: AccountId,
+	number: string,
+	security: string,
+	file: string,
+	book: string,
+	differs: boolean,
+};
+
+/**
+ *  A Sell or gift whose lots were taken first in, first out in an
+ *  account that chooses lots by hand.
+ */
+export type VgLotsToChoose = {
+	account: AccountId,
+	txn: TxnId,
+	date: string,
+	action: string,
+	security: string,
+};
+
+/**  What an import would do (MIG-205). */
+export type VgPreview = {
+	files: string[],
+	first_date: string | null,
+	last_date: string | null,
+	accounts: VgAccountPreview[],
+	securities: VgSecurityPreview[],
+	rows: VgRow[],
+	/**  Transactions the import would create. */
+	transactions: number,
+	duplicates: number,
+	near: number,
+	before_start: number,
+	left_out: number,
+	warnings: ImportNote[],
+	/**  Rows that cannot be imported, and mapping problems (no line). */
+	errors: ImportNote[],
+	/**  The same files were imported before: when. */
+	imported_before: string | null,
+};
+
+/**
+ *  What an import did, or would do (a test import, or one stopped by
+ *  errors).
+ */
+export type VgResult = {
+	batch: number | null,
+	committed: boolean,
+	dry_run: boolean,
+	transactions: number,
+	securities_created: number,
+	errors: ImportNote[],
+	/**  Only for accounts the files have holdings of. */
+	holdings: VgHoldingCheck[],
+	cash: VgCashCheck[],
+	lots_to_choose: VgLotsToChoose[],
+};
+
+/**
+ *  One transaction the file makes (a Dividend and its Reinvestment are
+ *  one), or one row left out.
+ */
+export type VgRow = {
+	/**  The first row's id: what options name it by. */
+	id: number,
+	file: string,
+	/**  The file's lines it comes from. */
+	lines: number[],
+	/**  Vanguard account number. */
+	account: string,
+	date: string,
+	/**  Vanguard's types, e.g. "Dividend + Reinvestment". */
+	vanguard: string,
+	/**
+	 *  What Kansha enters ("Reinvest div", "Shares removed", …); empty
+	 *  when nothing is.
+	 */
+	action: string,
+	security: string | null,
+	quantity: string | null,
+	price: string | null,
+	commission: string,
+	amount: string | null,
+	status: VgStatus,
+	/**  Imported although a near match (`import_near`). */
+	chosen: boolean,
+	/**  Why it is left out, what it matched, or what to check. */
+	note: string,
+	/**  The register entry it matched. */
+	matched: TxnId | null,
+	/**  Cash in or out: where the money came from or went. */
+	source: Target | null,
+	/**  Transfer (Outgoing): gift or share transfer. */
+	share_out: ShareOutChoice | null,
+	/**  The gift's price came from the price list: check it. */
+	price_from_list: boolean,
+	/**
+	 *  Lots by FIFO in an account that chooses lots by hand: edit it
+	 *  afterwards to choose them.
+	 */
+	choose_lots: boolean,
+};
+
+export type VgSecurityPreview = {
+	ticker: string,
+	name: string,
+	/**  Rows to import that use it. */
+	used: number,
+	choice: SecurityChoice,
+	/**  The book has a security with this ticker. */
+	existing: boolean,
+};
+
+/**  What becomes of a planned row. */
+export type VgStatus = 
+/**  Imported. */
+"new" | 
+/**  Already in the register: left out. */
+"duplicate" | 
+/**  Nearly matches an entry: left out unless chosen. */
+"near" | 
+/**  Dated before the account's start date: left out. */
+"before_start" | 
+/**  Not imported by rule (a sweep, a skipped account). */
+"left_out" | 
+/**
+ *  The incoming side of a conversion imported or found from the
+ *  outgoing side.
+ */
+"paired" | 
+/**  Cannot be imported. */
+"error";
 
 /**  First day of the week, for the calendar (SET-030). */
 export type WeekStart = "sunday" | "monday";

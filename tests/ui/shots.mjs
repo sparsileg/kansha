@@ -111,6 +111,71 @@ async function pick(p, cmd, path) {
 const dialog = p => p.locator('[role=dialog]').last();
 
 /**
+ * For the Vanguard import shots (MIG-205): an empty Roth IRA with a
+ * made-up account number, and a made-up Vanguard download for it:
+ * a contribution and a buy of a new fund, and seven quarters of
+ * dividends reinvested in two funds the book knows. Returns the file.
+ */
+async function vanguardFile(run) {
+    const NUMBER = '90005555';
+    const accounts = await run.call('account_list');
+    if (!accounts.some(a => a.account_number === NUMBER)) {
+        const { id, status, closed_date, created_at, ...roth } = accounts.find(a => a.name === 'Roth IRA');
+        await run.call('account_create', { fields: { ...roth, name: 'Kids Roth IRA', account_number: NUMBER, opening_date: '2025-01-02' } });
+    }
+    const name = { VTI: 'VANGUARD TOTAL STOCK MARKET ETF', VXUS: 'VANGUARD TOTAL INTL STOCK ETF',
+        VTSAX: 'VANGUARD TOTAL STOCK MARKET INDEX ADMIRAL CL' };
+    const held = { VTI: 0, VXUS: 0, VTSAX: 0 };
+    const rows = [];
+    const row = (date, type, desc, sym, shares, price, amount) => rows.push(
+        [NUMBER, date, date, type, desc, sym ? name[sym] : 'CASH', sym, shares, price, amount, '0', amount, '0', 'CASH'].join(','));
+    // Whole thousandths of a share and whole cents: no float in the file.
+    const buy = (date, type, desc, sym, cents, priceCents) => {
+        const milli = Math.floor((cents * 1000) / priceCents);
+        held[sym] += milli;
+        // Vanguard's price: the amount over the shares, to the cent.
+        const price = Math.round((cents * 1000) / milli) / 100;
+        row(date, type, desc, sym, (milli / 1000).toFixed(3), price.toFixed(2), (-cents / 100).toFixed(2));
+    };
+    row('2026-02-25', 'Contribution', 'Individual current year contribution', '', '0', '0', '7000.00');
+    buy('2026-02-26', 'Buy', 'Buy', 'VTSAX', 700000, 16510);
+    const quarters = ['2025-03-20', '2025-06-20', '2025-09-19', '2025-12-19', '2026-03-20', '2026-06-18', '2026-09-18'];
+    quarters.forEach((d, i) => {
+        for (const [sym, cents, price] of [['VTI', 4120 + i * 37, 27850 + i * 410], ['VXUS', 2215 + i * 53, 6120 + i * 85]]) {
+            row(d, 'Dividend', 'Dividend Received', sym, '0', '1', (cents / 100).toFixed(2));
+            buy(d, 'Reinvestment', 'Dividend Reinvestment', sym, cents, price);
+        }
+    });
+    const holding = sym => [NUMBER, name[sym], sym, (held[sym] / 1000).toFixed(3), '1', '0', '', '', '', '', '', '', '', ''].join(',');
+    const text = [
+        'Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,,,,,,,,',
+        holding('VTI'), holding('VXUS'), holding('VTSAX'),
+        ',,,,,,,,,,,,,', ',,,,,,,,,,,,,',
+        'Account Number,Trade Date,Settlement Date,Transaction Type,Transaction Description,Investment Name,Symbol,Shares,Share Price,Principal Amount,Commissions and Fees,Net Amount,Accrued Interest,Account Type',
+        ...rows, '',
+    ].join('\n');
+    const { writeFileSync } = await import('node:fs');
+    const file = `${run.dir}/vanguard-transactions.csv`;
+    writeFileSync(file, text);
+    return file;
+}
+
+/** Opens File > Import Vanguard… on the made-up download, money source set. */
+async function vanguardPreview(p, run) {
+    const file = await vanguardFile(run);
+    // Again, so the account just made is in the lists.
+    await run.open();
+    await closeDue(p);
+    await pick(p, 'pick_vanguard_files', [file]);
+    await menu(p, 'File', 'Import Vanguard…');
+    await p.getByRole('button', { name: 'Choose files…' }).click();
+    await p.waitForTimeout(1500);
+    await dialog(p).getByLabel('Money source for 90005555').selectOption({ label: 'Checking' });
+    await p.waitForTimeout(1200);
+    return dialog(p);
+}
+
+/**
  * Dialogs that open by themselves at load (Due and overdue, Review
  * entries) would cover the shot: close them.
  */
@@ -325,9 +390,16 @@ export const SHOTS = {
         await p.locator('[role=menu]').getByText('Net Worth', { exact: true }).last().click();
         await p.waitForTimeout(1500);
     },
+    'vanguard-preview': async (p, run) => vanguardPreview(p, run),
+    'vanguard-result': async (p, run) => {
+        const d = await vanguardPreview(p, run);
+        await d.getByRole('button', { name: 'Test import' }).click();
+        await p.waitForTimeout(2500);
+        return d;
+    },
     'import-preview': async p => {
         await pick(p, 'pick_import_file', `${process.cwd()}/crates/kansha-core/tests/fixtures/qif/whole.qif`);
-        await menu(p, 'File', 'Import…');
+        await menu(p, 'File', 'Import QIF…');
         await p.getByRole('button', { name: 'Choose QIF file…' }).click();
         await p.waitForTimeout(1500);
         return dialog(p);

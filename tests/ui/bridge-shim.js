@@ -32,6 +32,8 @@
     "pick_folder", "pick_backup_file", "pick_book_file", "pick_entries_file",
     "pick_import_file", "report_save_pdf", "help_open_guide",
   ]);
+  // Pickers that answer a list: none chosen.
+  const REFUSED_LIST = new Set(["pick_vanguard_files"]);
 
   async function invoke(cmd, args = {}) {
     if (cmd.startsWith("plugin:")) return plugin(cmd);
@@ -40,6 +42,7 @@
     // window.__KANSHA_PICKS__ = { pick_import_file: "/path/file.qif" }.
     const picks = window.__KANSHA_PICKS__ || {};
     if (cmd in picks) return picks[cmd];
+    if (REFUSED_LIST.has(cmd)) return [];
     if (REFUSED.has(cmd)) {
       console.warn(`bridge-shim: ${cmd} is not available in screenshot runs`);
       return null;

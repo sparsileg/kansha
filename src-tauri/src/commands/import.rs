@@ -1,10 +1,12 @@
 //! Quicken import commands (MIG): pick a file, stage and preview it, map,
 //! try or run the import, list and roll back batches. The staged file
 //! waits in `AppState` until it is imported or cancelled (MIG-040).
+//! Vanguard transaction downloads (MIG-205) the same way.
 
 use std::path::Path;
 
 use kansha_core::backup::BackupKind;
+use kansha_core::import::vanguard::{VanguardFiles, VanguardOptions, VgPreview, VgResult};
 use kansha_core::import::{
     self, ArchiveTarget, ImportOptions, ImportPreview, ImportResult, RollbackResult, Staged,
 };
@@ -126,6 +128,110 @@ pub async fn import_rollback(state: State<'_, AppState>, batch: i64) -> CmdResul
         .map_err(|e| step("The rollback", e))?;
     state.note_import();
     Ok(result)
+}
+
+/// Choose one or more Vanguard transaction downloads (CSV).
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -> Vec<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = app
+        .dialog()
+        .file()
+        .set_title("Import Vanguard transaction downloads")
+        .add_filter("CSV", &["csv", "CSV"]);
+    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
+        d = d.set_directory(s);
+    }
+    d.blocking_pick_files()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| super::book::picked(Some(p)))
+        .collect()
+}
+
+/// Read and stage Vanguard files; their preview with the defaults
+/// (MIG-205).
+#[tauri::command]
+#[specta::specta]
+pub async fn vanguard_open(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<VgPreview> {
+    let paths: Vec<&Path> = paths.iter().map(Path::new).collect();
+    let files = VanguardFiles::read(&paths)?;
+    let today = state.today();
+    let preview = state
+        .read(|db, _| files.preview(db.conn(), today, &VanguardOptions::default()))
+        .map_err(|e| step("Reading the files", e))?;
+    *state.pending_vanguard()? = Some(files);
+    Ok(preview)
+}
+
+/// The staged Vanguard files' preview with these answers.
+#[tauri::command]
+#[specta::specta]
+pub async fn vanguard_preview(
+    state: State<'_, AppState>,
+    options: VanguardOptions,
+) -> CmdResult<VgPreview> {
+    let guard = state.pending_vanguard()?;
+    let files = guard.as_ref().ok_or_else(nothing_staged)?;
+    let today = state.today();
+    state
+        .read(|db, _| files.preview(db.conn(), today, &options))
+        .map_err(|e| step("Checking the answers", e))
+}
+
+/// Import the staged Vanguard files as one batch, or with `dry_run` try
+/// it and roll it back. A real run backs up first and keeps an
+/// encrypted copy of each file.
+#[tauri::command]
+#[specta::specta]
+pub async fn vanguard_run(
+    state: State<'_, AppState>,
+    options: VanguardOptions,
+    dry_run: bool,
+) -> CmdResult<VgResult> {
+    let staged = state
+        .pending_vanguard()?
+        .clone()
+        .ok_or_else(nothing_staged)?;
+    if !dry_run {
+        state
+            .backup(BackupKind::Import)
+            .map_err(|e| step("The backup before the import", e))?;
+    }
+    let files = state.files();
+    let clock = *state.clock();
+    let result = state
+        .with_book(|b| {
+            let archive = ArchiveTarget {
+                folder: files.folder(),
+                book: files.name(),
+                key: b.key_file.public_key()?,
+            };
+            staged.run(&mut b.db, &clock, &options, dry_run, Some(&archive))
+        })
+        .map_err(|e| {
+            step(
+                if dry_run {
+                    "The test import"
+                } else {
+                    "The import"
+                },
+                e,
+            )
+        })?;
+    if result.committed {
+        state.note_import();
+        *state.pending_vanguard()? = None;
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn vanguard_cancel(state: State<'_, AppState>) -> CmdResult<()> {
+    *state.pending_vanguard()? = None;
+    Ok(())
 }
 
 /// Say which step failed: "database error: out of memory" alone does not.

@@ -59,7 +59,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Built-in categories seeded by migrations 0001 and 0023 (CAT-060,
+    /// Built-in categories seeded by migrations 0001, 0023, and 0027 (CAT-060,
     /// RCN-040).
     pub enum SystemCategory {
         Dividends = "dividends",
@@ -76,6 +76,9 @@ text_enum! {
         /// Listed by reports for money leaving a tax-sheltered account
         /// (BUD-030); it is a transfer in the ledger.
         RetirementDistributions = "retirement_distributions",
+        /// As Retirement Distributions, for money leaving a 529 account
+        /// (CAT-065, #96).
+        EducationDistributions = "education_distributions",
     }
 }
 

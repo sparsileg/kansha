@@ -12,7 +12,8 @@ holding at today's prices.
 ## Investment Accounts
 
 The investment types are Brokerage, Traditional IRA, Roth IRA, HSA,
-401(k)/403(b), and Donor Advised Fund (see [Accounts](accounts.md)).
+401(k)/403(b), Donor Advised Fund, and 529 education savings (see
+[Accounts](accounts.md)).
 Each has:
 
 - its **holdings**: shares of securities, in lots;
@@ -122,6 +123,7 @@ the open lots with Shares to take.
 | Shares added | Shares that arrived without cash: enter **Cost basis** and **Originally acquired** |
 | Shares removed | Shares that left without cash, such as a gift to charity |
 | Roth conversion | Shares or cash moved from a traditional IRA to a Roth |
+| QCD | A qualified charitable distribution: cash from a traditional IRA straight to a charity |
 | Cash in, Cash out | Money moved into or out of the account |
 | Fee | A fee charged to the account |
 | Tax withheld | Tax held back from a payment |
@@ -171,6 +173,44 @@ the money was already taxed (from Form 8606 or the plan's 1099-R).
 With no security chosen, the conversion is in cash. Tax withheld is
 paid from the IRA's cash on top of the value converted; leave it
 empty if you pay the tax from elsewhere.
+
+### Qualified charitable distributions (QCD)
+
+A QCD pays a charity straight from a traditional IRA. It is not
+taxable income, and it is not a Schedule A deduction either.
+
+Choose **QCD** in the traditional IRA (other accounts don't offer
+it). Type the charity in **Payee (charity)**: a new name joins your
+payee list, and a payee you know fills in its usual category. Pick
+the **Charity (category)**, such as Charity, and enter the
+**Amount**. The register shows the charity in the Security column,
+and the Itemized Payees report lists the gift under it.
+
+Kansha then:
+
+- takes the money from the IRA's cash;
+- counts it as Charity spending in Income/Expense and budgets, not as
+  Retirement Distributions income;
+- lists it on the Tax Schedule under 1099-R **Qualified charitable
+  distrib.**, and leaves it off Schedule A.
+
+::: note
+Don't record a QCD as a cash out to checking and then a check to the
+charity: reports would count it as a taxable distribution, and the
+gift as a Schedule A deduction.
+:::
+
+Kansha does not check your age or the yearly QCD limit.
+
+### Retirement money to a donor advised fund
+
+A donor advised fund (DAF) can't receive a QCD. Money moved from an
+IRA, 401(k), HSA, or Roth IRA to a DAF is a taxable distribution.
+When you save such a move (in the register or the investment
+dialog), Kansha asks first, and suggests recording it as a
+distribution to your own account, then a gift to the DAF. If you
+save it anyway, reports count the cash as Retirement Distributions
+income.
 
 ## Lots and Lot Methods
 
@@ -227,6 +267,96 @@ account, security, acquired, quantity, cost basis. Each lot becomes
 a **Shares added** transaction on the seeding date and keeps its
 acquired date. Use it for shares from before your records start.
 **Preview** checks the file first.
+
+## Import from Vanguard
+
+**File > Import Vanguard…** reads Vanguard's transaction download
+and adds what is not yet in your registers. On Vanguard's site,
+download your transactions as CSV, one file or one per account.
+
+1. Click **Choose files…** and pick one or more downloads.
+2. Under **Accounts**, each Vanguard account number goes to the
+   investment account with the same **Account number** (see
+   [Accounts](accounts.md)). Choose another, or **Skip**.
+3. Check the **Start date**: rows before it are left out. It starts
+   at the newest transaction already in the account; tick **None** to
+   check every row.
+4. Answer what the file cannot say:
+   - **Money from / to**, once per account: where contributions come
+     from and withdrawals go, an account or a category. Kansha
+     remembers it. One row can go elsewhere: in **Rows**, change its
+     **Note** from **The account's money source**.
+   - **Converts to**: the Roth IRA a conversion goes to. With one
+     Roth IRA in the book, it is that one.
+   - A **Transfer (Outgoing)** of shares is a gift: **Shares
+     removed**, to **Charity:Noncash** if you have it, at the price
+     in your price list that day. Enter the price from the receipt,
+     or choose **Transfer to account**.
+5. Look over the preview. The line under the summary lists its parts;
+   click one to go to it. Each part has a heading band. Rows fade out
+   at the edge of a box when more are hidden, and the bar under it
+   says how many (**▼ 2 more rows below**): scroll, or click the bar.
+   **End of the list** means you have seen them all.
+6. In **Rows**, **Import** rows are new. **In the register** rows
+   match a transaction you have. A **Near match** is close but not
+   the same (other shares, or the commission); tick **Import** if it
+   is really new.
+7. Click **Test import**. Nothing is written; the window scrolls to
+   the result.
+8. Click **Import**. The window then shows only the result and
+   **Close**.
+
+::: {.shot id="vanguard-preview"}
+The Import from Vanguard window after choosing a download: the
+summary, the line listing its four parts, the Accounts table with
+Import into, Start date, and Money from / to, the Securities table
+with one new fund, and the Rows table fading out at the bottom.
+:::
+
+The result shows each fund's shares and the cash, Vanguard's beside
+Kansha's after the import; **≠** marks a difference. The holdings in
+the file are used only for this check: the import enters
+transactions, never balances.
+
+::: {.shot id="vanguard-result"}
+The window after Test import: the Rows box with its "2 more rows
+below" bar, then the result, 16 transactions would be imported, and
+the holdings table where Vanguard's shares and Kansha's agree.
+:::
+
+How rows become transactions:
+
+- A **Dividend** and its **Reinvestment** become one **Reinvest
+  div**, on the reinvestment date.
+- Vanguard's trade dates are kept, and new rows are marked cleared.
+- Money market rows (VMFXX and sweeps) follow the account's
+  **Money market funds** setting: held as cash, only its dividends are
+  entered; held as a security, they are buys, sells, and reinvested
+  dividends.
+- A sale in an account that chooses lots takes the oldest lots
+  first. Kansha lists them; open each and choose its lots.
+- A row counts as already in the register when the same kind of
+  transaction, fund, and shares or amount is there within five days,
+  or when a day's rows add up to one entry, or when a reinvested
+  dividend was entered as a dividend and a buy. Shares rounded to
+  fewer places still match. Reading the same file twice is safe: the
+  second time every row is **In the register**.
+
+**An account older than the file.** The file starts partway through
+the account's life, so enter what it held the day before the first
+row: **Seed lots…** (see Matching your broker) or **Shares added**,
+and the cash as **Cash in**. Then
+import with **Start date** **None**.
+
+**Money from outside the book.** Contributions someone else pays,
+such as gifts into a child's Roth IRA, need a source. Make an income
+category such as **Gifts Received**, with no tax line, and choose it
+as the account's **Money from / to**.
+
+::: note
+The import does not change prices. **Past imports…** lists each
+import; **Roll back…** removes one, across all its accounts.
+:::
 
 ## Prices
 

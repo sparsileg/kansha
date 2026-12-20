@@ -244,6 +244,9 @@ pub fn account_period(
                 }
             }
             (InvAction::CashIn | InvAction::CashOut, _) => (None, t.cash),
+            // A QCD (INV-075) leaves for a charity: money out of the
+            // account when its cash is its own.
+            (InvAction::Qcd, _) => (None, if internal { t.cash } else { Money::ZERO }),
             (_, s) => {
                 // Trade and income cash, from the holding's side.
                 let v = neg(t.cash)?;

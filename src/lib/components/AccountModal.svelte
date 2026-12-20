@@ -35,6 +35,7 @@
     ["hsa", "HSA"],
     ["retirement_401k", "401(k)/403(b)"],
     ["donor_advised_fund", "Donor Advised Fund (DAF)"],
+    ["education_529", "529 education savings"],
     ["other_asset", "Other asset"],
     ["other_liability", "Other liability"],
     ["loan", "Loan/Mortgage"],

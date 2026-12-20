@@ -338,3 +338,65 @@ fn income_reports_with_the_retirement_account_alone_show_no_distribution() {
     let text = lines(&run(&fx, &s)).join("\n");
     assert!(!text.contains("Retirement Distributions"), "{text}");
 }
+
+/// A 529 account with 5,000.00 put in from Checking.
+fn education_529(fx: &mut Fx) -> AccountId {
+    let plan = fx
+        .book
+        .account("529 Plan", AccountType::Education529)
+        .unwrap();
+    let mut put = invest(plan, InvAction::CashIn, "2025-02-01", "5000");
+    put.counterpart = Some(Target::Account(fx.chk));
+    fx.book.invest(&put).unwrap();
+    plan
+}
+
+#[test]
+fn a_529_withdrawal_to_your_own_account_is_an_education_distribution() {
+    let mut fx = fx();
+    let plan = education_529(&mut fx);
+    take(&mut fx.book, plan, Target::Account(fx.chk), "1200");
+    let edu = system(&fx, SystemCategory::EducationDistributions);
+    let ret = distribution(&fx);
+
+    let (_, rows) = budget_rows(&mut fx, &[edu, ret]);
+    assert_eq!(actual(&rows, edu), m("1200"));
+    assert_eq!(actual(&rows, ret), Money::ZERO);
+
+    let mut s = settings(ReportKind::ItemizedCategories);
+    s.transfers = true;
+    let text = lines(&run(&fx, &s)).join("\n");
+    assert!(text.contains("Education Distributions"), "{text}");
+    assert!(!text.contains("Retirement Distributions"), "{text}");
+    assert!(!text.contains("[529 Plan]"), "{text}");
+}
+
+#[test]
+fn what_leaves_a_529s_linked_cash_is_an_education_distribution() {
+    let mut fx = fx();
+    let cash = fx.book.account("529 Cash", AccountType::Savings).unwrap();
+    let plan = fx
+        .book
+        .account("529 Plan", AccountType::Education529)
+        .unwrap();
+    let mut f = accounts::get(fx.book.conn(), plan).unwrap().fields;
+    if let Some(inv) = f.investment.as_mut() {
+        inv.cash_mode = CashMode::Linked;
+        inv.linked_cash_account = Some(cash);
+    }
+    fx.book.write(|tx| accounts::update(tx, plan, &f)).unwrap();
+    fx.book
+        .opening_balance(cash, date("2025-01-01"), m("3000"))
+        .unwrap();
+    fx.book
+        .entry(cash, date("2026-10-06"))
+        .amount(m("-400"))
+        .transfer(fx.chk)
+        .save()
+        .unwrap();
+    let edu = system(&fx, SystemCategory::EducationDistributions);
+    let ret = distribution(&fx);
+    let (_, rows) = budget_rows(&mut fx, &[edu, ret]);
+    assert_eq!(actual(&rows, edu), m("400"));
+    assert_eq!(actual(&rows, ret), Money::ZERO);
+}

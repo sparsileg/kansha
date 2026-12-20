@@ -17,6 +17,7 @@
   import AboutModal from "./lib/components/AboutModal.svelte";
   import PriceImportModal from "./lib/components/invest/PriceImportModal.svelte";
   import ImportModal from "./lib/components/import/ImportModal.svelte";
+  import VanguardImportModal from "./lib/components/import/VanguardImportModal.svelte";
   import IntegrityModal from "./lib/components/IntegrityModal.svelte";
   import FindReplaceModal from "./lib/components/FindReplaceModal.svelte";
   import DataCleanupModal from "./lib/components/DataCleanupModal.svelte";
@@ -209,6 +210,7 @@
   {#if dialogState.about}<AboutModal />{/if}
   {#if dialogState.priceImport}<PriceImportModal onclose={() => (dialogState.priceImport = false)} />{/if}
   {#if dialogState.qifImport}<ImportModal onclose={() => (dialogState.qifImport = false)} />{/if}
+  {#if dialogState.vanguardImport}<VanguardImportModal onclose={() => (dialogState.vanguardImport = false)} />{/if}
   {#if dialogState.navbar}<NavBarModal />{/if}
   {#if dialogState.due}<DueDialog />{/if}
   {#if dialogState.loan !== undefined}{#key dialogState.loan}<LoanModal account={dialogState.loan} />{/key}{/if}

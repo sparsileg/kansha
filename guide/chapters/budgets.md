@@ -27,9 +27,9 @@ by name.
 | Income | Shown positive |
 | A split | Each line counts in its own category |
 | Accounts | All of them, investment accounts included |
-| Income and Investment Fees inside an IRA, 401(k), Roth, HSA, or DAF | Not counted; that money isn't yours to spend yet |
+| Income and Investment Fees inside an IRA, 401(k), Roth, HSA, DAF, or 529 | Not counted; that money isn't yours to spend yet |
 | Other spending from those accounts | Counted |
-| Money leaving those accounts for your own accounts | Counted as income, in **Retirement Distributions** |
+| Money leaving those accounts for your own accounts | Counted as income, in **Retirement Distributions** (from a 529, **Education Distributions**) |
 | Other transfers, Opening Balance | Never counted |
 | A subcategory not in the budget | Counts in its budgeted parent |
 | Any other category | Goes in **Everything Else**; click ▶ to list them |

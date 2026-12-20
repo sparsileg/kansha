@@ -32,8 +32,10 @@ class DialogState {
   dbKey = $state(false);
   /** Tools > Import Prices… (PRC-030). */
   priceImport = $state(false);
-  /** File > Import… (Quicken QIF, MIG). */
+  /** File > Import QIF… (Quicken QIF, MIG). */
   qifImport = $state(false);
+  /** File > Import Vanguard… (MIG-205). */
+  vanguardImport = $state(false);
   /** File > Review Entries… (CLI-040). */
   reviewEntries = $state(false);
   /** The Navigation Bar dialog (which buttons, in what order). */
