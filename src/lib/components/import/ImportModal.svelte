@@ -4,6 +4,7 @@
   // import, then import it as one batch. Past imports can be rolled back.
   // Every figure comes from Rust; this only shows it and collects the
   // mapping.
+  import { rollbackDone, rollbackQuestion } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
   import { call, commands } from "../../api";
@@ -203,15 +204,13 @@
   }
 
   async function rollBack(b: ImportBatch) {
-    const ok = await confirmState.ask(
-      `Roll back the import of ${b.source_file}? Its ${b.txns} transactions are deleted, with the accounts, categories, payees, tags, and securities it created that nothing else uses. The book is backed up first.`,
-    );
+    const ok = await confirmState.ask(rollbackQuestion(b));
     if (!ok) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     error = null;
     batches = await call(commands.importBatches());
-    rolledBack = `Rolled back: ${r.transactions} transactions deleted; ${r.removed} created records removed, ${r.kept} kept (in use).`;
+    rolledBack = rollbackDone(r);
     await Promise.all([listsState.loadAll(), investState.loadSecurities(), scheduleState.changed()]);
   }
   let rolledBack = $state<string | null>(null);

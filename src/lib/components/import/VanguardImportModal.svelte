@@ -5,6 +5,7 @@
   // source, conversion target, gifts), test, then import as one batch.
   // Every figure and every match comes from Rust; this only shows them
   // and collects the answers.
+  import { rollbackDone, rollbackQuestion } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
   import DatePicker from "../invest/DatePicker.svelte";
@@ -263,14 +264,12 @@
   }
 
   async function rollBack(b: ImportBatch) {
-    const ok = await confirmState.ask(
-      `Roll back the import of ${b.source_file}? Its ${b.txns} transactions are deleted, with the securities it created that nothing else uses; register entries it updated get their old figures back. The book is backed up first.`,
-    );
+    const ok = await confirmState.ask(rollbackQuestion(b));
     if (!ok) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     batches = await call(commands.importBatches());
-    rolledBack = `Rolled back: ${r.transactions} transactions deleted${r.restored ? `, ${r.restored} updated entries restored` : ""}; ${r.removed} created records removed, ${r.kept} kept (in use).`;
+    rolledBack = rollbackDone(r);
     await Promise.all([listsState.loadAll(), investState.loadSecurities(), scheduleState.changed()]);
   }
 </script>

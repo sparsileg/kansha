@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { ImportOptions, ImportPreview, ImportResult } from "../../types/bindings";
 
-const calls = vi.hoisted(() => ({ list: [] as string[], options: [] as unknown[] }));
+const calls = vi.hoisted(() => ({ list: [] as string[], options: [] as unknown[], batches: [] as unknown[] }));
 
 function preview(errors = 1): ImportPreview {
   return {
@@ -100,7 +100,11 @@ vi.mock("../../api", async (orig) => {
         calls.list.push("cancel");
         return ok(null);
       },
-      importBatches: () => ok([]),
+      importBatches: () => ok(calls.batches),
+      importRollback: () => {
+        calls.list.push("rollback");
+        return ok({ batch: 7, transactions: 4, removed: 1, kept: 0, restored: 2 });
+      },
       accountList: () => ok([]),
       accountBar: () => ok({ balances: [], section_totals: [], net_worth: "0.00" }),
       categoryList: () => ok([]),
@@ -119,11 +123,13 @@ vi.mock("../../api", async (orig) => {
 });
 
 import ImportModal from "./ImportModal.svelte";
+import { confirmState } from "../../state/confirm.svelte";
 
 beforeEach(() => {
   cleanup();
   calls.list = [];
   calls.options = [];
+  calls.batches = [];
 });
 
 async function open() {
@@ -188,5 +194,18 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
     expect(screen.getByText("1,500.00").classList.contains("b")).toBe(true);
     expect(screen.getByText(/2 new categories their tax lines; 1 code has no Kansha tax line/)).toBeTruthy();
     expect(calls.list).toEqual(["open", "test", "import"]);
+  });
+
+  it("rolling back a Vanguard or Fidelity import from Past imports says which register entries got their old figures back (#101)", async () => {
+    calls.batches = [
+      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 4 },
+    ];
+    render(ImportModal, { onclose: vi.fn() });
+    await fireEvent.click(screen.getByRole("button", { name: "Past imports…" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Roll back…" }));
+    await vi.waitFor(() => expect(confirmState.message).toMatch(/register entries it updated get their old figures back/));
+    confirmState.answer(true);
+    expect(await screen.findByText(/4 transactions deleted, 2 updated entries restored; 1 created records removed/)).toBeTruthy();
+    expect(calls.list).toContain("rollback");
   });
 });
