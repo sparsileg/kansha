@@ -103,7 +103,7 @@ vi.mock("../../api", async (orig) => {
       importBatches: () => ok(calls.batches),
       importRollback: () => {
         calls.list.push("rollback");
-        return ok({ batch: 7, transactions: 4, removed: 1, kept: 0, restored: 2 });
+        return ok({ batch: 7, transactions: 30947, removed: 1, kept: 0, restored: 2 });
       },
       accountList: () => ok([]),
       accountBar: () => ok({ balances: [], section_totals: [], net_worth: "0.00" }),
@@ -198,14 +198,14 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
 
   it("rolling back a Vanguard or Fidelity import from Past imports says which register entries got their old figures back (#101)", async () => {
     calls.batches = [
-      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 4 },
+      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 30947 },
     ];
     render(ImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "Past imports…" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Roll back…" }));
-    await vi.waitFor(() => expect(confirmState.message).toMatch(/register entries it updated get their old figures back/));
+    await vi.waitFor(() => expect(confirmState.message).toMatch(/Its 30,947 transactions are deleted.*register entries it updated get their old figures back/));
     confirmState.answer(true);
-    expect(await screen.findByText(/4 transactions deleted, 2 updated entries restored; 1 created records removed/)).toBeTruthy();
+    expect(await screen.findByText(/30,947 transactions deleted, 2 updated entries restored; 1 created records removed/)).toBeTruthy();
     expect(calls.list).toContain("rollback");
   });
 });

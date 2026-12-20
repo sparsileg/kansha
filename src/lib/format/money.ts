@@ -28,6 +28,11 @@ function group(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+$)/g, ",");
 }
 
+/** A count with thousands separators: 30947 → "30,947". */
+export function formatCount(n: number): string {
+  return `${n < 0 ? "-" : ""}${group(String(Math.abs(n)))}`;
+}
+
 /** "1234.5" style canonical string → "1,234.50" ; negative keeps "-". */
 export function formatMoney(canonical: string): string {
   const negative = canonical.startsWith("-");
