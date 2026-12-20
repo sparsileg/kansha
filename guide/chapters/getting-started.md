@@ -40,6 +40,18 @@ Windows doesn't know who made the file. Download Kansha only from its
 own Releases page, and the file is the one that was built there.
 :::
 
+### Uninstall Kansha
+
+Uninstalling removes the app, not your books or backups.
+
+- **Kubuntu and Ubuntu:** `sudo apt remove kansha`.
+- **Windows:** Settings > Apps > Installed apps, Kansha, Uninstall.
+  Leave **Delete the application data** unticked. Ticked, it deletes
+  Kansha's data folder, and with it any book kept there, the one
+  Kansha suggests at setup included. Backups in other folders stay.
+
+Install Kansha again and it opens the same book.
+
 ## Set Up Your First Book
 
 A **book** is where Kansha keeps everything: your accounts,

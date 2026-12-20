@@ -198,6 +198,58 @@ refuses that book (spec §21). There is no way back except a backup.
    which builds the `.deb` (Ubuntu 22.04) and the NSIS installer
    (Windows) into a draft release vX.Y.Z. A tag that does not match
    the version files fails before building.
-3. [ ] Paste the release notes into the draft, then Publish (in the
+3. [ ] For 1.0, and after any packaging change, run §8 on the
+   draft release's installers first.
+4. [ ] Paste the release notes into the draft, then Publish (in the
    `/ship` pane, or on GitHub).
-4. [ ] Sync the spec to the Claude Project copy.
+5. [ ] Sync the spec to the Claude Project copy.
+
+## 8. First install (1.0 and after a packaging change)
+
+A stranger's path, not ours: no data folder, no book, no settings,
+the installers GitHub built, and a Quicken file to bring in (#95).
+Run it on the draft release's assets before Publish, once on each
+system. Anything found is fixed, or listed under Known issues in the
+release notes (Windows-only ones say so).
+
+Machines, never the production book:
+
+- **Windows:** the spare removable NVMe kept for testing, so
+  WebView2 is seen as users see it.
+- **Linux:** a clean KVM virtual machine (Kubuntu or Ubuntu 24.04),
+  rolled back to its after-setup snapshot before each run.
+
+Test file: the anonymized Quicken export (#106), kept outside the
+repository; never the real one, never `tests/fixtures/qif/whole.qif`
+(too small for this).
+
+1. [ ] **Install** from the draft release: `Kansha_amd64.deb`
+   (`sudo apt install ./Kansha_amd64.deb`) or
+   `Kansha_x64-setup.exe`. Windows: write down SmartScreen's wording
+   and check the guide's Getting Started still matches it. Help >
+   About Kansha shows X.Y.Z.
+2. [ ] **First run:** the Set up screen opens. Create a new book,
+   Empty, in the suggested data folder; backups to the default
+   folder; choose a passphrase. The book opens. Quit, start again:
+   it asks only for the passphrase and opens the same book.
+3. [ ] **Quicken import:** File > Import QIF… with the test file.
+   Test import, then Import. Accounts, categories, payees, and the
+   investment accounts come in; each account's total matches the
+   file; File > Integrity Check is clean.
+4. [ ] **Daily use:** in a bank register, enter a transaction, then
+   Edit > Undo it. In an investment register, enter a Buy. Reconcile
+   one account to a statement balance.
+5. [ ] **Reports:** run one, Save PDF, and print it from the viewer.
+6. [ ] **Help:** F1 on a register and F1 in a dialog show the help
+   popup; Help > User's Guide opens the guide; Help > User's Guide
+   (PDF) opens the PDF.
+7. [ ] **Backup:** File > Back Up Now; Settings > Verify backup…
+   passes. Quit; restore that backup into a new book from the Set up
+   screen (or File > Restore); it opens with the same balances.
+8. [ ] **Upgrade:** install the same installer again (or the next
+   build) over it. The book opens with only the passphrase; no
+   Set up screen.
+9. [ ] **Uninstall:** Linux `sudo apt remove kansha`; Windows
+   Settings > Apps, leaving **Delete the application data**
+   unticked. The app goes; the book and its backups stay. Install
+   again: it opens the same book.
