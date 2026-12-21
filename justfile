@@ -148,6 +148,10 @@ sweep:
     done
     echo "sweep: removed $n incremental dirs; target $before -> $(du -sh target | cut -f1)"
 
+# Rewrite a Quicken QIF export with made-up names, amounts and dates (#106), for the first-install check; keep OUT outside the repository
+qif-anonymize IN OUT:
+    python3 -I scripts/qif-anonymize.py "{{IN}}" "{{OUT}}"
+
 # Capture the User's Guide screenshots into guide/images through the dev-only bridge (#63); optionally some: just ui-guide-shots register calendar
 ui-guide-shots *ids:
     cargo build -p kansha

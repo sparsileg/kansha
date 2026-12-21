@@ -221,7 +221,10 @@ Machines, never the production book:
 
 Test file: the anonymized Quicken export (#106), kept outside the
 repository; never the real one, never `tests/fixtures/qif/whole.qif`
-(too small for this).
+(too small for this). Make it with
+`just qif-anonymize REAL.QIF ~/somewhere/fuzzed.qif`; each run makes
+a different file. Look at it, and at what the script reports, before
+using it.
 
 1. [ ] **Install** from the draft release: `Kansha_amd64.deb`
    (`sudo apt install ./Kansha_amd64.deb`) or
