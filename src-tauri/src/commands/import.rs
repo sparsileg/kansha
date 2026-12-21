@@ -2,11 +2,12 @@
 //! try or run the import, list and roll back batches. The staged file
 //! waits in `AppState` until it is imported or cancelled (MIG-040).
 //! Vanguard and Fidelity transaction downloads (MIG-205, MIG-206) the
-//! same way.
+//! same way, and bank and card downloads into Review entries (MIG-207).
 
 use std::path::Path;
 
 use kansha_core::backup::BackupKind;
+use kansha_core::import::bank::{BankFile, BankOptions, BankPreview, BankResult};
 use kansha_core::import::vanguard::{VanguardFiles, VanguardOptions, VgPreview, VgResult};
 use kansha_core::import::{
     self, ArchiveTarget, ImportOptions, ImportPreview, ImportResult, RollbackResult, Staged,
@@ -26,8 +27,8 @@ pub async fn pick_import_file(app: tauri::AppHandle, start: Option<String>) -> O
         .file()
         .set_title("Import a Quicken QIF file")
         .add_filter("Quicken QIF", &["qif", "QIF"]);
-    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
-        d = d.set_directory(s);
+    if let Some(dir) = super::book::import_start(&app, start) {
+        d = d.set_directory(dir);
     }
     super::book::picked(d.blocking_pick_file())
 }
@@ -36,7 +37,29 @@ pub async fn pick_import_file(app: tauri::AppHandle, start: Option<String>) -> O
 #[tauri::command]
 #[specta::specta]
 pub async fn import_open(state: State<'_, AppState>, path: String) -> CmdResult<ImportPreview> {
-    let staged = Staged::read(Path::new(&path))?;
+    stage_qif(&state, Staged::read(Path::new(&path))?)
+}
+
+/// A file dropped on the window: its name, without folders, and
+/// contents.
+#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
+pub struct DroppedFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Stage a QIF file dropped on the import window; its preview, as
+/// `import_open`.
+#[tauri::command]
+#[specta::specta]
+pub async fn import_open_dropped(
+    state: State<'_, AppState>,
+    file: DroppedFile,
+) -> CmdResult<ImportPreview> {
+    stage_qif(&state, Staged::new(&file.name, file.bytes))
+}
+
+fn stage_qif(state: &AppState, staged: Staged) -> CmdResult<ImportPreview> {
     let preview = state
         .read(|db, _| staged.preview(db.conn(), &ImportOptions::default()))
         .map_err(|e| step("Reading the file", e))?;
@@ -141,8 +164,8 @@ pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -
         .file()
         .set_title("Import Vanguard or Fidelity transaction downloads")
         .add_filter("CSV", &["csv", "CSV"]);
-    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
-        d = d.set_directory(s);
+    if let Some(dir) = super::book::import_start(&app, start) {
+        d = d.set_directory(dir);
     }
     d.blocking_pick_files()
         .unwrap_or_default()
@@ -157,7 +180,25 @@ pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -
 #[specta::specta]
 pub async fn vanguard_open(state: State<'_, AppState>, paths: Vec<String>) -> CmdResult<VgPreview> {
     let paths: Vec<&Path> = paths.iter().map(Path::new).collect();
-    let files = VanguardFiles::read(&paths)?;
+    stage_vanguard(&state, VanguardFiles::read(&paths)?)
+}
+
+/// Stage Vanguard or Fidelity files dropped on the import window; their
+/// preview, as `vanguard_open`.
+#[tauri::command]
+#[specta::specta]
+pub async fn vanguard_open_dropped(
+    state: State<'_, AppState>,
+    files: Vec<DroppedFile>,
+) -> CmdResult<VgPreview> {
+    let staged = files
+        .into_iter()
+        .map(|f| Staged::new(&f.name, f.bytes))
+        .collect();
+    stage_vanguard(&state, VanguardFiles::new(staged)?)
+}
+
+fn stage_vanguard(state: &AppState, files: VanguardFiles) -> CmdResult<VgPreview> {
     let today = state.today();
     let preview = state
         .read(|db, _| files.preview(db.conn(), today, &VanguardOptions::default()))
@@ -232,6 +273,98 @@ pub async fn vanguard_run(
 #[specta::specta]
 pub fn vanguard_cancel(state: State<'_, AppState>) -> CmdResult<()> {
     *state.pending_vanguard()? = None;
+    Ok(())
+}
+
+/// Choose a bank or card download (OFX, QFX).
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_bank_file(app: tauri::AppHandle, start: Option<String>) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = app
+        .dialog()
+        .file()
+        .set_title("Import a bank or card download")
+        .add_filter("OFX or QFX", &["ofx", "OFX", "qfx", "QFX"]);
+    if let Some(dir) = super::book::import_start(&app, start) {
+        d = d.set_directory(dir);
+    }
+    super::book::picked(d.blocking_pick_file())
+}
+
+/// Read and stage a download; its preview, each card statement matched
+/// to an account where one can be (MIG-207).
+#[tauri::command]
+#[specta::specta]
+pub async fn bank_open(state: State<'_, AppState>, path: String) -> CmdResult<BankPreview> {
+    stage_bank(&state, BankFile::read(Path::new(&path))?)
+}
+
+/// Stage a download dropped on the import window; its preview, as
+/// `bank_open`.
+#[tauri::command]
+#[specta::specta]
+pub async fn bank_open_dropped(
+    state: State<'_, AppState>,
+    file: DroppedFile,
+) -> CmdResult<BankPreview> {
+    stage_bank(&state, BankFile::new(&file.name, file.bytes)?)
+}
+
+fn stage_bank(state: &AppState, file: BankFile) -> CmdResult<BankPreview> {
+    let preview = state
+        .read(|db, _| file.preview(db.conn(), &BankOptions::default()))
+        .map_err(|e| step("Reading the file", e))?;
+    *state.pending_bank()? = Some(file);
+    Ok(preview)
+}
+
+/// The staged download's preview with these account choices.
+#[tauri::command]
+#[specta::specta]
+pub async fn bank_preview(
+    state: State<'_, AppState>,
+    options: BankOptions,
+) -> CmdResult<BankPreview> {
+    let guard = state.pending_bank()?;
+    let file = guard.as_ref().ok_or_else(nothing_staged)?;
+    state
+        .read(|db, _| file.preview(db.conn(), &options))
+        .map_err(|e| step("Checking the accounts", e))
+}
+
+/// Add the staged download's new rows to Review entries as one import.
+/// Backs up first and keeps an encrypted copy of the file (MIG-170).
+#[tauri::command]
+#[specta::specta]
+pub async fn bank_run(state: State<'_, AppState>, options: BankOptions) -> CmdResult<BankResult> {
+    let staged = state.pending_bank()?.clone().ok_or_else(nothing_staged)?;
+    state
+        .backup(BackupKind::Import)
+        .map_err(|e| step("The backup before the import", e))?;
+    let files = state.files();
+    let clock = *state.clock();
+    let result = state
+        .with_book(|b| {
+            let archive = ArchiveTarget {
+                folder: files.folder(),
+                book: files.name(),
+                key: b.key_file.public_key()?,
+            };
+            staged.run(&mut b.db, &clock, &options, Some(&archive))
+        })
+        .map_err(|e| step("The import", e))?;
+    if result.batch.is_some() {
+        state.note_import();
+    }
+    *state.pending_bank()? = None;
+    Ok(result)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn bank_cancel(state: State<'_, AppState>) -> CmdResult<()> {
+    *state.pending_bank()? = None;
     Ok(())
 }
 

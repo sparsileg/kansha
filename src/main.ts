@@ -11,6 +11,15 @@ import "./css/themes/matrix.css";
 import "./css/themes/nordic.css";
 import { applyTheme, themeState } from "./lib/state/theme.svelte";
 
+// A file dropped anywhere but a drop area must not replace the app:
+// the webview would open it as a page. Drop areas handle their own
+// drops first (FileDrop).
+for (const type of ["dragover", "drop"] as const) {
+  window.addEventListener(type, (e) => {
+    if (e.dataTransfer?.types.includes("Files") || e.dataTransfer?.types.includes("text/uri-list")) e.preventDefault();
+  });
+}
+
 const target = document.getElementById("app");
 if (!target) {
   throw new Error("missing #app root element");

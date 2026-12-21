@@ -3,19 +3,20 @@
   // files, outside the ledger until approved. A name that did not resolve
   // is marked with ⚠ and its reason, not by colour alone. A plain entry is
   // edited here; a split is approved and opened in the register to edit.
+  // Rows come grouped by account (Rust sorts them); a card download's
+  // rows arrive with no category, to fill in here (MIG-207). It is a
+  // window (a panel), so it waits in the dock while a register is used.
   import { onMount, tick } from "svelte";
   import { call, commands } from "../../api";
   import { displayDate, parseDate } from "../../format/date";
   import { formatMoney, parseMoney } from "../../format/money";
   import { openAccount } from "../../shell/nav";
   import { confirmState } from "../../state/confirm.svelte";
-  import { dialogState } from "../../state/dialogs.svelte";
   import { entriesState } from "../../state/entries.svelte";
   import { listsState } from "../../state/lists.svelte";
   import { registerState } from "../../state/register.svelte";
   import { statusState } from "../../state/status.svelte";
   import type { NameCheck, PendingView } from "../../types/bindings";
-  import Modal from "../Modal.svelte";
   import NameCombo from "./NameCombo.svelte";
 
   let error = $state<string | null>(null);
@@ -26,10 +27,16 @@
   let table = $state<HTMLTableElement>();
   let closeButton = $state<HTMLButtonElement>();
 
+  // Read on each showing: names made in a register meanwhile (a new
+  // category, an account) now resolve.
   onMount(() => void entriesState.load().then(focusNext));
 
   const entries = $derived(entriesState.list.entries);
   const ready = $derived(entries.filter((e) => e.ready));
+  /** Where a new account's rows start: a heading row goes before it. */
+  const heads = $derived(
+    new Set(entries.filter((v, i) => i === 0 || shown(v.account) !== shown(entries[i - 1].account)).map((v) => v.id)),
+  );
 
   /** Focus the first ready entry's approve button, else the first
    * entry's Edit, so Enter goes on through the list. */
@@ -41,7 +48,7 @@
   }
 
   function close() {
-    dialogState.reviewEntries = false;
+    void entriesState.close();
   }
 
   function fail(e: unknown) {
@@ -73,7 +80,7 @@
       const done = await call(commands.entriesApprove([v.id]));
       await Promise.all([entriesState.load(), listsState.loadBalances()]);
       if (done.account !== null && done.txns.length > 0) {
-        close();
+        // Opening the register puts this window in the dock.
         await openAccount(done.account);
         await registerState.goToTransaction(done.account, done.txns[0]);
         registerState.editSplit = true;
@@ -141,12 +148,14 @@
 {#snippet name(n: NameCheck)}
   {#if n.resolved !== null}
     {n.resolved}
+  {:else if n.given === ""}
+    <span class="bad">⚠ No category yet</span>
   {:else}
     <span class="bad">⚠ {n.given}</span><span class="why">{n.error}</span>
   {/if}
 {/snippet}
 
-<Modal help="command-line/review-entries" title="Review entries" fit onclose={close}>
+<div class="review">
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if entriesState.error}<p class="err" role="alert">{entriesState.error}</p>{/if}
   {#if entries.length === 0}
@@ -161,6 +170,9 @@
       </thead>
       <tbody>
         {#each entries as v (v.id)}
+          {#if heads.has(v.id)}
+            <tr class="group"><th colspan="8" scope="colgroup">{shown(v.account)}</th></tr>
+          {/if}
           {#if editing === v.id}
             <tr class="edit">
               <td><input aria-label="Date" bind:value={form.date} size="10" /></td>
@@ -215,7 +227,7 @@
               <td>{v.sender}</td>
               <td class="acts">
                 {#if v.category !== null}
-                  <button type="button" class="go" disabled={!v.ready} title={v.ready ? "" : "Fix the names marked ⚠ first (Edit)"}
+                  <button type="button" class="go" disabled={!v.ready} title={v.ready ? "" : "Fix what is marked ⚠ first (Edit)"}
                     onclick={() => void approve([v.id])}>Approve</button>
                 {:else}
                   <button type="button" class="go" disabled={!v.ready} title={v.ready ? "Approve, then edit its lines in the register" : "Fix the names marked ⚠ first (Edit)"}
@@ -241,9 +253,14 @@
       <button type="button" bind:this={closeButton} onclick={close}>Close</button>
     {/if}
   </footer>
-</Modal>
+</div>
 
 <style>
+  .review {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
   table {
     border-collapse: collapse;
   }
@@ -272,13 +289,17 @@
   .acts {
     white-space: nowrap;
   }
+  .group th {
+    padding-top: 0.6rem;
+    border-bottom: 1px solid var(--line-soft);
+  }
   .err {
     color: var(--bad);
   }
   footer {
     display: flex;
     gap: 0.5rem;
-    justify-content: flex-end;
+    justify-content: flex-start;
     margin-top: 0.75rem;
   }
 </style>

@@ -9,10 +9,13 @@ describe("menu definitions", () => {
   it("has the agreed menus in order", () => {
     expect(MENUS.map((m) => m.label)).toEqual(["File", "Edit", "Tools", "Reports", "Budget", "Help"]);
     expect(MENUS[0].items.map((i) => i.label)).toEqual([
-      "New…", "Open…", "Recent", "Rename Book…", "Back Up Now", "Restore…", "Import QIF…", "Import Vanguard or Fidelity…", "Import Entries…", "Review Entries…", "Export Names for Phones…", "Export…", "Integrity Check", "Exit",
+      "New…", "Open…", "Recent", "Rename Book…", "Back Up Now", "Restore…", "Import", "Export", "Review Entries…", "Integrity Check", "Exit",
     ]);
+    const fileSub = (label: string) => MENUS[0].items.find((i) => i.label === label)?.items?.map((i) => i.label);
+    expect(fileSub("Import")).toEqual(["Bank or Card (OFX/QFX)…", "Vanguard or Fidelity…", "Prices…", "QIF…", "Entries…"]);
+    expect(fileSub("Export")).toEqual(["Names for Phones…", "QIF…"]);
     expect(MENUS[2].items.map((i) => i.label)).toEqual([
-      "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Import Prices…", "Reconcile",
+      "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Reconcile",
     ]);
     expect(MENUS[1].items.map((i) => i.label)).toEqual(["Undo (Ctrl+Z)", "Find (Ctrl+F)", "Find/Replace…", "Data Cleanup…", "Settings…", "Navigation Bar…", "Renaming…"]);
     expect(MENUS[3].items.map((i) => i.label)).toEqual(["Saved Reports", "Investing", "Net Worth", "Spending", "Comparison", "Tax"]);

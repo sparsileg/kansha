@@ -33,15 +33,34 @@ export const MENUS: Menu[] = [
       { id: "file.rename", label: "Rename Book…" },
       { id: "file.backup", label: "Back Up Now", divider: true },
       { id: "file.restore", label: "Restore…" },
-      { id: "file.import", label: "Import QIF…", divider: true },
-      // Vanguard and Fidelity transaction downloads (MIG-205, MIG-206).
-      { id: "file.import_vanguard", label: "Import Vanguard or Fidelity…" },
-      // Entries from the command line and phones (CLI-030 … CLI-080). The
-      // count of entries waiting is filled in (App.svelte).
-      { id: "file.import_entries", label: "Import Entries…" },
+      // Every import and export in two submenus. Item ids are
+      // kept from before the move, as the navigation bar stores them.
+      {
+        id: "file.import_menu",
+        label: "Import",
+        divider: true,
+        items: [
+          // Most used first.
+          // Card downloads into Review Entries (MIG-207).
+          { id: "file.import_ofx", label: "Bank or Card (OFX/QFX)…" },
+          // Vanguard and Fidelity transaction downloads (MIG-205, MIG-206).
+          { id: "file.import_vanguard", label: "Vanguard or Fidelity…" },
+          { id: "tools.import_prices", label: "Prices…" },
+          { id: "file.import", label: "QIF…" },
+          // Entries from the command line and phones (CLI-030 … CLI-080).
+          { id: "file.import_entries", label: "Entries…", divider: true },
+        ],
+      },
+      {
+        id: "file.export_menu",
+        label: "Export",
+        items: [
+          { id: "file.export_names", label: "Names for Phones…" },
+          { id: "file.export", label: "QIF…", disabled: later("export") },
+        ],
+      },
+      // The count of entries waiting is filled in (App.svelte).
       { id: "file.review_entries", label: "Review Entries…" },
-      { id: "file.export_names", label: "Export Names for Phones…" },
-      { id: "file.export", label: "Export…", disabled: later("export") },
       { id: "file.integrity", label: "Integrity Check", divider: true },
       { id: "file.exit", label: "Exit", divider: true },
     ],
@@ -72,7 +91,6 @@ export const MENUS: Menu[] = [
       { id: "tools.categories", label: "Categories" },
       { id: "tools.tags", label: "Tags" },
       { id: "tools.securities", label: "Securities" },
-      { id: "tools.import_prices", label: "Import Prices…" },
       { id: "tools.reconcile", label: "Reconcile", divider: true },
     ],
   },

@@ -52,7 +52,7 @@ pub fn entries_reject(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<()
     state.write(|tx| review::reject(tx, &ids))
 }
 
-/// File > Export names for phones… (CLI-080): save the book's account
+/// File > Export > Names for Phones… (CLI-080): save the book's account
 /// and category names as `kansha-names 1`; the copy beside the book is
 /// written too. Returns the saved file's path, `None` when cancelled.
 #[tauri::command]
@@ -124,7 +124,7 @@ pub fn entries_inbox_read(
     Ok(report)
 }
 
-/// Choose a file of entries (File > Import entries…).
+/// Choose a file of entries (File > Import > Entries…).
 #[tauri::command]
 #[specta::specta]
 pub async fn pick_entries_file(app: tauri::AppHandle, start: Option<String>) -> Option<String> {
@@ -134,10 +134,28 @@ pub async fn pick_entries_file(app: tauri::AppHandle, start: Option<String>) -> 
         .file()
         .set_title("Import entries")
         .add_filter("Kansha entries", &["txt", "TXT"]);
-    if let Some(s) = start.filter(|s| Path::new(s).is_dir()) {
-        d = d.set_directory(s);
+    if let Some(dir) = super::book::import_start(&app, start) {
+        d = d.set_directory(dir);
     }
     super::book::picked(d.blocking_pick_file())
+}
+
+/// Receive a file of entries dropped on the import window, for review.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn entries_import_dropped(
+    state: State<'_, AppState>,
+    file: super::import::DroppedFile,
+) -> CmdResult<InboxReport> {
+    let clock = *state.clock();
+    let report = state.with_book(|b| {
+        let archive = archive_target(&state, b)?;
+        inbox::import_bytes(&mut b.db, &clock, &file.name, &file.bytes, &archive)
+    })?;
+    if report.added() > 0 {
+        state.note_received();
+    }
+    Ok(report)
 }
 
 /// Receive a chosen file of entries for review (File > Import

@@ -182,6 +182,7 @@ pub fn receive(
             category_name,
             memo: e.memo.clone(),
             splits,
+            bank_row: None,
         });
     }
     let added = u32::try_from(fresh.len()).unwrap_or(u32::MAX);
@@ -195,6 +196,7 @@ pub fn receive(
                 source,
                 archive_path,
                 entry_count: i64::from(added),
+                import_batch_id: None,
             },
         )?;
         for p in &fresh {
@@ -228,8 +230,19 @@ impl NameCheck {
         Self::from(given, names.resolve_account(given))
     }
 
+    /// A category, a transfer (`[Account]`), or nothing chosen yet.
     fn category(names: &Names, given: &str) -> NameCheck {
-        Self::from(given, names.resolve_category(given))
+        if given.trim().is_empty() {
+            return NameCheck {
+                given: String::new(),
+                resolved: None,
+                error: Some("no category yet: Edit to choose one".into()),
+            };
+        }
+        match transfer_name(given) {
+            Some(a) => Self::from(given, names.resolve_account(a).map(|a| format!("[{a}]"))),
+            None => Self::from(given, names.resolve_category(given)),
+        }
     }
 
     fn from(given: &str, r: std::result::Result<String, super::NameError>) -> NameCheck {
@@ -250,6 +263,11 @@ impl NameCheck {
     fn ok(&self) -> bool {
         self.resolved.is_some()
     }
+}
+
+/// The account a category box's `[Account]` names: a transfer.
+pub fn transfer_name(s: &str) -> Option<&str> {
+    s.trim().strip_prefix('[')?.strip_suffix(']').map(str::trim)
 }
 
 /// A split line for review.
@@ -275,12 +293,15 @@ pub struct PendingView {
     /// What was spent; negative for a refund.
     pub amount: Money,
     pub account: NameCheck,
-    /// `None` for a split.
+    /// `None` for a split. A download's row comes with none chosen
+    /// (`given` empty, not resolved).
     pub category: Option<NameCheck>,
     pub splits: Vec<SplitView>,
     pub memo: String,
     /// Every name resolved: it can be approved as it is.
     pub ready: bool,
+    /// The bank's id of a download's row (MIG-207).
+    pub fitid: Option<String>,
 }
 
 fn view(names: &Names, e: &PendingEntry) -> PendingView {
@@ -315,16 +336,34 @@ fn view(names: &Names, e: &PendingEntry) -> PendingView {
         splits,
         memo: e.memo.clone(),
         ready,
+        fitid: e.bank_row.as_ref().map(|b| b.fitid.clone()),
     }
 }
 
-/// Entries waiting for review, oldest first.
+/// The review list's order: by account (as the book spells it), then as
+/// received.
+fn by_account(views: &mut [PendingView]) {
+    views.sort_by_cached_key(|v| {
+        (
+            v.account
+                .resolved
+                .clone()
+                .unwrap_or_else(|| v.account.given.clone())
+                .to_lowercase(),
+            v.id,
+        )
+    });
+}
+
+/// Entries waiting for review, by account, oldest first in each.
 pub fn pending(conn: &Connection) -> Result<Vec<PendingView>> {
     let names = book_names(conn)?.names;
-    Ok(repo::pending(conn)?
+    let mut out: Vec<PendingView> = repo::pending(conn)?
         .iter()
         .map(|e| view(&names, e))
-        .collect())
+        .collect();
+    by_account(&mut out);
+    Ok(out)
 }
 
 /// The review list with the names a fix may choose from.
@@ -334,21 +373,25 @@ pub struct PendingList {
     pub entries: Vec<PendingView>,
     /// Open spending accounts, as spelled in the book.
     pub accounts: Vec<String>,
-    /// Visible expense categories, full paths.
+    /// Visible expense categories, full paths, then the open spending
+    /// accounts as transfers (`[Checking]`).
     pub categories: Vec<String>,
 }
 
 /// [`pending`] with the book's names.
 pub fn pending_list(conn: &Connection) -> Result<PendingList> {
     let names = book_names(conn)?.names;
-    let entries = repo::pending(conn)?
+    let mut entries: Vec<PendingView> = repo::pending(conn)?
         .iter()
         .map(|e| view(&names, e))
         .collect();
+    by_account(&mut entries);
+    let mut categories = names.categories;
+    categories.extend(names.accounts.iter().map(|a| format!("[{a}]")));
     Ok(PendingList {
         entries,
         accounts: names.accounts,
-        categories: names.categories,
+        categories,
     })
 }
 
@@ -449,15 +492,40 @@ fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
     let neg = |m: Money| m.checked_neg().ok_or(Error::Overflow("entries::to_entry"));
     let mut entry = Entry::new(account, e.date, neg(e.amount)?);
     entry.memo = e.memo.clone();
+    // The bank posted a download's row (MIG-207).
+    if e.bank_row.is_some() {
+        entry.cleared = ledger::Cleared::Cleared;
+    }
     for (name, amount, memo) in parts {
-        let path = book
-            .names
-            .resolve_category(name)
-            .map_err(|x| unresolved(x.to_string()))?;
-        let id = book
-            .category_id(&path)
-            .ok_or_else(|| unresolved(format!("no category “{path}”")))?;
-        let mut line = EntryLine::new(Target::Category(id), neg(amount)?);
+        if name.trim().is_empty() {
+            return Err(unresolved("no category is chosen".into()));
+        }
+        let target = match transfer_name(name) {
+            Some(other) => {
+                let other = book
+                    .names
+                    .resolve_account(other)
+                    .map_err(|x| unresolved(x.to_string()))?;
+                let id = book
+                    .account_id(&other)
+                    .ok_or_else(|| unresolved(format!("no account “{other}”")))?;
+                if id == account {
+                    return Err(unresolved(format!("a transfer from “{other}” to itself")));
+                }
+                Target::Account(id)
+            }
+            None => {
+                let path = book
+                    .names
+                    .resolve_category(name)
+                    .map_err(|x| unresolved(x.to_string()))?;
+                Target::Category(
+                    book.category_id(&path)
+                        .ok_or_else(|| unresolved(format!("no category “{path}”")))?,
+                )
+            }
+        };
+        let mut line = EntryLine::new(target, neg(amount)?);
         line.memo = memo.to_string();
         entry.lines.push(line);
     }

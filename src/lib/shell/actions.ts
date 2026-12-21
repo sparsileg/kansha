@@ -60,17 +60,20 @@ export function runAction(id: string): void {
       case "file.import":
         dialogState.qifImport = true;
         break;
+      case "file.import_ofx":
+        dialogState.bankImport = true;
+        break;
       case "file.import_vanguard":
         dialogState.vanguardImport = true;
         break;
       case "file.import_entries":
-        void entriesState.importFile();
+        dialogState.entriesImport = true;
         break;
       case "file.export_names":
         void exportNames();
         break;
       case "file.review_entries":
-        dialogState.reviewEntries = true;
+        entriesState.open();
         break;
       case "file.integrity":
         dialogState.integrityReport = null;
@@ -176,7 +179,7 @@ export async function backUpNow(): Promise<void> {
   }
 }
 
-/** File > Export Names for Phones… (CLI-080): Rust asks where and writes
+/** File > Export > Names for Phones… (CLI-080): Rust asks where and writes
  * the file, and the copy beside the book. */
 export async function exportNames(): Promise<void> {
   try {
@@ -245,7 +248,7 @@ export async function undoLast(): Promise<void> {
     scheduleState.changed(),
     investState.accountId !== null ? investState.refresh() : listsState.loadBalances(),
     // An undone approval puts entries back in the review list (CLI-040).
-    dialogState.reviewEntries ? entriesState.load() : entriesState.refreshCount(),
+    entriesState.isOpen ? entriesState.load() : entriesState.refreshCount(),
   ]);
 }
 

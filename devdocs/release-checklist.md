@@ -235,7 +235,7 @@ using it.
    Empty, in the suggested data folder; backups to the default
    folder; choose a passphrase. The book opens. Quit, start again:
    it asks only for the passphrase and opens the same book.
-3. [ ] **Quicken import:** File > Import QIF… with the test file.
+3. [ ] **Quicken import:** File > Import > QIF… with the test file.
    Test import, then Import. Accounts, categories, payees, and the
    investment accounts come in; each account's total matches the
    file; File > Integrity Check is clean.

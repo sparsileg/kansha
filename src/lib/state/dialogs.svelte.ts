@@ -30,14 +30,16 @@ class DialogState {
   passphrase = $state(false);
   /** Settings > Show database key… (SECU-020). */
   dbKey = $state(false);
-  /** Tools > Import Prices… (PRC-030). */
+  /** File > Import > Prices… (PRC-030). */
   priceImport = $state(false);
-  /** File > Import QIF… (Quicken QIF, MIG). */
+  /** File > Import > QIF… (Quicken QIF, MIG). */
   qifImport = $state(false);
-  /** File > Import Vanguard or Fidelity… (MIG-205, MIG-206). */
+  /** File > Import > Vanguard or Fidelity… (MIG-205, MIG-206). */
   vanguardImport = $state(false);
-  /** File > Review Entries… (CLI-040). */
-  reviewEntries = $state(false);
+  /** File > Import > Bank or Card (OFX/QFX)… (MIG-207). */
+  bankImport = $state(false);
+  /** File > Import > Entries… (CLI-030). */
+  entriesImport = $state(false);
   /** The Navigation Bar dialog (which buttons, in what order). */
   navbar = $state(false);
   /** Due, overdue, and auto-entered items (REC-130, REC-070). */

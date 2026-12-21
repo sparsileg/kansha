@@ -48,8 +48,17 @@ pub struct ImportBatch {
     /// The file's copy in the import archive (MIG-170): a name in the
     /// book's archive folder.
     pub archive_path: Option<String>,
-    /// Transactions it created that still exist.
+    /// Transactions it created that still exist; for a card download
+    /// (MIG-207), those approved from its entries.
     pub txns: i64,
+    /// A card download's entries still waiting in the review list.
+    pub in_review: i64,
+    /// A card download's rows matched to register entries typed by hand
+    /// (#107).
+    pub matched: i64,
+    /// Committed, and no import committed after it is still in place:
+    /// only the newest can be rolled back (MIG-080).
+    pub can_roll_back: bool,
 }
 
 /// A batch to stage.
@@ -64,6 +73,15 @@ pub struct NewBatch {
 const SELECT: &str = "SELECT b.id, b.source_file, b.format, b.status, b.created_at,
         b.committed_at, b.rolled_back_at, b.source_sha256, b.archive_path,
         (SELECT count(*) FROM txn t WHERE t.import_batch_id = b.id)
+            + (SELECT count(*) FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
+               WHERE f.import_batch_id = b.id AND e.txn_id IS NOT NULL
+                 AND e.match_cleared IS NULL),
+        b.status = 'committed' AND NOT EXISTS (SELECT 1 FROM import_batch n
+            WHERE n.status = 'committed' AND n.id > b.id),
+        (SELECT count(*) FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
+         WHERE f.import_batch_id = b.id AND e.status = 'pending'),
+        (SELECT count(*) FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
+         WHERE f.import_batch_id = b.id AND e.match_cleared IS NOT NULL)
      FROM import_batch b";
 
 fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatch> {
@@ -78,6 +96,9 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatch> {
         source_sha256: r.get(7)?,
         archive_path: r.get(8)?,
         txns: r.get(9)?,
+        can_roll_back: r.get(10)?,
+        in_review: r.get(11)?,
+        matched: r.get(12)?,
     })
 }
 

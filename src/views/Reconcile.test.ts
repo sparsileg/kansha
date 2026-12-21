@@ -52,6 +52,7 @@ beforeEach(() => {
   reconcileState.history = [];
   reconcileState.error = null;
   reconcileState.inProgress = [];
+  reconcileState.offer = null;
 });
 
 describe("Reconcile view", () => {
@@ -106,6 +107,25 @@ describe("Reconcile view", () => {
     await fireEvent.input(service, { target: { value: "nope" } });
     await fireEvent.blur(service);
     expect(service.value).toBe("nope");
+  });
+
+  it("a card download's balance fills the form once (#107)", async () => {
+    listsState.accounts = [
+      { id: 1, name: "Checking", status: "open", account_type: "checking" },
+      { id: 3, name: "Sapphire", status: "open", account_type: "credit_card" },
+    ] as never;
+    reconcileState.opening = { expected: "0.00", actual: "0.00", changed: [], matches: true };
+    reconcileState.offer = { account: 3, statement_date: "2026-01-28", statement_balance: "1234.56", in_review: 4 };
+    render(Reconcile);
+    const date = () => screen.getByLabelText("Statement date") as HTMLInputElement;
+    // Another account's form is left alone.
+    expect(date().value).toBe("");
+    reconcileState.accountId = 3;
+    await vi.waitFor(() => expect(date().value).toBe("01/28/2026"));
+    expect((screen.getByLabelText(/Ending balance/) as HTMLInputElement).value).toBe("1,234.56");
+    expect(screen.getByText(/Filled in from the download/)).toBeTruthy();
+    expect(screen.getByText(/4 rows of the download wait in Review entries/)).toBeTruthy();
+    expect(reconcileState.offer).toBeNull();
   });
 
   it("the session's statement date gets the year too (#71)", async () => {

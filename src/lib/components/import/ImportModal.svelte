@@ -1,9 +1,12 @@
 <script lang="ts">
-  // File > Import QIF… (MIG-040 … MIG-100): choose a Quicken QIF file, see
+  // File > Import > QIF… (MIG-040 … MIG-100): choose a Quicken QIF file, see
   // what it holds, map accounts, categories, and securities, try the
-  // import, then import it as one batch. Past imports can be rolled back.
+  // import, then import it as one batch. All imports can be rolled back.
   // Every figure comes from Rust; this only shows it and collects the
   // mapping.
+  import AllImports from "./AllImports.svelte";
+  import FileDrop from "./FileDrop.svelte";
+  import { dropped } from "./dropped";
   import { rollbackDone, rollbackQuestion } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
@@ -87,10 +90,20 @@
 
   async function choose() {
     const path = await commands.pickImportFile(null);
-    if (path === null) return;
+    if (path !== null) await openPath(path);
+  }
+
+  async function openPath(path: string) {
     result = null;
     await work("Reading…", async () => {
       preview = await call(commands.importOpen(path));
+    });
+  }
+
+  async function drop(files: File[]) {
+    result = null;
+    await work("Reading…", async () => {
+      preview = await call(commands.importOpenDropped(await dropped(files[0])));
     });
   }
 
@@ -194,7 +207,7 @@
   const kindLabel = (k: CategoryKind) => (k === "income" ? "Income" : k === "expense" ? "Expense" : "Equity");
   const range = (a: string | null, b: string | null) => (a && b ? `${displayDate(a)} – ${displayDate(b)}` : "");
 
-  // --- Past imports (MIG-080) ------------------------------------------
+  // --- All imports, QIF and Vanguard or Fidelity (MIG-080) ------------------------------------------
 
   async function showBatches() {
     result = null;
@@ -216,38 +229,24 @@
   let rolledBack = $state<string | null>(null);
 </script>
 
-<Modal help="coming-from-quicken/import-the-file" title="Import from Quicken" fit onclose={cancel}>
+<Modal help="coming-from-quicken/import-the-file" title={batches ? "All imports" : "Import from Quicken"} fit onclose={cancel}>
   {#if batches}
-    <h3>Past imports</h3>
-    {#if batches.length === 0}<p>None yet.</p>{/if}
-    <div class="scroll">
-      <table>
-        <thead><tr><th>#</th><th>File</th><th>Status</th><th>Imported</th><th class="num">Transactions</th><th></th></tr></thead>
-        <tbody>
-          {#each batches as b (b.id)}
-            <tr>
-              <td>{b.id}</td><td>{b.source_file}</td><td>{b.status.replace("_", " ")}</td>
-              <td>{b.committed_at ?? b.created_at}</td><td class="num">{b.txns}</td>
-              <td>
-                {#if b.status === "committed"}
-                  <button type="button" onclick={() => rollBack(b)} disabled={busy !== null}>Roll back…</button>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    {#if rolledBack}<p role="status">✓ {rolledBack}</p>{/if}
-    <div class="buttons"><button type="button" onclick={() => (batches = null)}>Back</button></div>
+    <AllImports {batches} busy={busy !== null} {rolledBack} onrollback={(b) => void rollBack(b)} onback={() => (batches = null)} />
   {:else if !preview}
     <p>
       Choose a QIF file exported from Quicken (File &gt; Export &gt; QIF File, all accounts). Nothing is imported until you
       check what the file holds and confirm.
     </p>
+    <FileDrop
+      label="Drop a QIF file here"
+      button="Choose QIF file…"
+      disabled={busy !== null}
+      onchoose={() => void choose()}
+      ondropfiles={(f) => void drop(f)}
+      ondroppaths={(p) => void openPath(p[0])}
+    />
     <p class="row">
-      <button type="button" onclick={choose} disabled={busy !== null}>Choose QIF file…</button>
-      <button type="button" onclick={showBatches} disabled={busy !== null}>Past imports…</button>
+      <button type="button" onclick={showBatches} disabled={busy !== null}>All imports…</button>
     </p>
   {:else}
     <table class="facts">

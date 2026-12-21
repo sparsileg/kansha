@@ -302,7 +302,7 @@ acquired date. Use it for shares from before your records start.
 
 ## Import from Vanguard or Fidelity
 
-**File > Import Vanguard or Fidelity…** reads Vanguard's transaction
+**File > Import > Vanguard or Fidelity…** reads Vanguard's transaction
 download or Fidelity's account history and adds what is not yet in
 your registers. On Vanguard's site, download your transactions as
 CSV, one file or one per account. On Fidelity's, download **Activity
@@ -311,7 +311,8 @@ files for several date ranges can be chosen together. The steps
 below are the same for both; see **Fidelity's history** further on
 for what differs.
 
-1. Click **Choose files…** and pick one or more downloads.
+1. Drop one or more downloads on the dashed box, or click **Choose
+   files…** and pick them.
 2. Under **Accounts**, each Vanguard account number goes to the
    investment account with the same **Account number** (see
    [Accounts](accounts.md)). Choose another, or **Skip**.
@@ -441,8 +442,8 @@ category such as **Gifts Received**, with no tax line, and choose it
 as the account's **Money from / to**.
 
 ::: note
-The import does not change prices. **Past imports…** lists each
-import; **Roll back…** removes one, across all its accounts, and
+The import does not change prices. **All imports…** lists each
+import; **Roll back…** removes the newest, across all its accounts, and
 puts back the old figures of entries it updated (not if you changed
 one since).
 :::
@@ -455,9 +456,10 @@ Kansha values each holding at the latest price it has.
   prices for every security that has a ticker and isn't hidden. It
   needs **Allow price download (internet)** ticked in **Settings >
   Investments**; until then Kansha never goes online.
-- **Tools > Import Prices…** reads a file of prices: one line per
+- **File > Import > Prices…** reads a file of prices: one line per
   security, `ticker, price`, with an optional date as `MM/DD/YYYY`.
-  Drop the file on the dialog or click **Choose file…**.
+  Drop the file on the dialog or click **Choose file…**, which opens
+  on your Downloads folder.
 - In **Tools > Securities**, the **Prices** table takes a price by
   hand: date, price, **Add**.
 

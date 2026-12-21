@@ -88,6 +88,7 @@ Start from your question and go to the screen that answers it.
 | Add a bank, card, loan, or investment account | [Accounts](accounts.md) |
 | Set up the categories my spending goes into | [Categories, Payees, and Tags](categories.md) |
 | Enter what I spent or earned | [The Register](register.md) |
+| Bring in my credit card's download from its website | [The Register](register.md), Card Downloads |
 | Have Kansha remember bills and paychecks | [Scheduled Transactions](scheduled.md) |
 | See what's coming up and what my balance will be | [Scheduled Transactions](scheduled.md), the Calendar |
 | Check an account against its statement | [Reconciling](reconciling.md) |

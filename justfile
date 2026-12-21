@@ -152,6 +152,11 @@ sweep:
 qif-anonymize IN OUT:
     python3 -I scripts/qif-anonymize.py "{{IN}}" "{{OUT}}"
 
+# Anonymize bank and card downloads (OFX, QFX) for trying the import (#108); overlapping ones in one run
+[positional-arguments]
+ofx-anonymize OUTDIR +FILES:
+    python3 -I scripts/ofx-anonymize.py "$@"
+
 # Capture the User's Guide screenshots into guide/images through the dev-only bridge (#63); optionally some: just ui-guide-shots register calendar
 ui-guide-shots *ids:
     cargo build -p kansha

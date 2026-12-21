@@ -17,6 +17,7 @@ const plain: PendingView = {
   category: { given: "Grocries", resolved: null, error: "no category “Grocries”; did you mean Food:Groceries?" },
   splits: [],
   memo: "week",
+  fitid: null,
   ready: false,
 };
 
@@ -36,6 +37,7 @@ const split: PendingView = {
 let list: PendingList = { entries: [], accounts: [], categories: [] };
 let inbox: InboxReport = { received: [], refused: [] };
 let picked: string | null = null;
+let droppedFile: { name: string; bytes: number[] } | null = null;
 let inboxReads = 0;
 const approved: number[][] = [];
 const rejected: number[][] = [];
@@ -67,6 +69,10 @@ vi.mock("../../api", async (orig) => {
         return Promise.resolve({ status: "ok", data: inbox });
       },
       entriesImport: () => Promise.resolve({ status: "ok", data: inbox }),
+      entriesImportDropped: (f: { name: string; bytes: number[] }) => {
+        droppedFile = f;
+        return Promise.resolve({ status: "ok", data: inbox });
+      },
       pickEntriesFile: () => Promise.resolve(picked),
       accountBar: () => Promise.resolve({ status: "ok", data: { balances: [], section_totals: [], net_worth: "0.00" } }),
     },
@@ -76,8 +82,10 @@ vi.mock("../../api", async (orig) => {
 vi.mock("../../shell/nav", () => ({ openAccount: vi.fn(() => Promise.resolve()) }));
 
 import ReviewEntries from "./ReviewEntries.svelte";
+import Dock from "../shell/Dock.svelte";
 import { confirmState } from "../../state/confirm.svelte";
-import { dialogState } from "../../state/dialogs.svelte";
+import { viewState } from "../../state/view.svelte";
+import { windowState } from "../../state/windows.svelte";
 import { entriesState, reviewLabel } from "../../state/entries.svelte";
 import { registerState } from "../../state/register.svelte";
 import { statusState } from "../../state/status.svelte";
@@ -89,11 +97,15 @@ beforeEach(() => {
   approved.length = 0;
   rejected.length = 0;
   edits.length = 0;
-  dialogState.reviewEntries = true;
+  windowState.reset();
+  viewState.reset();
+  entriesState.open();
   statusState.clear();
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+/** The Review entries window is on top. */
+const showing = () => windowState.shownKind === "review";
 
 describe("ReviewEntries", () => {
   it("a read asked for while one runs runs after it, once", async () => {
@@ -107,6 +119,29 @@ describe("ReviewEntries", () => {
     expect(inboxReads).toBe(2);
   });
 
+  it("is a window: it waits in the dock and comes back from it or from File > Review Entries", async () => {
+    render(Dock);
+    expect(showing()).toBe(true);
+    windowState.minimize();
+    expect(showing()).toBe(false);
+    expect(entriesState.isOpen).toBe(true);
+    const dock = screen.getByRole("navigation", { name: "Open windows" });
+    await fireEvent.click(within(dock).getByRole("button", { name: "Review entries" }));
+    expect(showing()).toBe(true);
+    windowState.minimize();
+    entriesState.open();
+    expect(showing()).toBe(true);
+    expect(windowState.wins.filter((w) => w.kind === "review")).toHaveLength(1);
+  });
+
+  it("Later closes the window", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    await tick();
+    expect(entriesState.isOpen).toBe(false);
+  });
+
   it("marks unresolved names with ⚠ and the reason, not colour alone", async () => {
     render(ReviewEntries);
     await tick();
@@ -115,12 +150,31 @@ describe("ReviewEntries", () => {
     expect(screen.getByText("Split (2)")).toBeTruthy();
   });
 
+  it("heads each account's rows and marks a download row with no category (MIG-207)", async () => {
+    const card: PendingView = {
+      ...plain,
+      id: 3,
+      sender: "Activity.QFX",
+      payee: "CORNER GROCERY",
+      account: ok("Sapphire"),
+      category: { given: "", resolved: null, error: "no category yet: Edit to choose one" },
+      fitid: "F1",
+    };
+    list = { ...list, entries: [plain, split, card] };
+    render(ReviewEntries);
+    await tick();
+    const heads = screen.getAllByRole("columnheader").filter((h) => h.getAttribute("scope") === "colgroup");
+    expect(heads.map((h) => h.textContent)).toEqual(["Checking", "Sapphire"]);
+    expect(screen.getByText("⚠ No category yet")).toBeTruthy();
+    expect(screen.getByText("Activity.QFX")).toBeTruthy();
+  });
+
   it("offers Approve only when ready, and Approve and open for a split", async () => {
     render(ReviewEntries);
     await tick();
     const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
-    expect(approve.title).toMatch(/Fix the names/);
+    expect(approve.title).toMatch(/Fix what is marked/);
     const all = screen.getByRole("button", { name: "Approve all ready (1)" });
     await fireEvent.click(all);
     await tick();
@@ -139,10 +193,11 @@ describe("ReviewEntries", () => {
     expect(go).toHaveBeenCalledWith(7, 102);
     expect(registerState.editing).toBe(102);
     expect(registerState.editSplit).toBe(true);
-    expect(dialogState.reviewEntries).toBe(false);
+    // The register is on top (openAccount is mocked here).
+    windowState.minimize();
     // The edit ends with entries still waiting: the list comes back.
     await entriesState.editEnded(102);
-    expect(dialogState.reviewEntries).toBe(true);
+    expect(showing()).toBe(true);
     registerState.editing = null;
     registerState.editSplit = false;
   });
@@ -154,14 +209,15 @@ describe("ReviewEntries", () => {
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: "Approve and open" }));
     await tick();
+    windowState.minimize();
     await entriesState.editEnded(102);
-    expect(dialogState.reviewEntries).toBe(false);
+    expect(showing()).toBe(false);
 
     list = { ...list, entries: [plain] };
     entriesState.reopenAfter = 102;
     registerState.close();
     await entriesState.editEnded(102);
-    expect(dialogState.reviewEntries).toBe(false);
+    expect(showing()).toBe(false);
     registerState.editing = null;
     registerState.editSplit = false;
   });
@@ -263,11 +319,12 @@ describe("ReviewEntries", () => {
     await tick();
     expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Approve all ready/ })).toBeNull();
-    // The footer's Close, not the title bar's ×.
+    // The footer's Close, not the window frame's.
     const close = screen.getAllByRole("button", { name: "Close" }).find((b) => b.closest("footer"))!;
     expect(document.activeElement).toBe(close);
     await fireEvent.click(close);
-    expect(dialogState.reviewEntries).toBe(false);
+    await tick();
+    expect(entriesState.isOpen).toBe(false);
   });
 
   it("asks before rejecting", async () => {
@@ -283,19 +340,19 @@ describe("ReviewEntries", () => {
 
 describe("entriesState", () => {
   it("opens the list at startup only when entries wait", async () => {
-    dialogState.reviewEntries = false;
+    windowState.reset();
     list = { ...list, entries: [] };
     await entriesState.startup();
-    expect(dialogState.reviewEntries).toBe(false);
+    expect(entriesState.isOpen).toBe(false);
     list = { ...list, entries: [plain] };
     await entriesState.startup();
-    expect(dialogState.reviewEntries).toBe(true);
+    expect(entriesState.isOpen).toBe(true);
   });
 
   it("entries arriving later post a note and never open the list", async () => {
-    dialogState.reviewEntries = false;
+    windowState.reset();
     await entriesState.arrived(2);
-    expect(dialogState.reviewEntries).toBe(false);
+    expect(entriesState.isOpen).toBe(false);
     expect(entriesState.count).toBe(2);
     expect(statusState.message?.text).toBe("2 new entries to review (File > Review Entries…).");
   });
@@ -314,22 +371,33 @@ describe("entriesState", () => {
   });
 
   it("entries read on focus post a note", async () => {
-    dialogState.reviewEntries = false;
+    windowState.reset();
     inbox = { received: [{ file_name: "a.txt", added: 1, skipped: 0 }], refused: [] };
     await entriesState.readInbox();
     expect(statusState.message?.text).toBe("1 new entry to review (File > Review Entries…).");
-    expect(dialogState.reviewEntries).toBe(false);
+    expect(entriesState.isOpen).toBe(false);
     inbox = { received: [], refused: [] };
   });
 
   it("Import Entries… opens the list after importing", async () => {
-    dialogState.reviewEntries = false;
+    windowState.reset();
     picked = "/home/stan/Downloads/from-signal.txt";
     inbox = { received: [{ file_name: "from-signal.txt", added: 2, skipped: 1 }], refused: [] };
     await entriesState.importFile();
     expect(statusState.message?.text).toBe("Imported 2 entries for review; 1 seen before were skipped.");
-    expect(dialogState.reviewEntries).toBe(true);
+    expect(entriesState.isOpen).toBe(true);
     picked = null;
+    inbox = { received: [], refused: [] };
+  });
+
+  it("a file dropped on Import entries goes to Rust as its name and bytes", async () => {
+    windowState.reset();
+    inbox = { received: [{ file_name: "from-signal.txt", added: 1, skipped: 0 }], refused: [] };
+    const f = new File(["ab"], "from-signal.txt");
+    Object.defineProperty(f, "arrayBuffer", { value: () => Promise.resolve(new Uint8Array([97, 98]).buffer) });
+    expect(await entriesState.importDropped(f)).toBe(true);
+    expect(droppedFile).toEqual({ name: "from-signal.txt", bytes: [97, 98] });
+    expect(entriesState.isOpen).toBe(true);
     inbox = { received: [], refused: [] };
   });
 

@@ -348,6 +348,40 @@ fn rollback_removes_the_batch_and_what_it_created() {
 }
 
 #[test]
+fn only_the_newest_import_can_be_rolled_back() {
+    // A later import leaves out rows already in the register; rolling
+    // back an earlier one under it would leave a hole (MIG-080).
+    let mut db = db();
+    let first = staged()
+        .run(&mut db, &clock(), &skipping(), false, None)
+        .unwrap()
+        .batch
+        .unwrap();
+    let second = staged()
+        .run(&mut db, &clock(), &skipping(), false, None)
+        .unwrap()
+        .batch
+        .unwrap();
+    let can = |db: &Db| -> Vec<(i64, bool)> {
+        imports::list(db.conn())
+            .unwrap()
+            .iter()
+            .map(|b| (b.id, b.can_roll_back))
+            .collect()
+    };
+    assert_eq!(can(&db), vec![(second, true), (first, false)]);
+    let txns = count(&db, "txn");
+    let err = rollback(&mut db, &clock(), first).unwrap_err();
+    assert!(err.to_string().contains("newer import"), "{err}");
+    assert_eq!(count(&db, "txn"), txns, "nothing changed");
+
+    rollback(&mut db, &clock(), second).unwrap();
+    assert_eq!(can(&db), vec![(second, false), (first, true)]);
+    rollback(&mut db, &clock(), first).unwrap();
+    assert_eq!(count(&db, "txn"), 0);
+}
+
+#[test]
 fn rollback_keeps_what_was_used_since_and_stops_at_later_sales() {
     let mut db = db();
     let r = staged()

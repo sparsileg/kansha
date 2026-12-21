@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.149 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.155 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-20                                                                                                                                                       |
+| **Last updated**     | 2026-12-21                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -941,8 +941,8 @@ common patterns.
 - **PRC-010** [1.0][S] Store historical prices per security (date,
   closing price) separately from the security master.
 - **PRC-020** [1.0][S] Manual price entry and editing.
-- **PRC-030** [1.0][S] Import a price list, started by hand (Tools >
-  Import Prices…, or Import prices… in Securities): one price per line,
+- **PRC-030** [1.0][S] Import a price list, started by hand (File >
+  Import > Prices…, or Import prices… in Securities): one price per line,
   ticker, price, and optionally a date as `MM/DD/YYYY`, separated by a
   comma or by spaces and tabs. The dialog has a date picker (default
   today); a line without a date takes that date. The file is chosen
@@ -1318,7 +1318,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
 
 - **MIG-010** [1.0][S] Import income/expense history (banking, cash,
   credit card, other asset and liability accounts) from a Quicken
-  whole-file QIF export (File > Import QIF…). A per-account QIF also
+  whole-file QIF export (File > Import > QIF…). A per-account QIF also
   imports (its records go to an account named after the file), for
   trials.
 - **MIG-020** [1.0][S] Import the category list, including hierarchy
@@ -1369,8 +1369,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   (same date, opposite amounts, each naming the other) and imported
   once. Rules in §18 (import rules).
 - **MIG-080** [1.0][S] Each import commit is atomic and tagged with an
-  import batch ID; a whole batch can be rolled back (File > Import QIF… >
-  Past imports…). A record that cannot be imported stops the whole
+  import batch ID; a whole batch can be rolled back (File > Import > QIF… >
+  All imports…, which lists QIF and Vanguard or Fidelity imports
+  alike, the ten newest until Show all). Only the newest import still
+  in place can be rolled back; to undo an older one, roll back the
+  newer ones first, newest first. A later import leaves out rows
+  already in the register, so rolling back an earlier one under it
+  would leave a hole. A record that cannot be imported stops the whole
   import unless the user chooses to leave such records out; they are
   then listed. Both an import and a rollback back up the book first.
 - **MIG-090** [1.0][S] Imported cleared/reconciled status is
@@ -1447,9 +1452,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   staging area of MIG-040). Matching also covers approved entries
   from the command line or a phone (CLI-040), so a purchase entered
   on the road is not entered again from the statement. Includes
-  payee renaming rules for imported names (formerly PAY-040). Not in
-  1.0.0 (#57), except Vanguard's transaction CSV (MIG-205) and
-  Fidelity's account history CSV (MIG-206).
+  payee renaming rules for imported names (formerly PAY-040, #110).
+  Not in 1.0.0 (#57, closed), except Vanguard's transaction CSV
+  (MIG-205), Fidelity's account history CSV (MIG-206), and card
+  downloads into the review list, matched first against card entries
+  typed by hand (MIG-207, #107). Investment OFX/QFX, Vanguard first,
+  is #109. Bank downloads (checking, savings; OFX, QFX or CSV) are
+  not currently planned.
 - **MIG-205** [1.0][S] **Vanguard transaction download** (#97, a
   first piece of MIG-200): File > Import Vanguard… takes Vanguard's
   transaction CSV (`OfxDownload.csv`; CSV despite the name) and adds
@@ -1616,13 +1625,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     a missing transaction. A fund the book has no security for, or
     shares to add with no price, cannot be adjusted. Cash is never
     adjusted. The check shows the book before the adjustment.
-  - *Rollback.* Past imports… rolls the whole batch back, every
+  - *Rollback.* All imports… rolls the whole batch back, every
     account at once, after a backup (MIG-080): transfers and
     conversions on both sides, lots by the lot engine, securities
     created unless used since. Refused once a posting of the batch
     is reconciled.
 - **MIG-206** [1.0][S] **Fidelity account history** (#103): the same
-  window, renamed File > Import Vanguard or Fidelity…, also takes
+  window, renamed File > Import > Vanguard or Fidelity…, also takes
   Fidelity's Activity & Orders history CSV. Its rows are given
   Vanguard's types and go through MIG-205 unchanged: accounts by
   number, start dates, money sources, duplicates, near matches and
@@ -1667,6 +1676,93 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   - *Register matching.* Tax withheld matches a register Tax withheld
     by amount; Shares received matches Shares added or an incoming
     share transfer by shares.
+- **MIG-207** [1.0][S] **Card downloads into review** (#108, a piece
+  of MIG-200): File > Import > Bank or Card (OFX/QFX)… takes one OFX
+  or QFX file (SGML 1.x or XML 2.x) and adds its card rows to the
+  review list (CLI-040) as pending entries, not to the ledger.
+  - *Statements.* A card statement (`CCSTMTRS`), or a bank statement
+    (`STMTRS`) whose `ACCTTYPE` is `CREDITLINE`. Other bank statements
+    (checking, savings) are shown and left out: bank downloads are not
+    currently planned (MIG-200).
+  - *Account.* In order: the account chosen in this import; the one
+    chosen before for this statement account (setting
+    `import.ofx.account.<bank>|<ACCTID>`, bank = `FID`, `INTU.BID`,
+    `BANKID` or `ORG`); the only open credit card account whose
+    account number ends in the same last four digits as `ACCTID`
+    (banks mask the rest). Several or none: the user chooses, or
+    leaves the statement out. A choice is remembered.
+  - *Rows.* Each `STMTTRN` becomes a pending entry: date `DTPOSTED`
+    (date part only), payee `NAME` (else `MEMO`, else `TRNTYPE`),
+    amount the negated `TRNAMT` (a charge is positive, a payment or
+    credit negative, as CLI-040), memo `MEMO`, no category yet. Zero
+    amounts are skipped; an unreadable row is listed and left out.
+    The entry's From is the file name.
+  - *Duplicates.* The statement account and `FITID` are kept on the
+    entry. A row received before whose entry was approved, rejected,
+    or matched is skipped. One whose entry still waits in review is
+    not added again. It is matched anew, and a match takes that entry
+    out of review (audited), so a row never waits twice. Nothing marks
+    a row done until it is decided.
+    A row without `FITID` is keyed by date, amount, name and place.
+  - *Matching* (#107), before review. A new row matches a
+    transaction in the statement's card account whose posting there
+    equals `TRNAMT` (a split matches by its total), dated within the
+    match window of `DTPOSTED`, not void, reconciled or not (a download
+    may reach back past what was entered and reconciled), and not tied to a download's row already (matched, or approved
+    from review). Of several, the closest date wins, then the
+    earliest entered; each transaction takes one row, closest pairs
+    first. The match window is 10 days unless set: the preview takes
+    0 to 30 days, checks every row again at once, and the window used
+    by an import is kept for the book's next. A wider one catches
+    late posting; a narrower one is safer with repeat charges of one
+    amount. A chosen match the window no longer offers is dropped.
+    A transaction on the row's date whose payee shares a word
+    (three or more letters or digits) with `NAME` but whose amount
+    differs is a near match: shown, never taken unasked. The user
+    may match a row to any of its candidates or near matches, or
+    send it to review. A match marks an unmarked card posting
+    cleared, leaves a cleared or reconciled one as it is, and records
+    the row as an approved entry tied to the transaction
+    with the posting's cleared status before (reconciled kept as
+    cleared), so the row is received
+    once; no amount, payee or category changes, unless the user
+    chooses to match a near match with the bank's amount: the card
+    posting becomes `TRNAMT` and the one other line its negation, the
+    amount before kept on the entry. Refused for a split entry (more
+    than one other line) or a reconciled one: change it in the
+    register.
+  - *Not in the download* (#107). The preview lists, per statement,
+    transactions in its card account dated within its rows' first and
+    last dates, unmarked, that no row matches: not posted yet, or
+    mistyped.
+  - *Reconcile from the file* (#107). The result offers, per
+    statement with an account and a `LEDGERBAL`, to open Reconcile
+    (RCN) for that account with the start form filled: statement date
+    `DTASOF`, ending balance `BALAMT` as the statement prints it (a
+    card's balance owed positive). Offered also when nothing was new.
+    A session already in progress is shown as it is. The form says
+    the balance is the one when downloaded, which differs from a paper
+    statement's when charges posted after its closing date; matched
+    entries are already checked, being cleared. The offer and the form
+    say how many of the statement's rows wait in Review entries (#108):
+    the difference cannot reach zero until they are approved or
+    rejected.
+  - *Import.* One import batch (format `ofx` or `qfx`), after a
+    backup, the file archived (MIG-170). Nothing new: nothing is
+    written. The preview shows per statement its account, how it was
+    found, rows matched, to review (near matches counted) and
+    received before, dates, and the statement balance (`LEDGERBAL`);
+    then each row with what happens to it, several candidates or a
+    near match flagged.
+  - *Approval.* As CLI-040, once a category is chosen; the card
+    posting is cleared.
+  - *Rollback* (MIG-080, newest only): the batch's entries are
+    deleted, pending or not, and the transactions approved from them
+    too; each matched posting gets its cleared status from before
+    back, the transaction kept, unless it is reconciled, which stays.
+    An amount changed to the bank's is put back, unless the
+    transaction was changed again or reconciled since.
+    Refused once a transaction approved from the batch is reconciled.
 
 ### 12. Reports and Insights (RPT, CARD, INS)
 
@@ -2467,6 +2563,28 @@ platform has one.
   the panel ends level with the view's sheet. Open or closed is
   remembered.
 
+- **UI-015** [1.0][S] **Import and Export** (0.7.150): every import
+  and export of the book is in two File submenus, as Quicken's File
+  Import and File Export. File > Import ▸, most used first: Bank or
+  Card (OFX/QFX)… (MIG-207), Vanguard or Fidelity…
+  (MIG-205, MIG-206), Prices… (PRC-030; was Tools > Import Prices…),
+  QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸ Names for
+  Phones… (CLI-080), QIF… (greyed, planned). Review Entries… (CLI-040)
+  stays in File, below them. A register's own exports (INV-080) stay
+  on its gear menu. Navigation bar buttons already chosen keep
+  working (UI-020). Their file pickers open on the Downloads folder
+  (where downloads and saved attachments land), not the system's
+  recent files; Import prices uses the system picker too. Each
+  import window (Prices, QIF, Vanguard or Fidelity, Entries) shows
+  one drop area: drop the file (several for Vanguard or Fidelity)
+  on it, or click its button for the picker. Tauri catches a drop
+  itself (`dragDropEnabled`) and hands over the paths and the pointer
+  position. The area under the pointer takes them, the same as paths
+  from the picker. On Linux the webview's own drop events bring no
+  files. The area names what was dropped, or says that nothing
+  readable came. A file dropped anywhere else in the window is
+  ignored, never opened as a page.
+
 - **UI-020** [1.0][S] Navigation bar under the menu bar with
   user-configurable buttons (Edit > Navigation Bar): the Investments
   screen, any menu item (Insights among them), or any account, in the
@@ -2916,7 +3034,7 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
     close matches, and nothing from the command or file is saved.
     With no copy, names are not checked and the answer says so.
     Review checks every name against the book either way (CLI-040).
-  - File > Import entries… in the app does the same for a file
+  - File > Import > Entries… in the app does the same for a file
     chosen there (a file saved from email, Signal, or a chat app),
     checking names against the book itself.
   - The window and its sign-in are unchanged. No background (tray)
@@ -2937,6 +3055,11 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   Undo first cancels this. Review can be put off; the list stays until
   it is empty.
   
+  - The list is a window (a panel, UI-040), not a dialog: it waits in
+    the dock while a register or any other view is used, and its dock
+    label or File > Review Entries… brings it back, read again so
+    names made meanwhile resolve. An edit not saved is dropped when it
+    goes to the dock. Approve and open leaves it in the dock.
   - The list puts the focus on the first ready entry's Approve (or
     Approve and open), and moves it on after each approval or
     rejection; with none ready, on the first entry's Edit. Account and
@@ -2955,6 +3078,11 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
     twice adds nothing.
   - A file read from the inbox is kept in the import archive
     (encrypted, as MIG-170) and removed from the inbox.
+  - The list is grouped by account, each group under its account's
+    name. A card download's entries (MIG-207) arrive with no
+    category: marked ⚠ No category yet, not approved until one is
+    chosen. The category box also takes a transfer as `[Account]`
+    (a spending account, not the entry's own).
 
 - **CLI-050** [1.0][S] Entry only writes. Nothing returns balances or
   other book data; the command line answers only "accepted
@@ -2971,7 +3099,7 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   its source (`cli`, `file`), sender, and time received; approval and
   rejection are audited too.
 
-- **CLI-080** [1.0][S] File > Export names for phones… writes a
+- **CLI-080** [1.0][S] File > Export > Names for Phones… writes a
   `kansha-names 1` file: the expense categories (with subcategories)
   and the open spending accounts. No payees. One file for every
   phone. Kansha also keeps a copy beside the book,
@@ -2984,10 +3112,10 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   share menu (email, Signal, chat apps). Not in 1.0.0 (#60). To cut
   the friction (0.7.121): an inbox location setting, so the inbox and
   the names copy can sit in a synced folder the phone also reads and
-  writes; names by QR code at Export names for phones…; and encrypted
-  entry files (CLI-060) using the book's public key, given to the
-  phone at pairing. Pairing over the network and polling a mailbox are
-  not planned.
+  writes; names by QR code at File > Export > Names for Phones…; and
+  encrypted entry files (CLI-060) using the book's public key, given to
+  the phone at pairing. Pairing over the network and polling a mailbox
+  are not planned.
 
 ---
 
@@ -3877,7 +4005,10 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   follows, the first split line category, payee completion replacing
   QuickFill) go in as 0.96.0 (Stan, 2026-12-10). Exception: the
   Vanguard transaction import (MIG-205, #97) goes in before 1.0.0
-  (Stan, 2026-12-19). Fixes to how
+  (Stan, 2026-12-19). Exception: the File > Import and Export
+  submenus (UI-015) go in before 1.0.0 (Stan, 2026-12-21).
+  Exception: card downloads into review (MIG-207, #108) go in before
+  1.0.0 (Stan, 2026-12-21). Fixes to how
   releases are built and downloaded also go in at once (Stan,
   2026-11-04).
 - Database schema has its own version number; migrations run
@@ -3928,7 +4059,7 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
 | D-130 | Prototype data                                                                       | **Decided** (2026-10-05)   | Synthetic data only through the prototype; ended 2026-10-01, when Stan's imported book became his production book                                                                         |
 | D-140 | Chart library                                                                        | **Decided** (2026-09-27)   | None: hand-drawn SVG. Rust places values on the axis; the frontend only scales. Series differ by pattern and shape as well as color (red-green colorblind).                               |
 | D-150 | CLI one-shot secret file (CLI-030): the backup passphrase, or the database key alone | **Withdrawn** (2026-10-12) | No secret file and no stored key: entry writes to an inbox and needs no key (CLI-030)                                                                                                     |
-| D-160 | CLI modes: one-shot, background (tray), or both                                      | **Decided** (2026-10-12)   | One-shot only, writing to the inbox; File > Import entries…; no tray mode (CLI-030)                                                                                                       |
+| D-160 | CLI modes: one-shot, background (tray), or both                                      | **Decided** (2026-10-12)   | One-shot only, writing to the inbox; File > Import > Entries…; no tray mode (CLI-030)                                                                                                       |
 | D-170 | CLI grammar: words, order, date forms, defaults, splits                              | **Decided** (2026-10-12)   | `kansha-entries 1`: spending entries with splits and refunds; no transfers or investments (CLI-020)                                                                                       |
 | D-180 | Where unverified CLI entries live (CLI-040)                                          | **Decided** (2026-10-12)   | A pending table outside the ledger, not `txn` rows with a flag, so no report or balance can miss a filter                                                                                 |
 | D-190 | Fractional powers for loan rates (LOAN-020)                                          | **Decided** (2026-10-13)   | Turn on `rust_decimal`'s `maths` feature (no version change); results tested to the cent against published tables (LOAN-080)                                                              |
@@ -4014,6 +4145,12 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.155 | 2026-12-21 | MIG-200: bank downloads (checking, savings; OFX, QFX or CSV) are not currently planned (were [Later]); #57 closed, its rest split into #109 (investment OFX/QFX, Vanguard first) and #110 (payee renaming rules, category suggestions). MIG-207: a bank statement in a download is left out, with no promise of later. MIG-207 (#108): the Reconcile offer and its filled form say how many of the statement's rows wait in Review entries. Guide: The register (Card downloads). No schema change. **API change:** `ReconcileOffer.in_review`. |
+| 0.7.154 | 2026-12-21 | MIG-207 (#107): a near match may be matched with the bank's amount (card posting becomes `TRNAMT`, the other line follows), refused for split or reconciled entries; rollback puts the amount back unless changed or reconciled since. The preview lists entries in the card account within the rows' dates, unmarked, that no row matches (not posted yet, or mistyped). The result offers Reconcile for each statement with a balance: statement date `DTASOF`, ending balance `LEDGERBAL` as printed; offered when nothing was new too, so Import is no longer disabled then. Guide: The register (Card downloads). **Schema change:** migration 0031 (`pending_entry.match_amount_was`). **API change:** `RowChoice::Update`; `MatchEntry.split`, `reconciled`; `BankRowPreview.update`; `BankStatementPreview.unmatched`; `BankResult.updated`, `reconcile`; new type `ReconcileOffer`. |
+| 0.7.153 | 2026-12-21 | MIG-207: a row still waiting in review from an earlier download is not treated as received. It is not added again, but it is matched anew, and a match takes its entry out of review. Only rows approved, rejected or matched are skipped. The preview and the result count rows already in review. UI-015: a drop area names the file dropped, or says that nothing readable came. Drops are caught by Tauri (`dragDropEnabled` true) and reach the area under the pointer as paths, because WebKitGTK's own drop events brought no files. A drop outside a drop area is ignored, so the window no longer navigates to the file. Guide: The register (Card downloads). **API change:** `RowFate` `in_review`; `BankRowPreview.in_review_before`; `BankStatementPreview.in_review`, `BankPreview.in_review`, `BankResult.in_review`; new command `read_price_file`; `BankOptions.days`, `BankPreview.days`. MIG-207: the match window is 10 days by default (was 5), settable 0–30 in the preview, which updates at once; the window an import used is kept for the book; a chosen match outside the window is dropped (was refused). CLI-040: Review entries is a window (panel) instead of a dialog, so it waits in the dock while a register is used. MIG-207: reconciled transactions are match candidates too (a download reaching back past what was entered and reconciled matches instead of going to review); a reconciled one stays reconciled, through rollback too; rollback is not refused for a matched transaction reconciled. |
+| 0.7.152 | 2026-12-21 | MIG-207 (#107): rows are matched first against transactions typed in the card account: same amount as the card posting (a split by its total), within 5 days, not void, not reconciled, not tied to a row already; closest date wins, each transaction once; a same-day transaction with a payee sharing a word and another amount is a near match, taken only when chosen; any row may be matched to a candidate or near match or sent to review. A match clears the card posting and is kept as an approved entry with the prior cleared status, so the row is received once; rollback restores that status. The preview lists rows and counts matched, near, to review. MIG-200: register matching for card downloads out of [Later]. Guide: The register (Card downloads). **Schema change:** migration 0030 (`pending_entry.match_account_id`, `match_cleared`). **API change:** `BankOptions.rows`; new types `RowChoice`, `RowFate`, `MatchEntry`, `BankRowPreview`; `BankStatementPreview.matched`, `near`, `several`, `lines`; `BankPreview.matched`, `near`; `BankResult.matched`; `ImportBatch.matched`; `RollbackResult.matched`. |
+| 0.7.151 | 2026-12-21 | MIG-207 (new, #108): File > Import > Bank or Card (OFX/QFX)… adds a card download's rows to the review list (CLI-040), no category yet. Card statements only (`CCSTMTRS`, or `STMTRS` with `ACCTTYPE` CREDITLINE); the card account by a choice remembered per statement account, else the only open card account whose number ends in the same four digits, else chosen. Amount is −`TRNAMT`; rows deduped by statement account and `FITID`, whatever became of them; one batch, archived; approval cleared; rollback deletes the entries and the transactions approved from them, refused once one is reconciled. CLI-040: grouped by account; blank category blocks approval; the category box takes `[Account]` transfers. MIG-200: card downloads out of [Later]; register matching (#107) and bank statements stay. UI-015: the menu item enabled. §21: the freeze lifted for MIG-207. Guide: The register (Card downloads), Command line. **Schema change:** migration 0029 (`entry_file.source` `ofx` with `import_batch_id`; `pending_entry.ofx_key`, `fitid`, unique together). **API change:** new commands `pick_bank_file`, `bank_open`, `bank_open_dropped`, `bank_preview`, `bank_run`, `bank_cancel`; new types `BankOptions`, `BankPreview`, `BankStatementPreview`, `BankMatch`, `CardAccount`, `BankResult`; `ImportBatch.in_review`, `RollbackResult.entries`, `PendingView.fitid`; `EntrySource` `ofx`. |
+| 0.7.150 | 2026-12-21 | UI-015 (new): File > Import ▸, most used first (Bank or Card (OFX/QFX)… greyed until #107, Vanguard or Fidelity…, Prices…, QIF…, Entries…) and File > Export ▸ (Names for Phones…, QIF… greyed); Import Prices… moves from Tools. The import and export pickers open on Downloads; Import prices uses the system picker. Every import window gets the price window's drop area (drop, or Choose file…); File > Import > Entries… opens a window of its own. Past imports… becomes All imports… (window title too), as it lists QIF and Vanguard or Fidelity imports alike (MIG-080, MIG-206); it shows the ten newest until Show all. MIG-080: only the newest import still in place can be rolled back. Menu item ids unchanged, so navigation bar buttons keep working; their labels name the import or export. PRC-030, MIG-080, MIG-206, CLI-030, CLI-080, CLI-090, D-160: menu paths. §21: the freeze lifted for UI-015. Guide: Coming from Quicken, Investments, Command line, The entry file format. No schema change. **API change:** new commands `pick_price_file`, `import_open_dropped`, `vanguard_open_dropped`, `entries_import_dropped`; new types `PickedText`, `DroppedFile`; `ImportBatch` gains `can_roll_back`. |
 | 0.7.149 | 2026-12-20 | MIG-206, from four more Fidelity downloads: REDEMPTION FROM CORE ACCOUNT is a sweep out; NORMAL DISTR and RETURN EXCESS CONTR are withdrawals; FED/STATE TAX W/H is Tax withheld to the Tax Withheld category, no money source; TRANSFER OF ASSETS is funds received, or shares received with a fund and shares; ROLLOVER SHARES is shares received: Shares added at the row's value, dated its "as of" day. Register matching for both. MIG-205: a row repeating a row of another file of the same import is entered once (as many copies as the file with the most), the rest left out "also in" that file. Guide: Investments. No schema change, no API change. |
 | 0.7.148 | 2026-12-20 | MIG-206 (new, #103, from four Fidelity downloads): Fidelity's account history CSV through the Vanguard import (MIG-205). Rows end at the first blank line; Action's leading words give the type (DIVIDEND RECEIVED, REINVESTMENT, YOU SOLD, YOU BOUGHT, EXCHANGE among them an exchange); the fund from Symbol; PURCHASE INTO CORE ACCOUNT of an unreinvested dividend's day, fund and amount is its reinvestment, any other a sweep; other Actions listed as not understood. SPAXX, FDRXX, FZFXX, SPRXX are money market funds. File > Import Vanguard… renamed Import Vanguard or Fidelity…; the window's account column "Account number", its rows' type column "File says". MIG-200: Fidelity's CSV out of [Later]. §21: the freeze lifted for MIG-206. Guide: Investments, UI conventions. No schema change, no API change. |
 | 0.7.147 | 2026-12-20 | MIG-205: a Vanguard Transfer (Outgoing) of cash (no fund, no shares) is a Cash out to the money source, like Withdrawal, and matches Cash out entries in the register (was: refused as a transfer with no fund or shares). Guide: Investments. No schema change, no API change. |

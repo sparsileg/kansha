@@ -193,7 +193,7 @@ anything odd with its step number.
   ```
 
 - [ ] **21. Import Entries….** First make the files, then
-  File > Import Entries…: pick `~/t2.txt` → 1 entry in the list;
+  File > Import > Entries…: pick `~/t2.txt` → 1 entry in the list;
   pick `~/bad.txt` → line errors shown, nothing added. Pick
   `~/t.txt` → nothing new (ids seen; the rejected one too).
   

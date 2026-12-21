@@ -13,11 +13,13 @@
   import { helpPopup } from "./lib/state/helpPopup.svelte";
   import DueDialog from "./lib/components/DueDialog.svelte";
   import ReviewEntries from "./lib/components/entries/ReviewEntries.svelte";
+  import EntriesImportModal from "./lib/components/entries/EntriesImportModal.svelte";
   import HistoryModal from "./lib/components/HistoryModal.svelte";
   import AboutModal from "./lib/components/AboutModal.svelte";
   import PriceImportModal from "./lib/components/invest/PriceImportModal.svelte";
   import ImportModal from "./lib/components/import/ImportModal.svelte";
   import VanguardImportModal from "./lib/components/import/VanguardImportModal.svelte";
+  import BankImportModal from "./lib/components/import/BankImportModal.svelte";
   import IntegrityModal from "./lib/components/IntegrityModal.svelte";
   import FindReplaceModal from "./lib/components/FindReplaceModal.svelte";
   import DataCleanupModal from "./lib/components/DataCleanupModal.svelte";
@@ -182,6 +184,7 @@
     accounts: Accounts,
     reconcile: Reconcile,
     investments: Investments,
+    review: ReviewEntries,
   };
   /** The window on top, when one is showing. */
   const win = $derived(windowState.shown === null ? undefined : windowState.get(windowState.shown));
@@ -210,11 +213,12 @@
   {#if dialogState.about}<AboutModal />{/if}
   {#if dialogState.priceImport}<PriceImportModal onclose={() => (dialogState.priceImport = false)} />{/if}
   {#if dialogState.qifImport}<ImportModal onclose={() => (dialogState.qifImport = false)} />{/if}
+  {#if dialogState.bankImport}<BankImportModal onclose={() => (dialogState.bankImport = false)} />{/if}
   {#if dialogState.vanguardImport}<VanguardImportModal onclose={() => (dialogState.vanguardImport = false)} />{/if}
   {#if dialogState.navbar}<NavBarModal />{/if}
   {#if dialogState.due}<DueDialog />{/if}
   {#if dialogState.loan !== undefined}{#key dialogState.loan}<LoanModal account={dialogState.loan} />{/key}{/if}
-  {#if dialogState.reviewEntries}<ReviewEntries />{/if}
+  {#if dialogState.entriesImport}<EntriesImportModal onclose={() => (dialogState.entriesImport = false)} />{/if}
   {#if dialogState.schedule !== undefined}
     {#key dialogState.schedule.id ?? `new-${dialogState.schedule.start}`}
       <ScheduleModal

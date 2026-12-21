@@ -145,6 +145,50 @@ pub fn price_import(state: State<'_, AppState>, text: String, date: Date) -> Cmd
     state.write(|tx| securities::commit_prices(tx, &text, date))
 }
 
+/// A price list chosen in the system picker: its name and text.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct PickedText {
+    pub name: String,
+    pub text: String,
+}
+
+/// Choose a price list (PRC-030) in the system picker, opened on
+/// Downloads, and read it. `None` when cancelled.
+#[tauri::command]
+#[specta::specta]
+pub async fn pick_price_file(app: tauri::AppHandle) -> CmdResult<Option<PickedText>> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = app
+        .dialog()
+        .file()
+        .set_title("Import prices")
+        .add_filter("Price list", &["csv", "CSV", "txt", "TXT"]);
+    if let Some(dir) = super::book::import_start(&app, None) {
+        d = d.set_directory(dir);
+    }
+    let Some(path) = d.blocking_pick_file().and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    read_text(&path).map(Some)
+}
+
+/// Read a price list dropped on the Import prices window (UI-015).
+#[tauri::command]
+#[specta::specta]
+pub fn read_price_file(path: String) -> CmdResult<PickedText> {
+    read_text(std::path::Path::new(&path))
+}
+
+fn read_text(path: &std::path::Path) -> CmdResult<PickedText> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| IpcError::invalid(format!("Cannot read {}: {e}", path.display())))?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(PickedText { name, text })
+}
+
 /// Download a price for every shown security with a ticker (PRC-040),
 /// once the book's setting allows it (SECU-070): the latest when `date`
 /// is today or later, else the close of the last trading day on or before

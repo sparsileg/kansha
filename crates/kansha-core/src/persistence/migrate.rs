@@ -195,6 +195,24 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0028_qcd.sql"),
         foreign_keys_off: true,
     },
+    Migration {
+        version: 29,
+        description: "bank and card downloads into review",
+        sql: include_str!("migrations/0029_bank_downloads.sql"),
+        foreign_keys_off: true,
+    },
+    Migration {
+        version: 30,
+        description: "download rows matched to register entries",
+        sql: include_str!("migrations/0030_bank_matches.sql"),
+        foreign_keys_off: false,
+    },
+    Migration {
+        version: 31,
+        description: "download rows matched with the amount changed",
+        sql: include_str!("migrations/0031_bank_match_amount.sql"),
+        foreign_keys_off: false,
+    },
 ];
 
 /// The newest schema version this build understands.

@@ -674,6 +674,18 @@ pub fn appearance_set(state: State<'_, AppState>, appearance: Appearance) -> Cmd
     state.save_config(&cfg)
 }
 
+/// Where an import or export picker opens: the folder asked for, else
+/// the Downloads folder, where downloads and saved attachments land.
+/// Without a folder the system picker opens on its recent files.
+pub(crate) fn import_start(app: &tauri::AppHandle, start: Option<String>) -> Option<PathBuf> {
+    use tauri::Manager;
+    start
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| app.state::<AppState>().downloads.clone())
+        .filter(|p| p.is_dir())
+}
+
 pub(crate) fn picked(p: Option<tauri_plugin_dialog::FilePath>) -> Option<String> {
     p.and_then(|p| p.into_path().ok())
         .map(|p: PathBuf| p.display().to_string())

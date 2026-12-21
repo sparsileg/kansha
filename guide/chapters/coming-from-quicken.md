@@ -2,7 +2,7 @@
 
 ::: {.note title="At a glance"}
 Export your whole Quicken file as one QIF file, then import it with
-**File > Import QIF…**. Kansha shows what it found before it changes
+**File > Import > QIF…**. Kansha shows what it found before it changes
 anything, lets you test the import first, and can take a whole import
 back out again. Schedules are entered again by hand.
 :::
@@ -52,8 +52,9 @@ transactions go to an account named after the file.
 
 ## Import the File
 
-Choose **File > Import QIF…** and click **Choose QIF file…**. Kansha reads
-the file and shows the **Import from Quicken** window. Nothing has
+Choose **File > Import > QIF…** and drop the file on the dashed box,
+or click **Choose QIF file…**, which opens on your Downloads folder.
+Kansha reads the file and shows the **Import from Quicken** window. Nothing has
 been changed yet; the file waits in memory until you click
 **Import**.
 
@@ -177,11 +178,17 @@ broker as CSV, then use **True up lots…** in **Tools > Securities**
 
 ## Undo an Import
 
-**File > Import QIF… > Past imports…** lists every import with its file
-and the number of transactions. **Roll back…** deletes that import's
-transactions, with the accounts, categories, payees, tags, and
-securities it created that nothing else uses. The book is backed up
-first.
+**File > Import > QIF… > All imports…** lists every import, QIF,
+Vanguard or Fidelity, and card downloads, newest first, with its file and the number of
+transactions; **Show all** lists those past the newest ten. **Roll
+back…** deletes the newest import's transactions, with the accounts,
+categories, payees, tags, and securities it created that nothing else
+uses. The book is backed up first.
+
+Only the newest import can be rolled back. A later import leaves out
+rows that are already in your registers, so undoing an older import
+under it would leave a hole. To undo an older one, roll back the
+newer ones first, newest first.
 
 ## What Doesn't Come Across
 
@@ -199,6 +206,8 @@ first.
 | Quicken | Kansha |
 |:---|:---|
 | Data file | Book |
+| Web Connect, downloaded transactions | Card downloads (File > Import > Bank or Card) |
+| Accept or match downloaded transactions | Matching in the import window; Review entries |
 | Class | Tag |
 | QuickFill, memorized payee | Payee completion; a scheduled bill asks |
 | Scheduled bill or deposit | Schedule (Reminders) |

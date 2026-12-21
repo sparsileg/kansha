@@ -53,7 +53,7 @@ describe("NavBar", () => {
   it("planned buttons are greyed with a reason and do nothing", async () => {
     settingsState.setNavItems(["file.export", "view.investments"]);
     render(NavBar);
-    const backup = screen.getByRole("button", { name: "Export" });
+    const backup = screen.getByRole("button", { name: "Export QIF" });
     expect(backup.getAttribute("aria-disabled")).toBe("true");
     expect(backup.getAttribute("title")).toBe("Planned: export");
     await fireEvent.click(backup);

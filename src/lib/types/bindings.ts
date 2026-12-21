@@ -542,6 +542,16 @@ export const commands = {
 	 */
 	priceImport: (text: string, date: string) => typedError<number, IpcError>(__TAURI_INVOKE("price_import", { text, date })),
 	/**
+	 *  Choose a price list (PRC-030) in the system picker, opened on
+	 *  Downloads, and read it. `None` when cancelled.
+	 */
+	pickPriceFile: () => typedError<{
+	name: string,
+	text: string,
+} | null, IpcError>(__TAURI_INVOKE("pick_price_file")),
+	/**  Read a price list dropped on the Import prices window (UI-015). */
+	readPriceFile: (path: string) => typedError<PickedText, IpcError>(__TAURI_INVOKE("read_price_file", { path })),
+	/**
 	 *  Download a price for every shown security with a ticker (PRC-040),
 	 *  once the book's setting allows it (SECU-070): the latest when `date`
 	 *  is today or later, else the close of the last trading day on or before
@@ -632,7 +642,7 @@ export const commands = {
 	/**  Set entries aside; they never reach the ledger. */
 	entriesReject: (ids: number[]) => typedError<null, IpcError>(__TAURI_INVOKE("entries_reject", { ids })),
 	/**
-	 *  File > Export names for phones… (CLI-080): save the book's account
+	 *  File > Export > Names for Phones… (CLI-080): save the book's account
 	 *  and category names as `kansha-names 1`; the copy beside the book is
 	 *  written too. Returns the saved file's path, `None` when cancelled.
 	 */
@@ -643,8 +653,10 @@ export const commands = {
 	 *  first read starts the watch that sends `inbox-changed`.
 	 */
 	entriesInboxRead: () => typedError<InboxReport, IpcError>(__TAURI_INVOKE("entries_inbox_read")),
-	/**  Choose a file of entries (File > Import entries…). */
+	/**  Choose a file of entries (File > Import > Entries…). */
 	pickEntriesFile: (start: string | null) => __TAURI_INVOKE<string | null>("pick_entries_file", { start }),
+	/**  Receive a file of entries dropped on the import window, for review. */
+	entriesImportDropped: (file: DroppedFile) => typedError<InboxReport, IpcError>(__TAURI_INVOKE("entries_import_dropped", { file })),
 	/**
 	 *  Receive a chosen file of entries for review (File > Import
 	 *  entries…); the file stays where it is.
@@ -652,6 +664,11 @@ export const commands = {
 	entriesImport: (path: string) => typedError<InboxReport, IpcError>(__TAURI_INVOKE("entries_import", { path })),
 	/**  Choose a QIF file. */
 	pickImportFile: (start: string | null) => __TAURI_INVOKE<string | null>("pick_import_file", { start }),
+	/**
+	 *  Stage a QIF file dropped on the import window; its preview, as
+	 *  `import_open`.
+	 */
+	importOpenDropped: (file: DroppedFile) => typedError<ImportPreview, IpcError>(__TAURI_INVOKE("import_open_dropped", { file })),
 	/**  Read and stage a file; its preview with the default mapping. */
 	importOpen: (path: string) => typedError<ImportPreview, IpcError>(__TAURI_INVOKE("import_open", { path })),
 	/**  The staged file's preview with this mapping (MIG-050, MIG-060). */
@@ -670,6 +687,11 @@ export const commands = {
 	/**  Choose one or more Vanguard or Fidelity transaction downloads (CSV). */
 	pickVanguardFiles: (start: string | null) => __TAURI_INVOKE<string[]>("pick_vanguard_files", { start }),
 	/**
+	 *  Stage Vanguard or Fidelity files dropped on the import window; their
+	 *  preview, as `vanguard_open`.
+	 */
+	vanguardOpenDropped: (files: DroppedFile[]) => typedError<VgPreview, IpcError>(__TAURI_INVOKE("vanguard_open_dropped", { files })),
+	/**
 	 *  Read and stage Vanguard files; their preview with the defaults
 	 *  (MIG-205).
 	 */
@@ -683,6 +705,26 @@ export const commands = {
 	 */
 	vanguardRun: (options: VanguardOptions, dryRun: boolean) => typedError<VgResult, IpcError>(__TAURI_INVOKE("vanguard_run", { options, dryRun })),
 	vanguardCancel: () => typedError<null, IpcError>(__TAURI_INVOKE("vanguard_cancel")),
+	/**  Choose a bank or card download (OFX, QFX). */
+	pickBankFile: (start: string | null) => __TAURI_INVOKE<string | null>("pick_bank_file", { start }),
+	/**
+	 *  Read and stage a download; its preview, each card statement matched
+	 *  to an account where one can be (MIG-207).
+	 */
+	bankOpen: (path: string) => typedError<BankPreview, IpcError>(__TAURI_INVOKE("bank_open", { path })),
+	/**
+	 *  Stage a download dropped on the import window; its preview, as
+	 *  `bank_open`.
+	 */
+	bankOpenDropped: (file: DroppedFile) => typedError<BankPreview, IpcError>(__TAURI_INVOKE("bank_open_dropped", { file })),
+	/**  The staged download's preview with these account choices. */
+	bankPreview: (options: BankOptions) => typedError<BankPreview, IpcError>(__TAURI_INVOKE("bank_preview", { options })),
+	/**
+	 *  Add the staged download's new rows to Review entries as one import.
+	 *  Backs up first and keeps an encrypted copy of the file (MIG-170).
+	 */
+	bankRun: (options: BankOptions) => typedError<BankResult, IpcError>(__TAURI_INVOKE("bank_run", { options })),
+	bankCancel: () => typedError<null, IpcError>(__TAURI_INVOKE("bank_cancel")),
 	/**  A report's standard settings. */
 	reportDefaults: (kind: ReportKind) => __TAURI_INVOKE<ReportSettings>("report_defaults", { kind }),
 	/**  The columns a report can show, for the Customize dialog. */
@@ -1158,6 +1200,157 @@ export type BackupStatus = {
 	folder_missing: boolean,
 };
 
+/**  How a statement's account was found. */
+export type BankMatch = 
+/**  Chosen in this import. */
+"chosen" | 
+/**  Chosen for this statement account before. */
+"remembered" | 
+/**  The only card account whose number ends in the same digits. */
+"number" | 
+/**  Several end in them: choose one. */
+"several" | 
+/**  None does: choose one. */
+"none" | 
+/**  Left out in this import. */
+"skipped" | 
+/**
+ *  Not a card statement: left out; bank downloads are not
+ *  currently planned (MIG-200).
+ */
+"not_card";
+
+/**
+ *  The import's answers: by statement key, the account its rows go to;
+ *  `None` leaves the statement out.
+ */
+export type BankOptions = {
+	accounts: { [key in string]: AccountId | null },
+	/**
+	 *  By statement key, then the row's `FITID`: a match or review
+	 *  chosen in place of what matching found (#107).
+	 */
+	rows?: { [key in string]: { [key in string]: RowChoice } },
+	/**
+	 *  The match window in days, 0 to [`MAX_MATCH_DAYS`]; `None` for
+	 *  the book's last one, else [`DEFAULT_MATCH_DAYS`].
+	 */
+	days?: number | null,
+};
+
+export type BankPreview = {
+	file_name: string,
+	statements: BankStatementPreview[],
+	/**  Open credit card accounts, to choose from. */
+	cards: CardAccount[],
+	new: number,
+	matched: number,
+	near: number,
+	in_review: number,
+	seen: number,
+	/**  The match window used, in days. */
+	days: number,
+	/**  Rows that could not be read; the rest is imported. */
+	problems: ImportNote[],
+	/**  A file with these bytes was imported then. */
+	imported_before: string | null,
+	/**  Every statement that is imported has an account. */
+	ready: boolean,
+};
+
+/**  What [`BankFile::run`] did. */
+export type BankResult = {
+	/**  `None` when nothing was new: no import is recorded. */
+	batch: number | null,
+	/**  Entries added for review. */
+	added: number,
+	/**  Rows matched to transactions typed by hand, now cleared (#107). */
+	matched: number,
+	/**  Of those, ones whose amount was changed to the bank's. */
+	updated: number,
+	/**  Rows still waiting in review from before, left there. */
+	in_review: number,
+	/**  Rows received before and decided, skipped. */
+	skipped: number,
+	/**
+	 *  Statements whose balance can start Reconcile (#107), whether or
+	 *  not anything was new.
+	 */
+	reconcile: ReconcileOffer[],
+};
+
+/**  One row of a statement. */
+export type BankRowPreview = {
+	fitid: string,
+	date: string,
+	name: string,
+	/**  `TRNAMT`: the card account's posting (a charge is negative). */
+	amount: string,
+	fate: RowFate,
+	/**  The transaction it matches. */
+	txn: MatchEntry | null,
+	/**
+	 *  Transactions of the same amount within the match window, not
+	 *  taken by another row: closest date first.
+	 */
+	candidates: MatchEntry[],
+	/**  More than one transaction could match it: check the one taken. */
+	several: boolean,
+	/**
+	 *  Transactions on its date with a payee like its name but another
+	 *  amount, not taken by another row: a slip in the amount typed?
+	 */
+	near: MatchEntry[],
+	/**  Its fate was chosen in [`BankOptions::rows`]. */
+	chosen: boolean,
+	/**
+	 *  Matched with its amount changed to the row's
+	 *  ([`RowChoice::Update`]).
+	 */
+	update: boolean,
+	/**  It waits in Review entries from an earlier download. */
+	in_review_before: boolean,
+};
+
+/**  One statement of the file. */
+export type BankStatementPreview = {
+	/**  What [`BankOptions::accounts`] is keyed by. */
+	key: string,
+	last4: string,
+	/**  `CREDITCARD`, `CREDITLINE`, `CHECKING`, … */
+	acct_type: string,
+	account: AccountId | null,
+	found: BankMatch,
+	rows: number,
+	/**  Rows to add for review. */
+	new: number,
+	/**  Rows matched to transactions typed by hand (#107). */
+	matched: number,
+	/**  Rows for review with a near match. */
+	near: number,
+	/**  Matched rows that more than one transaction could match. */
+	several: number,
+	/**  Rows still waiting in review from before, left there. */
+	in_review: number,
+	/**  Rows received before (by `FITID`) and decided, skipped. */
+	seen: number,
+	first_date: string | null,
+	last_date: string | null,
+	/**  The statement's balance (`LEDGERBAL`): owed is negative. */
+	balance: string | null,
+	balance_date: string | null,
+	/**
+	 *  Its rows, but those of amount zero, in the file's order; none
+	 *  until it has an account.
+	 */
+	lines: BankRowPreview[],
+	/**
+	 *  Transactions in the card account dated within its rows' dates,
+	 *  not cleared, that no row matches: not posted yet, or mistyped.
+	 */
+	unmatched: MatchEntry[],
+};
+
 /**
  *  A bar of actual against budget, in thousandths of its width
  *  (BUD-060). Under budget: `fill` is the part spent. Over: `fill` is
@@ -1227,6 +1420,14 @@ export type CalendarTxn = {
 	payee: PayeeId | null,
 	/**  The account's amount (sign as in its register). */
 	amount: string,
+};
+
+/**  A card account the rows may go to. */
+export type CardAccount = {
+	id: AccountId,
+	name: string,
+	/**  The account number's last four digits; empty when none is kept. */
+	last4: string,
 };
 
 /**  The figures the Insights cards show. */
@@ -1633,6 +1834,15 @@ export type Drill =
  */
 { kind: "payee"; payee: PayeeId | null };
 
+/**
+ *  A file dropped on the window: its name, without folders, and
+ *  contents.
+ */
+export type DroppedFile = {
+	name: string,
+	bytes: number[],
+};
+
 /**  When a schedule stops (REC-030). */
 export type End = { kind: "never" } | 
 /**  Occurrences dated after `date` do not happen. */
@@ -1729,8 +1939,10 @@ export type EntryMode = "remind" | "auto";
 export type EntrySource = 
 /**  `kansha add` or `kansha run`, through the inbox. */
 "cli" | 
-/**  File > Import entries…, or a file dropped in the inbox. */
-"file";
+/**  File > Import > Entries…, or a file dropped in the inbox. */
+"file" | 
+/**  A bank or card download (MIG-207): an import batch's rows. */
+"ofx";
 
 /**  Something to confirm before an entry is saved. */
 export type EntryWarning = 
@@ -2106,8 +2318,23 @@ export type ImportBatch = {
 	 *  book's archive folder.
 	 */
 	archive_path: string | null,
-	/**  Transactions it created that still exist. */
+	/**
+	 *  Transactions it created that still exist; for a card download
+	 *  (MIG-207), those approved from its entries.
+	 */
 	txns: number,
+	/**  A card download's entries still waiting in the review list. */
+	in_review: number,
+	/**
+	 *  A card download's rows matched to register entries typed by hand
+	 *  (#107).
+	 */
+	matched: number,
+	/**
+	 *  Committed, and no import committed after it is still in place:
+	 *  only the newest can be rolled back (MIG-080).
+	 */
+	can_roll_back: boolean,
 };
 
 /**  Source file format of an import. */
@@ -2662,6 +2889,28 @@ export type Manifest_Serialize = {
 };
 
 /**
+ *  A transaction typed in the card account that a row matches or may
+ *  match.
+ */
+export type MatchEntry = {
+	txn: TxnId,
+	date: string,
+	payee: string,
+	/**
+	 *  Its posting to the card account (ledger sign: a charge is
+	 *  negative).
+	 */
+	amount: string,
+	/**
+	 *  Split into more than one category or transfer: its amount is
+	 *  never changed to the bank's.
+	 */
+	split: boolean,
+	/**  Its posting to the card account is reconciled. */
+	reconciled: boolean,
+};
+
+/**
  *  What a merge moved from the source to the target (CAT-020, PAY-030,
  *  TAG-020). Recorded as the `after` value of the merge's audit entry.
  */
@@ -2834,7 +3083,10 @@ export type PendingList = {
 	entries: PendingView[],
 	/**  Open spending accounts, as spelled in the book. */
 	accounts: string[],
-	/**  Visible expense categories, full paths. */
+	/**
+	 *  Visible expense categories, full paths, then the open spending
+	 *  accounts as transfers (`[Checking]`).
+	 */
 	categories: string[],
 };
 
@@ -2850,12 +3102,17 @@ export type PendingView = {
 	/**  What was spent; negative for a refund. */
 	amount: string,
 	account: NameCheck,
-	/**  `None` for a split. */
+	/**
+	 *  `None` for a split. A download's row comes with none chosen
+	 *  (`given` empty, not resolved).
+	 */
 	category: NameCheck | null,
 	splits: SplitView[],
 	memo: string,
 	/**  Every name resolved: it can be approved as it is. */
 	ready: boolean,
+	/**  The bank's id of a download's row (MIG-207). */
+	fitid: string | null,
 };
 
 /**
@@ -2866,6 +3123,12 @@ export type PeriodChoice = {
 	from: string,
 	to: string,
 	label: string,
+};
+
+/**  A price list chosen in the system picker: its name and text. */
+export type PickedText = {
+	name: string,
+	text: string,
 };
 
 /**
@@ -3071,6 +3334,24 @@ export type RecentBook = {
 
 /**  Where a reconciliation stands. */
 export type ReconStatus = "in_progress" | "finished" | "abandoned";
+
+/**
+ *  A statement's balance as Reconcile takes it (#107): `LEDGERBAL` as
+ *  of `DTASOF`, as the statement prints it (a card's balance owed is
+ *  positive). Banks send the balance when downloaded, which differs
+ *  from a paper statement's when charges posted after its closing date.
+ */
+export type ReconcileOffer = {
+	account: AccountId,
+	statement_date: string,
+	statement_balance: string,
+	/**
+	 *  The statement's rows waiting in Review entries, added now or
+	 *  before (#108): the difference cannot reach zero until they are
+	 *  approved or rejected.
+	 */
+	in_review: number,
+};
 
 /**  A stored reconciliation. */
 export type Reconciliation = {
@@ -3432,6 +3713,17 @@ export type RollbackResult = {
 	kept: number,
 	/**  Register entries it updated (#101): their old figures put back. */
 	restored: number,
+	/**
+	 *  Entries of a card download removed from the review list,
+	 *  pending or decided (MIG-207); their approved transactions are
+	 *  among `transactions`.
+	 */
+	entries: number,
+	/**
+	 *  Its rows matched to register entries typed by hand (#107): those
+	 *  entries stay, their cleared status put back as it was.
+	 */
+	matched: number,
 };
 
 /**
@@ -3445,6 +3737,38 @@ export type Row = {
 	drill: Drill | null,
 	children: Row[],
 };
+
+/**  A row's fate as chosen (#107). */
+export type RowChoice = 
+/**
+ *  Match this transaction: one of the row's candidates or near
+ *  matches.
+ */
+({ match: TxnId }) & { update?: never } | 
+/**
+ *  Match this near match and change its amount to the row's: not
+ *  a split entry, not a reconciled one.
+ */
+({ update: TxnId }) & { match?: never } | 
+/**  Send the row to review, matched or not. */
+"review";
+
+/**  What importing does with a row. */
+export type RowFate = 
+/**
+ *  Received before (by `FITID`) and approved, rejected, or matched:
+ *  skipped.
+ */
+"seen" | 
+/**
+ *  Received before and still waiting in Review entries, matching
+ *  nothing now: left there, not added again.
+ */
+"in_review" | 
+/**  Matched to a transaction typed by hand: that one is cleared. */
+"matched" | 
+/**  Added to Review entries. */
+"review";
 
 /**  What a row is. */
 export type RowKind = 

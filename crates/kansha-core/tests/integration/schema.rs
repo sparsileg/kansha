@@ -345,11 +345,21 @@ fn every_reconciliation_status_is_accepted_by_the_schema() {
 #[test]
 fn every_pending_entry_enum_value_is_accepted_by_the_schema() {
     let db = db();
+    // A download's file belongs to its import (MIG-207).
+    db.conn()
+        .execute(
+            "INSERT INTO import_batch (id, source_file, format, created_at)
+             VALUES (1, 'a.ofx', 'ofx', ?1)",
+            params![T],
+        )
+        .unwrap();
     for (i, s) in EntrySource::ALL.iter().enumerate() {
         db.conn()
             .execute(
-                "INSERT INTO entry_file (id, file_name, sha256, source, received_at, entry_count)
-                 VALUES (?1, 'a.txt', printf('%064d', 0), ?2, ?3, 1)",
+                "INSERT INTO entry_file (id, file_name, sha256, source, received_at, entry_count,
+                     import_batch_id)
+                 VALUES (?1, 'a.txt', printf('%064d', 0), ?2, ?3, 1,
+                     CASE WHEN ?2 = 'ofx' THEN 1 END)",
                 params![i as i64 + 1, s, T],
             )
             .unwrap_or_else(|err| panic!("{s}: {err}"));

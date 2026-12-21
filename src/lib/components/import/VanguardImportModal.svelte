@@ -1,10 +1,13 @@
 <script lang="ts">
-  // File > Import Vanguard or Fidelity… (MIG-205, MIG-206): choose one or more
+  // File > Import > Vanguard or Fidelity… (MIG-205, MIG-206): choose one or more
   // transaction downloads, see what each row becomes and which are
   // already in the registers, answer what the file cannot say (money
   // source, conversion target, gifts), test, then import as one batch.
   // Every figure and every match comes from Rust; this only shows them
   // and collects the answers.
+  import AllImports from "./AllImports.svelte";
+  import FileDrop from "./FileDrop.svelte";
+  import { dropped } from "./dropped";
   import { rollbackDone, rollbackQuestion } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
@@ -92,10 +95,20 @@
 
   async function choose() {
     const paths = await commands.pickVanguardFiles(null);
-    if (paths.length === 0) return;
+    if (paths.length > 0) await openPaths(paths);
+  }
+
+  async function openPaths(paths: string[]) {
     result = null;
     await work("Reading…", async () => {
       preview = await call(commands.vanguardOpen(paths));
+    });
+  }
+
+  async function drop(files: File[]) {
+    result = null;
+    await work("Reading…", async () => {
+      preview = await call(commands.vanguardOpenDropped(await Promise.all(files.map(dropped))));
     });
   }
 
@@ -254,7 +267,7 @@
   const where = (n: ImportNote) =>
     [n.account, n.line !== null ? `line ${n.line}` : ""].filter((x) => x !== "").join(", ");
 
-  // --- Past imports (MIG-080) ------------------------------------------
+  // --- All imports, QIF and Vanguard or Fidelity (MIG-080) ------------------------------------------
 
   async function showBatches() {
     result = null;
@@ -274,30 +287,9 @@
   }
 </script>
 
-<Modal help="investments/import-from-vanguard-or-fidelity" title="Import from Vanguard or Fidelity" fit onclose={cancel}>
+<Modal help="investments/import-from-vanguard-or-fidelity" title={batches ? "All imports" : "Import from Vanguard or Fidelity"} fit onclose={cancel}>
   {#if batches}
-    <h3>Past imports</h3>
-    {#if batches.length === 0}<p>None yet.</p>{/if}
-    <div class="scroll">
-      <table>
-        <thead><tr><th>#</th><th>File</th><th>Status</th><th>Imported</th><th class="num">Transactions</th><th></th></tr></thead>
-        <tbody>
-          {#each batches as b (b.id)}
-            <tr>
-              <td>{b.id}</td><td>{b.source_file}</td><td>{b.status.replace("_", " ")}</td>
-              <td>{b.committed_at ?? b.created_at}</td><td class="num">{b.txns}</td>
-              <td>
-                {#if b.status === "committed"}
-                  <button type="button" onclick={() => rollBack(b)} disabled={busy !== null}>Roll back…</button>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    {#if rolledBack}<p role="status">✓ {rolledBack}</p>{/if}
-    <div class="buttons"><button type="button" onclick={() => (batches = null)}>Back</button></div>
+    <AllImports {batches} busy={busy !== null} {rolledBack} onrollback={(b) => void rollBack(b)} onback={() => (batches = null)} />
   {:else if result?.committed}
     <!-- Done: only the result below. -->
   {:else if !preview}
@@ -306,9 +298,17 @@
       account with the same account number. Rows already in a register are left out. Nothing is imported until you check and
       confirm.
     </p>
+    <FileDrop
+      label="Drop Vanguard or Fidelity downloads here"
+      button="Choose files…"
+      multiple
+      disabled={busy !== null}
+      onchoose={() => void choose()}
+      ondropfiles={(f) => void drop(f)}
+      ondroppaths={(p) => void openPaths(p)}
+    />
     <p class="row">
-      <button type="button" onclick={choose} disabled={busy !== null}>Choose files…</button>
-      <button type="button" onclick={showBatches} disabled={busy !== null}>Past imports…</button>
+      <button type="button" onclick={showBatches} disabled={busy !== null}>All imports…</button>
     </p>
   {:else}
     <table class="facts">
@@ -619,10 +619,6 @@
     font-weight: normal;
     padding-right: 0.75rem;
     opacity: 0.8;
-  }
-  .scroll {
-    max-height: 30vh;
-    overflow: auto;
   }
   table {
     border-collapse: collapse;

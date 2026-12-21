@@ -25,8 +25,8 @@ use crate::ledger::{self, Cleared, Entry, EntryLine, Target, TxnId};
 use crate::money::Money;
 use crate::persistence::audit::AuditEntity;
 use crate::persistence::{
-    Db, Origin, Tx, accounts, categories, imports, invest as invest_repo, ledger as ledger_repo,
-    payees, reports, securities, tags,
+    Db, Origin, Tx, accounts, categories, entries, imports, invest as invest_repo,
+    ledger as ledger_repo, payees, reports, securities, tags,
 };
 use crate::securities::{PricePoint, PriceSource, SecurityFields, SecurityId};
 
@@ -564,9 +564,16 @@ pub struct RollbackResult {
     pub kept: i64,
     /// Register entries it updated (#101): their old figures put back.
     pub restored: i64,
+    /// Entries of a card download removed from the review list,
+    /// pending or decided (MIG-207); their approved transactions are
+    /// among `transactions`.
+    pub entries: i64,
+    /// Its rows matched to register entries typed by hand (#107): those
+    /// entries stay, their cleared status put back as it was.
+    pub matched: i64,
 }
 
-/// Remove a committed import: its transactions (newest first, so each
+/// Remove the newest committed import: its transactions (newest first, so each
 /// holding's history stays in order), then what it created and nothing
 /// else uses. Refused while any of its postings has been reconciled in
 /// Kansha, or when something entered since stands in the way (a later
@@ -584,7 +591,16 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
                 b.status
             )));
         }
-        let reconciled = imports::reconciled_in_kansha(conn, batch)?;
+        // A later import left out rows this one had brought in; rolling
+        // this one back under it would leave a hole.
+        if !b.can_roll_back {
+            return Err(Error::Invalid(format!(
+                "a newer import is still in place; roll that back first, \
+                 newest first, before import {batch}"
+            )));
+        }
+        let reconciled = imports::reconciled_in_kansha(conn, batch)?
+            + entries::reconciled_of_batch(conn, batch)?;
         if reconciled > 0 {
             return Err(Error::Invalid(format!(
                 "{reconciled} of this import's postings were reconciled in Kansha since; \
@@ -597,7 +613,48 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
             removed: 0,
             kept: 0,
             restored: 0,
+            entries: 0,
+            matched: 0,
         };
+        // A card download (MIG-207): the transactions approved from its
+        // entries, then the entries. A row matched to an entry typed by
+        // hand (#107) leaves that entry, its cleared status put back.
+        for e in entries::of_batch(conn, batch)? {
+            match (e.txn_id, e.matched) {
+                (Some(id), Some((account, before))) => {
+                    // Its amount changed to the bank's (#107): put back,
+                    // unless changed again or reconciled since.
+                    if let Some(was) = e.match_amount_was {
+                        let now = ledger::get(conn, id)?;
+                        let bank = e.amount.checked_neg().ok_or(Error::Overflow("rollback"))?;
+                        if now.postings.len() == 2
+                            && !now.is_reconciled()
+                            && now.posting_for(account).is_some_and(|p| p.amount == bank)
+                        {
+                            super::bank::set_amount(tx, id, account, was)?;
+                        }
+                    }
+                    let now = ledger::get(conn, id)?;
+                    // Reconciled, before the match or since: left so.
+                    if now
+                        .posting_for(account)
+                        .is_some_and(|p| p.cleared != before && p.cleared != Cleared::Reconciled)
+                    {
+                        ledger_repo::set_cleared(tx, id, account, before)?;
+                    }
+                    out.matched += 1;
+                }
+                (Some(id), None) => {
+                    ledger::delete(tx, id, true)
+                        .map_err(|e| Error::Invalid(format!("transaction {}: {e}", id.0)))?;
+                    out.transactions += 1;
+                }
+                // Matched to an entry deleted since; nothing to put back.
+                (None, Some(_)) => out.matched += 1,
+                (None, None) => {}
+            }
+        }
+        out.entries = entries::delete_batch(tx, batch)? - out.matched;
         for (id, investment) in imports::txns_newest_first(conn, batch)? {
             let done = if investment {
                 invest::delete(tx, id, true)

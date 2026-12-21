@@ -5,6 +5,7 @@
   // check the preview, then import all or nothing.
   import Modal from "../Modal.svelte";
   import DatePicker from "./DatePicker.svelte";
+  import FileDrop from "../import/FileDrop.svelte";
   import { call, commands } from "../../api";
   import { displayDate } from "../../format/date";
   import { formatPrice } from "../../format/quantity";
@@ -20,7 +21,6 @@
   let preview = $state<PriceImportPreview | null>(null);
   let error = $state<string | null>(null);
   let done = $state<string | null>(null);
-  let over = $state(false);
 
   async function load(file: File | undefined) {
     if (!file) return;
@@ -29,20 +29,29 @@
     await check();
   }
 
-  function pick(e: Event) {
-    void load((e.currentTarget as HTMLInputElement).files?.[0]);
+  // The system picker, opened on Downloads (the webview's own file
+  // input cannot be told where to start).
+  async function pick() {
+    await read(() => call(commands.pickPriceFile()));
   }
 
-  function drop(e: DragEvent) {
-    e.preventDefault();
-    over = false;
-    void load(e.dataTransfer?.files?.[0]);
+  async function readPath(path: string) {
+    await read(() => call(commands.readPriceFile(path)));
   }
 
-  function dragover(e: DragEvent) {
-    e.preventDefault();
-    over = true;
+  async function read(get: () => Promise<{ name: string; text: string } | null>) {
+    error = null;
+    try {
+      const got = await get();
+      if (!got) return;
+      fileName = got.name;
+      text = got.text;
+      await check();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
   }
+
 
   async function check() {
     error = null;
@@ -81,18 +90,7 @@
       date below. Tickers not in the book are skipped. A price already stored for a date is replaced.
     </p>
     <DatePicker value={date} today={listsState.today} label="Price date" onchange={setDate} />
-    <div
-      class="drop"
-      class:over
-      role="region"
-      aria-label="Drop a price file here"
-      ondragover={dragover}
-      ondragleave={() => (over = false)}
-      ondrop={drop}
-    >
-      {#if fileName}<span class="file">{fileName}</span>{:else}<span>Drop a price file here, or</span>{/if}
-      <label class="pick">Choose file… <input type="file" accept=".csv,.txt,text/csv,text/plain" onchange={pick} /></label>
-    </div>
+    <FileDrop label="Drop a price file here" name={fileName} onchoose={() => void pick()} ondropfiles={(f) => void load(f[0])} ondroppaths={(p) => void readPath(p[0])} />
     <div class="row">
       <button type="button" onclick={commit} disabled={!preview || preview.errors > 0 || preview.good === 0}>Import</button>
       <button type="button" onclick={onclose}>Close</button>
@@ -126,25 +124,6 @@
   .imp {
     display: grid;
     gap: 0.5rem;
-  }
-  .drop {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 1rem;
-    border: 2px dashed var(--line);
-    border-radius: 4px;
-  }
-  .drop.over {
-    border-color: var(--focus-ring);
-    border-style: solid;
-  }
-  .file {
-    font-weight: bold;
-  }
-  .pick input {
-    display: block;
   }
   .row {
     display: flex;

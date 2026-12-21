@@ -25,7 +25,7 @@ change your books behind your back.
 
 ::: note
 The command line is for Kubuntu, where the installer puts `kansha`
-on the path. On Windows, use **File > Import Entries…** with a file
+on the path. On Windows, use **File > Import > Entries…** with a file
 instead.
 :::
 
@@ -102,8 +102,9 @@ from "My phone"
   62.40 Household memo "paper goods"
 ```
 
-Bring one in with **File > Import Entries…**, or drop it in the
-book's inbox folder. Kansha watches the inbox while the book is open,
+Bring one in with **File > Import > Entries…**: drop it on the
+window, or click **Choose file…**. Or put it in the book's inbox
+folder. Kansha watches the inbox while the book is open,
 and reads it when the book opens.
 
 A file goes in whole or not at all: if any line is wrong, Kansha
@@ -114,11 +115,11 @@ lists each bad line by its number and takes none of them.
 Type entries in any notes app on your phone, in the format above
 (one line per purchase; [The Entry File Format](appendix-kansha-add.md)
 has every rule). Send the note to yourself by email, a chat app, or a
-synced folder, save it on the computer, and use **File > Import
+synced folder, save it on the computer, and use **File > Import >
 Entries…**. A line with a mistake is listed by its number, and
 nothing is taken until it's fixed.
 
-**File > Export Names for Phones…** writes a `kansha-names 1` file:
+**File > Export > Names for Phones…** writes a `kansha-names 1` file:
 your expense categories and open spending accounts, no payees and no
 amounts. Keep it on the phone to spell names exactly as Kansha has
 them.
@@ -138,7 +139,7 @@ entries**. Otherwise, **File > Review Entries… (n)** shows how many
 are waiting.
 
 ::: {.shot id="review-entries"}
-The Review entries dialog with three entries: From, Date, Payee,
+The Review entries window with three entries: From, Date, Payee,
 Amount, Account, Category, and Memo, each with Approve, Edit, and
 Reject, and one row marked ⚠ for a category name that doesn't match.
 :::
@@ -153,8 +154,20 @@ For each entry:
 - **Reject** throws it away.
 - **Later** leaves the rest for another time.
 
+Review entries is a window, like Calendar or Investments. To look
+something up in a register while reviewing, click **Minimize** or open
+the register: the list waits in the dock at the bottom. Click
+**Review entries** there, or choose File > Review Entries…, to bring
+it back. Save an edit before you leave it; an unsaved edit is
+dropped.
+
 **Undo** takes back an approval: the transaction goes and the entry
 is back in the list.
 
 Each entry has an ID, so a file sent twice adds nothing the second
 time.
+
+Entries are grouped by account. Rows from a card download show the
+file's name under From and arrive with no category (see [Card
+Downloads](register.md#card-downloads)). The Category box also takes
+a transfer, such as `[Checking]`.

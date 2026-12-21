@@ -23,10 +23,16 @@ backups. Lost, it can't be recovered.
 Opening Balance or Uncategorized. Only its tax settings and Hidden
 can change.
 
+**Card download.** An OFX or QFX file from a card's website. Its
+rows match what you typed, or wait in Review entries. See [The
+Register](register.md#card-downloads).
+
 **Category.** What money was for or from: Groceries, Salary. Income
 or Expense, and nested with `:`.
 
-**Cleared.** Seen on the bank's side; `c` in the register.
+**Cleared.** Seen on the bank's side; `c` in the register. A card
+download marks what it matched, and what you approve from it,
+cleared.
 
 **Cost basis.** What shares cost, commissions included. The gain on a
 sale is the proceeds minus the cost basis.
@@ -101,8 +107,8 @@ and shown in both.
 **True up.** Make Kansha's lots match the broker's, from the broker's
 cost-basis file.
 
-**Unverified.** An entry from the command line or a file, waiting for
-review. It changes nothing until approved.
+**Unverified.** An entry from the command line, a file, or a card
+download, waiting for review. It changes nothing until approved.
 
 **Void.** Keep a transaction but make its amount zero, as for a
 cancelled check.

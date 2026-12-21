@@ -1,0 +1,958 @@
+//! Card downloads into the review list (MIG-207, CLI-040): the rows of
+//! an OFX or QFX card statement become pending entries with no category
+//! chosen, to be categorized and approved in File > Review Entries….
+//! Nothing reaches the ledger before approval.
+//!
+//! Each statement goes to a credit card account: the one chosen, else
+//! the one chosen for it last time, else the one whose account number
+//! ends in the same four digits. A row whose `FITID` was received before
+//! for that statement account is skipped once its entry was approved,
+//! rejected, or matched; one still waiting in review is not added again
+//! but is matched anew, and a match takes its entry out of review.
+//! The import is one batch (MIG-080), archived (MIG-170); rolling it
+//! back removes its entries and the transactions approved from them.
+//!
+//! An entry of amount A posts −A to its account (CLI-040): a card charge
+//! (`TRNAMT` −42.17) is A = 42.17 spent, a payment (`TRNAMT` +250) is
+//! A = −250.
+//!
+//! Matching runs first (#107): a row matches a transaction typed in the
+//! same card account whose posting there equals `TRNAMT` (a split entry
+//! by its total), dated within the match window (10 days unless set;
+//! the last set is kept for the book), reconciled or not,
+//! and not tied to a download's row already. Of several, the closest
+//! date wins, then the earliest entered; each transaction takes one row.
+//! The match marks an unmarked posting cleared, leaves a reconciled one
+//! as it is, and records the row, so it is not
+//! received again; no entry goes to review, and no amount changes. A
+//! transaction on the row's date whose payee shares a word with the
+//! row's name but whose amount differs is a near match: shown, never
+//! taken unless chosen, and changed to the bank's amount only when
+//! chosen so (not a split or reconciled entry). Rolling the import back
+//! puts each matched posting's cleared status back as it was, and an
+//! amount changed back unless changed again since.
+//!
+//! The preview also lists the card account's unmarked entries within
+//! the rows' dates that no row matches; the result offers Reconcile
+//! with each statement's `LEDGERBAL` as of `DTASOF`.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use chrono::Days;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+
+use super::ofx::{self, OfxFile, OfxStatement};
+use super::{ArchiveTarget, ImportNote, sha256_hex, write_archive};
+use crate::accounts::{AccountId, AccountStatus, AccountType};
+use crate::date::{Clock, Date, Timestamp};
+use crate::entries::format::new_id;
+use crate::error::{Error, Result};
+use crate::ledger::{self, Cleared, Entry, TxnId};
+use crate::money::Money;
+use crate::persistence::entries::{
+    self as repo, BankRow, EntrySource, MatchCandidate, NewEntryFile, NewPending, PendingStatus,
+};
+use crate::persistence::{Db, accounts, imports, ledger as ledger_repo, settings};
+
+/// How many days a row's date and a typed entry's may be apart for a
+/// match (#107).
+/// The match window, in days either side, unless one was set.
+pub const DEFAULT_MATCH_DAYS: u32 = 10;
+/// The widest match window allowed.
+pub const MAX_MATCH_DAYS: u32 = 30;
+const MATCH_DAYS_KEY: &str = "import.ofx.match_days";
+
+/// The import's answers: by statement key, the account its rows go to;
+/// `None` leaves the statement out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BankOptions {
+    pub accounts: BTreeMap<String, Option<AccountId>>,
+    /// By statement key, then the row's `FITID`: a match or review
+    /// chosen in place of what matching found (#107).
+    #[serde(default)]
+    pub rows: BTreeMap<String, BTreeMap<String, RowChoice>>,
+    /// The match window in days, 0 to [`MAX_MATCH_DAYS`]; `None` for
+    /// the book's last one, else [`DEFAULT_MATCH_DAYS`].
+    #[serde(default)]
+    pub days: Option<u32>,
+}
+
+/// A row's fate as chosen (#107).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RowChoice {
+    /// Match this transaction: one of the row's candidates or near
+    /// matches.
+    Match(TxnId),
+    /// Match this near match and change its amount to the row's: not
+    /// a split entry, not a reconciled one.
+    Update(TxnId),
+    /// Send the row to review, matched or not.
+    Review,
+}
+
+/// What importing does with a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RowFate {
+    /// Received before (by `FITID`) and approved, rejected, or matched:
+    /// skipped.
+    Seen,
+    /// Received before and still waiting in Review entries, matching
+    /// nothing now: left there, not added again.
+    InReview,
+    /// Matched to a transaction typed by hand: that one is cleared.
+    Matched,
+    /// Added to Review entries.
+    Review,
+}
+
+/// A transaction typed in the card account that a row matches or may
+/// match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct MatchEntry {
+    pub txn: TxnId,
+    pub date: Date,
+    pub payee: String,
+    /// Its posting to the card account (ledger sign: a charge is
+    /// negative).
+    pub amount: Money,
+    /// Split into more than one category or transfer: its amount is
+    /// never changed to the bank's.
+    pub split: bool,
+    /// Its posting to the card account is reconciled.
+    pub reconciled: bool,
+}
+
+/// One row of a statement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BankRowPreview {
+    pub fitid: String,
+    pub date: Date,
+    pub name: String,
+    /// `TRNAMT`: the card account's posting (a charge is negative).
+    pub amount: Money,
+    pub fate: RowFate,
+    /// The transaction it matches.
+    pub txn: Option<MatchEntry>,
+    /// Transactions of the same amount within the match window, not
+    /// taken by another row: closest date first.
+    pub candidates: Vec<MatchEntry>,
+    /// More than one transaction could match it: check the one taken.
+    pub several: bool,
+    /// Transactions on its date with a payee like its name but another
+    /// amount, not taken by another row: a slip in the amount typed?
+    pub near: Vec<MatchEntry>,
+    /// Its fate was chosen in [`BankOptions::rows`].
+    pub chosen: bool,
+    /// Matched with its amount changed to the row's
+    /// ([`RowChoice::Update`]).
+    pub update: bool,
+    /// It waits in Review entries from an earlier download.
+    pub in_review_before: bool,
+    /// Its entry still waiting in review from an earlier download.
+    #[serde(skip)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub waiting: Option<i64>,
+}
+
+/// How a statement's account was found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum BankMatch {
+    /// Chosen in this import.
+    Chosen,
+    /// Chosen for this statement account before.
+    Remembered,
+    /// The only card account whose number ends in the same digits.
+    Number,
+    /// Several end in them: choose one.
+    Several,
+    /// None does: choose one.
+    None,
+    /// Left out in this import.
+    Skipped,
+    /// Not a card statement: left out; bank downloads are not
+    /// currently planned (MIG-200).
+    NotCard,
+}
+
+/// A card account the rows may go to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct CardAccount {
+    pub id: AccountId,
+    pub name: String,
+    /// The account number's last four digits; empty when none is kept.
+    pub last4: String,
+}
+
+/// One statement of the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BankStatementPreview {
+    /// What [`BankOptions::accounts`] is keyed by.
+    pub key: String,
+    pub last4: String,
+    /// `CREDITCARD`, `CREDITLINE`, `CHECKING`, …
+    pub acct_type: String,
+    pub account: Option<AccountId>,
+    pub found: BankMatch,
+    pub rows: i64,
+    /// Rows to add for review.
+    pub new: i64,
+    /// Rows matched to transactions typed by hand (#107).
+    pub matched: i64,
+    /// Rows for review with a near match.
+    pub near: i64,
+    /// Matched rows that more than one transaction could match.
+    pub several: i64,
+    /// Rows still waiting in review from before, left there.
+    pub in_review: i64,
+    /// Rows received before (by `FITID`) and decided, skipped.
+    pub seen: i64,
+    pub first_date: Option<Date>,
+    pub last_date: Option<Date>,
+    /// The statement's balance (`LEDGERBAL`): owed is negative.
+    pub balance: Option<Money>,
+    pub balance_date: Option<Date>,
+    /// Its rows, but those of amount zero, in the file's order; none
+    /// until it has an account.
+    pub lines: Vec<BankRowPreview>,
+    /// Transactions in the card account dated within its rows' dates,
+    /// not cleared, that no row matches: not posted yet, or mistyped.
+    pub unmatched: Vec<MatchEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BankPreview {
+    pub file_name: String,
+    pub statements: Vec<BankStatementPreview>,
+    /// Open credit card accounts, to choose from.
+    pub cards: Vec<CardAccount>,
+    pub new: i64,
+    pub matched: i64,
+    pub near: i64,
+    pub in_review: i64,
+    pub seen: i64,
+    /// The match window used, in days.
+    pub days: u32,
+    /// Rows that could not be read; the rest is imported.
+    pub problems: Vec<ImportNote>,
+    /// A file with these bytes was imported then.
+    pub imported_before: Option<Timestamp>,
+    /// Every statement that is imported has an account.
+    pub ready: bool,
+}
+
+/// What [`BankFile::run`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BankResult {
+    /// `None` when nothing was new: no import is recorded.
+    pub batch: Option<i64>,
+    /// Entries added for review.
+    pub added: i64,
+    /// Rows matched to transactions typed by hand, now cleared (#107).
+    pub matched: i64,
+    /// Of those, ones whose amount was changed to the bank's.
+    pub updated: i64,
+    /// Rows still waiting in review from before, left there.
+    pub in_review: i64,
+    /// Rows received before and decided, skipped.
+    pub skipped: i64,
+    /// Statements whose balance can start Reconcile (#107), whether or
+    /// not anything was new.
+    pub reconcile: Vec<ReconcileOffer>,
+}
+
+/// A statement's balance as Reconcile takes it (#107): `LEDGERBAL` as
+/// of `DTASOF`, as the statement prints it (a card's balance owed is
+/// positive). Banks send the balance when downloaded, which differs
+/// from a paper statement's when charges posted after its closing date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct ReconcileOffer {
+    pub account: AccountId,
+    pub statement_date: Date,
+    pub statement_balance: Money,
+    /// The statement's rows waiting in Review entries, added now or
+    /// before (#108): the difference cannot reach zero until they are
+    /// approved or rejected.
+    pub in_review: i64,
+}
+
+/// A download, read and kept in memory until imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BankFile {
+    pub file_name: String,
+    pub bytes: Vec<u8>,
+    pub sha256: String,
+    file: OfxFile,
+}
+
+/// The match window: as chosen, else the book's last, else the default.
+fn match_days(conn: &Connection, options: &BankOptions) -> Result<u32> {
+    let days = match options.days {
+        Some(d) => d,
+        None => settings::get(conn, MATCH_DAYS_KEY)?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_MATCH_DAYS),
+    };
+    if days > MAX_MATCH_DAYS {
+        return Err(Error::Invalid(format!(
+            "the match window is at most {MAX_MATCH_DAYS} days"
+        )));
+    }
+    Ok(days)
+}
+
+fn remember_key(key: &str) -> String {
+    format!("import.ofx.account.{key}")
+}
+
+/// A card statement: `CCSTMTRS`, or a bank statement of a credit line.
+fn is_card(s: &OfxStatement) -> bool {
+    s.card || s.acct_type.eq_ignore_ascii_case("CREDITLINE")
+}
+
+/// One row as it will be stored: its key's `FITID`, or one made from
+/// the row when the bank gave none.
+fn fitids(s: &OfxStatement) -> Vec<String> {
+    let mut made: BTreeMap<String, u32> = BTreeMap::new();
+    s.txns
+        .iter()
+        .map(|t| {
+            if t.fitid.trim().is_empty() {
+                let base = format!("{}|{}|{}", t.date, t.amount, t.name);
+                let n = made.entry(base.clone()).or_insert(0);
+                *n += 1;
+                format!("~{base}|{n}")
+            } else {
+                t.fitid.trim().to_string()
+            }
+        })
+        .collect()
+}
+
+impl BankFile {
+    /// Read a download's bytes. Not OFX, or no statement, is an error.
+    pub fn new(file_name: &str, bytes: Vec<u8>) -> Result<BankFile> {
+        let text = super::qif::decode(&bytes);
+        let file = ofx::parse(&text).map_err(|e| Error::Invalid(format!("{file_name}: {e}")))?;
+        Ok(BankFile {
+            file_name: file_name.to_string(),
+            sha256: sha256_hex(&bytes),
+            bytes,
+            file,
+        })
+    }
+
+    pub fn read(path: &Path) -> Result<BankFile> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| Error::Io(format!("cannot read {}: {e}", path.display())))?;
+        let name = path.file_name().map_or_else(
+            || "download.ofx".into(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        BankFile::new(&name, bytes)
+    }
+
+    fn format(&self) -> imports::ImportFormat {
+        let qfx = Path::new(&self.file_name)
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("qfx"));
+        if qfx {
+            imports::ImportFormat::Qfx
+        } else {
+            imports::ImportFormat::Ofx
+        }
+    }
+
+    /// What importing with `options` would do. Reads only.
+    pub fn preview(&self, conn: &Connection, options: &BankOptions) -> Result<BankPreview> {
+        let cards = card_accounts(conn)?;
+        let days = match_days(conn, options)?;
+        let mut out = BankPreview {
+            file_name: self.file_name.clone(),
+            statements: Vec::new(),
+            cards: cards.clone(),
+            new: 0,
+            matched: 0,
+            near: 0,
+            in_review: 0,
+            seen: 0,
+            days,
+            problems: self
+                .file
+                .problems
+                .iter()
+                .map(|p| ImportNote {
+                    line: None,
+                    account: String::new(),
+                    message: format!("row {}: {}", p.fitid, p.message),
+                })
+                .collect(),
+            imported_before: imports::find_committed_by_sha(conn, &self.sha256)?
+                .and_then(|b| b.committed_at),
+            ready: true,
+        };
+        for s in &self.file.statements {
+            let key = s.key();
+            let (account, found) = find_account(conn, &cards, s, options)?;
+            let lines: Vec<BankRowPreview> = match account {
+                Some(a) => plan(conn, s, &key, a, days, options.rows.get(&key))?
+                    .into_iter()
+                    .map(|(_, l)| l)
+                    .collect(),
+                None => Vec::new(),
+            };
+            let first_date = s.txns.iter().map(|t| t.date).min();
+            let last_date = s.txns.iter().map(|t| t.date).max();
+            let unmatched = match (account, first_date, last_date) {
+                (Some(a), Some(from), Some(to)) => unmatched(conn, a, from, to, &lines)?,
+                _ => Vec::new(),
+            };
+            let count = |f: &dyn Fn(&BankRowPreview) -> bool| {
+                i64::try_from(lines.iter().filter(|l| f(l)).count()).unwrap_or(i64::MAX)
+            };
+            let seen = count(&|l| l.fate == RowFate::Seen);
+            let in_review = count(&|l| l.fate == RowFate::InReview);
+            let new = count(&|l| l.fate == RowFate::Review);
+            let matched = count(&|l| l.fate == RowFate::Matched);
+            let near = count(&|l| l.fate == RowFate::Review && !l.near.is_empty());
+            let several = count(&|l| l.fate == RowFate::Matched && l.several);
+            if matches!(found, BankMatch::Several | BankMatch::None) {
+                out.ready = false;
+            }
+            out.new += new;
+            out.matched += matched;
+            out.near += near;
+            out.in_review += in_review;
+            out.seen += seen;
+            out.statements.push(BankStatementPreview {
+                last4: s.last4(),
+                acct_type: s.acct_type.clone(),
+                account,
+                found,
+                rows: i64::try_from(s.txns.len()).unwrap_or(i64::MAX),
+                new,
+                matched,
+                near,
+                several,
+                in_review,
+                seen,
+                first_date,
+                last_date,
+                balance: s.balance.map(|b| b.0),
+                balance_date: s.balance.map(|b| b.1),
+                lines,
+                unmatched,
+                key,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Match the new rows (#107) and add the rest for review, as one
+    /// import. With `archive`, the
+    /// file is first stored encrypted (MIG-170), and removed again if the
+    /// import fails. Nothing new: nothing is written, not even the batch.
+    pub fn run(
+        &self,
+        db: &mut Db,
+        clock: &dyn Clock,
+        options: &BankOptions,
+        archive: Option<&ArchiveTarget>,
+    ) -> Result<BankResult> {
+        let preview = self.preview(db.conn(), options)?;
+        if !preview.ready {
+            return Err(Error::Invalid(
+                "choose the card account of each statement first".into(),
+            ));
+        }
+        let mut result = BankResult {
+            batch: None,
+            added: 0,
+            matched: 0,
+            updated: 0,
+            in_review: preview.in_review,
+            skipped: preview.seen,
+            reconcile: reconcile_offers(db.conn(), &preview)?,
+        };
+        if preview.new + preview.matched == 0 {
+            return Ok(result);
+        }
+        let names: BTreeMap<AccountId, String> = preview
+            .cards
+            .iter()
+            .map(|c| (c.id, c.name.clone()))
+            .collect();
+        let stored = match archive {
+            Some(a) => Some(write_archive(a, &self.file_name, &self.bytes, clock.now())?),
+            None => None,
+        };
+        let new = imports::NewBatch {
+            source_file: self.file_name.clone(),
+            format: self.format(),
+            sha256: Some(self.sha256.clone()),
+            archive_path: stored
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned()),
+        };
+        let written = db.write_import(clock, &new, |tx, batch| {
+            let file_id = repo::insert_file(
+                tx,
+                &NewEntryFile {
+                    file_name: self.file_name.clone(),
+                    sha256: self.sha256.clone(),
+                    sender: self.file_name.clone(),
+                    source: EntrySource::Ofx,
+                    archive_path: new.archive_path.clone(),
+                    entry_count: preview.new + preview.matched,
+                    import_batch_id: Some(batch),
+                },
+            )?;
+            // Line numbers run on through the file's statements.
+            let mut base = 0usize;
+            let mut added = 0i64;
+            let mut matched = 0i64;
+            let mut updated = 0i64;
+            for (s, p) in self.file.statements.iter().zip(&preview.statements) {
+                let first = base;
+                base += s.txns.len();
+                let Some(account) = p.account else { continue };
+                let account_name = names.get(&account).cloned().ok_or_else(|| {
+                    Error::Invalid(format!("account {} is not a card", account.0))
+                })?;
+                if p.found == BankMatch::Chosen {
+                    settings::set(tx, &remember_key(&p.key), &account.0.to_string())?;
+                }
+                let rows = plan(
+                    tx.conn(),
+                    s,
+                    &p.key,
+                    account,
+                    preview.days,
+                    options.rows.get(&p.key),
+                )?;
+                for (i, l) in rows {
+                    let Some(t) = s.txns.get(i) else { continue };
+                    let line = i64::try_from(first + i + 1).unwrap_or(i64::MAX);
+                    if matches!(l.fate, RowFate::Seen | RowFate::InReview) {
+                        continue;
+                    }
+                    let amount = t
+                        .amount
+                        .checked_neg()
+                        .ok_or(Error::Overflow("import::bank"))?;
+                    let payee = [&t.name, &t.memo, &t.trntype]
+                        .into_iter()
+                        .map(|v| v.trim())
+                        .find(|v| !v.is_empty())
+                        .unwrap_or("Bank row")
+                        .to_string();
+                    let entry = NewPending {
+                        line_no: line,
+                        uid: new_id()?,
+                        date: t.date,
+                        payee,
+                        amount,
+                        account_name: account_name.clone(),
+                        category_name: Some(String::new()),
+                        memo: t.memo.trim().to_string(),
+                        splits: Vec::new(),
+                        bank_row: Some(BankRow {
+                            key: p.key.clone(),
+                            fitid: l.fitid.clone(),
+                        }),
+                    };
+                    match (l.fate, &l.txn) {
+                        (RowFate::Matched, Some(m)) => {
+                            // Waiting in review from before: the match
+                            // takes its place.
+                            if let Some(id) = l.waiting {
+                                repo::delete_pending(tx, id)?;
+                            }
+                            let was = if l.update {
+                                updated += 1;
+                                Some(set_amount(tx, m.txn, account, t.amount)?)
+                            } else {
+                                None
+                            };
+                            let before = ledger_repo::get(tx.conn(), m.txn)?
+                                .posting_for(account)
+                                .map_or(Cleared::Unmarked, |p| p.cleared);
+                            // A reconciled entry is left as it is; its
+                            // match is kept as cleared, which rollback
+                            // never applies over a reconciled posting.
+                            let kept = match before {
+                                Cleared::Reconciled => Cleared::Cleared,
+                                c => c,
+                            };
+                            repo::insert_match(tx, file_id, &entry, m.txn, account, kept, was)?;
+                            if before == Cleared::Unmarked {
+                                ledger_repo::set_cleared(tx, m.txn, account, Cleared::Cleared)?;
+                            }
+                            matched += 1;
+                        }
+                        _ => {
+                            repo::insert(tx, file_id, &entry)?;
+                            added += 1;
+                        }
+                    }
+                }
+            }
+            if options.days.is_some() {
+                settings::set(tx, MATCH_DAYS_KEY, &preview.days.to_string())?;
+            }
+            imports::commit(tx, batch)?;
+            Ok((batch, added, matched, updated))
+        });
+        match written {
+            Ok((batch, added, matched, updated)) => {
+                result.batch = Some(batch);
+                result.added = added;
+                result.matched = matched;
+                result.updated = updated;
+                Ok(result)
+            }
+            Err(e) => {
+                if let Some(p) = &stored {
+                    let _ = std::fs::remove_file(p);
+                }
+                Err(e)
+            }
+        }
+    }
+}
+
+/// Reconcile's start for each statement going to an account that has a
+/// balance (#107).
+fn reconcile_offers(conn: &Connection, preview: &BankPreview) -> Result<Vec<ReconcileOffer>> {
+    let mut out = Vec::new();
+    for s in &preview.statements {
+        if let (Some(account), Some(balance), Some(date)) = (s.account, s.balance, s.balance_date) {
+            out.push(ReconcileOffer {
+                account,
+                statement_date: date,
+                statement_balance: crate::reconcile::Sign::of(conn, account)?.apply(balance)?,
+                in_review: s.new + s.in_review,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Change a matched transaction's posting to `account` to the bank's
+/// `amount` (#107), its one other line with it; the amount before is
+/// returned, for rollback. Refused for a split or reconciled entry.
+pub(crate) fn set_amount(
+    tx: &crate::persistence::Tx<'_>,
+    id: TxnId,
+    account: AccountId,
+    amount: Money,
+) -> Result<Money> {
+    let txn = ledger_repo::get(tx.conn(), id)?;
+    let mut e = Entry::from_txn(&txn, account)?;
+    if e.lines.len() != 1 {
+        return Err(Error::Invalid(format!(
+            "the entry on {} is split; change its amount in the register",
+            txn.date
+        )));
+    }
+    if txn.is_reconciled() {
+        return Err(Error::Invalid(format!(
+            "the entry on {} is reconciled; it was left as it is",
+            txn.date
+        )));
+    }
+    let was = e.amount;
+    e.amount = amount;
+    if let Some(line) = e.lines.first_mut() {
+        line.amount = amount;
+    }
+    ledger::update_entry(tx, id, &e, false)?;
+    Ok(was)
+}
+
+/// Transactions in `account` dated `from` through `to`, not cleared or
+/// reconciled, that no row of `lines` matches (#107).
+fn unmatched(
+    conn: &Connection,
+    account: AccountId,
+    from: Date,
+    to: Date,
+    lines: &[BankRowPreview],
+) -> Result<Vec<MatchEntry>> {
+    let taken: HashSet<TxnId> = lines
+        .iter()
+        .filter_map(|l| l.txn.as_ref().map(|t| t.txn))
+        .collect();
+    Ok(repo::match_candidates(conn, account, from, to)?
+        .iter()
+        .filter(|c| c.cleared == Cleared::Unmarked && !taken.contains(&c.txn))
+        .map(entry)
+        .collect())
+}
+
+/// Open credit card accounts, by name.
+fn card_accounts(conn: &Connection) -> Result<Vec<CardAccount>> {
+    let mut out: Vec<CardAccount> = accounts::list(conn)?
+        .into_iter()
+        .filter(|a| {
+            a.status == AccountStatus::Open && a.fields.account_type == AccountType::CreditCard
+        })
+        .map(|a| CardAccount {
+            id: a.id,
+            last4: ofx::last4(&a.fields.account_number),
+            name: a.fields.name,
+        })
+        .collect();
+    out.sort_by_key(|c| c.name.to_lowercase());
+    Ok(out)
+}
+
+fn find_account(
+    conn: &Connection,
+    cards: &[CardAccount],
+    s: &OfxStatement,
+    options: &BankOptions,
+) -> Result<(Option<AccountId>, BankMatch)> {
+    if !is_card(s) {
+        return Ok((None, BankMatch::NotCard));
+    }
+    let key = s.key();
+    let open = |id: AccountId| cards.iter().any(|c| c.id == id);
+    if let Some(choice) = options.accounts.get(&key) {
+        return Ok(match choice {
+            Some(id) if open(*id) => (Some(*id), BankMatch::Chosen),
+            Some(id) => {
+                return Err(Error::Invalid(format!(
+                    "account {} is not an open credit card account",
+                    id.0
+                )));
+            }
+            None => (None, BankMatch::Skipped),
+        });
+    }
+    if let Some(v) = settings::get(conn, &remember_key(&key))?
+        && let Ok(n) = v.parse::<i64>()
+        && open(AccountId(n))
+    {
+        return Ok((Some(AccountId(n)), BankMatch::Remembered));
+    }
+    let last4 = s.last4();
+    if last4.len() == 4 {
+        let fits: Vec<&CardAccount> = cards.iter().filter(|c| c.last4 == last4).collect();
+        return Ok(match fits.as_slice() {
+            [one] => (Some(one.id), BankMatch::Number),
+            [] => (None, BankMatch::None),
+            _ => (None, BankMatch::Several),
+        });
+    }
+    Ok((None, BankMatch::None))
+}
+
+/// The words of a name, for a near match: lowercase letters and digits,
+/// three or more.
+fn words(name: &str) -> HashSet<String> {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn days_apart(a: Date, b: Date) -> u64 {
+    (a.naive() - b.naive()).num_days().unsigned_abs()
+}
+
+fn entry(c: &MatchCandidate) -> MatchEntry {
+    MatchEntry {
+        txn: c.txn,
+        date: c.date,
+        payee: c.payee.clone(),
+        amount: c.amount,
+        split: c.lines > 2,
+        reconciled: c.cleared == Cleared::Reconciled,
+    }
+}
+
+/// Each row of a statement going to `account` but those of amount zero,
+/// with its index in the statement: received before, matched (#107), or
+/// for review. Choices come first, then the closest pairs of row and
+/// transaction, each taken once.
+fn plan(
+    conn: &Connection,
+    s: &OfxStatement,
+    key: &str,
+    account: AccountId,
+    days: u32,
+    choices: Option<&BTreeMap<String, RowChoice>>,
+) -> Result<Vec<(usize, BankRowPreview)>> {
+    let days = u64::from(days);
+    let mut rows: Vec<(usize, BankRowPreview)> = Vec::new();
+    let mut here = HashSet::new();
+    for (i, (t, fitid)) in s.txns.iter().zip(fitids(s)).enumerate() {
+        if t.amount.is_zero() {
+            continue;
+        }
+        let (seen, waiting) = if here.insert(fitid.clone()) {
+            match repo::bank_row_entry(conn, key, &fitid)? {
+                None => (false, None),
+                Some((id, PendingStatus::Pending)) => (false, Some(id)),
+                Some(_) => (true, None),
+            }
+        } else {
+            (true, None)
+        };
+        rows.push((
+            i,
+            BankRowPreview {
+                fitid,
+                date: t.date,
+                name: t.name.trim().to_string(),
+                amount: t.amount,
+                fate: if seen { RowFate::Seen } else { RowFate::Review },
+                txn: None,
+                candidates: Vec::new(),
+                several: false,
+                near: Vec::new(),
+                chosen: false,
+                update: false,
+                in_review_before: waiting.is_some(),
+                waiting,
+            },
+        ));
+    }
+    let open: Vec<usize> = (0..rows.len())
+        .filter(|&r| rows[r].1.fate != RowFate::Seen)
+        .collect();
+    let window = Days::new(days);
+    let first = open.iter().map(|&r| rows[r].1.date).min();
+    let last = open.iter().map(|&r| rows[r].1.date).max();
+    let found = match (first, last) {
+        (Some(a), Some(b)) => {
+            let from = a.naive().checked_sub_days(window).unwrap_or(a.naive());
+            let to = b.naive().checked_add_days(window).unwrap_or(b.naive());
+            repo::match_candidates(conn, account, Date::from_naive(from), Date::from_naive(to))?
+        }
+        _ => Vec::new(),
+    };
+    let by_id: HashMap<TxnId, &MatchCandidate> = found.iter().map(|c| (c.txn, c)).collect();
+    // Per open row: candidates (same amount, in the window) and near
+    // matches (same date, a shared word, another amount).
+    let mut cands: HashMap<usize, Vec<&MatchCandidate>> = HashMap::new();
+    let mut nears: HashMap<usize, Vec<&MatchCandidate>> = HashMap::new();
+    for &r in &open {
+        let row = &rows[r].1;
+        let name = words(&row.name);
+        let mut c: Vec<&MatchCandidate> = found
+            .iter()
+            .filter(|c| c.amount == row.amount && days_apart(c.date, row.date) <= days)
+            .collect();
+        c.sort_by_key(|c| (days_apart(c.date, row.date), c.txn));
+        let n = found
+            .iter()
+            .filter(|c| {
+                c.date == row.date && c.amount != row.amount && !name.is_disjoint(&words(&c.payee))
+            })
+            .collect();
+        cands.insert(r, c);
+        nears.insert(r, n);
+    }
+    let mut taken: HashMap<TxnId, usize> = HashMap::new();
+    let mut decided: HashSet<usize> = HashSet::new();
+    for &r in &open {
+        let fitid = rows[r].1.fitid.clone();
+        let Some(choice) = choices.and_then(|c| c.get(&fitid)) else {
+            continue;
+        };
+        let picked = match choice {
+            RowChoice::Match(id) | RowChoice::Update(id) => Some(*id),
+            RowChoice::Review => None,
+        };
+        // A match no longer offered (the window narrowed) is dropped:
+        // the row goes back to what matching finds.
+        let offered = picked.and_then(|id| {
+            cands[&r]
+                .iter()
+                .chain(&nears[&r])
+                .find(|c| c.txn == id)
+                .copied()
+        });
+        if picked.is_some() && offered.is_none() {
+            continue;
+        }
+        if let (RowChoice::Update(_), Some(c)) = (choice, offered) {
+            if c.lines > 2 {
+                return Err(Error::Invalid(format!(
+                    "the entry on {} is split; change its amount in the register",
+                    c.date
+                )));
+            }
+            if c.cleared == Cleared::Reconciled {
+                return Err(Error::Invalid(format!(
+                    "the entry on {} is reconciled; its amount cannot change",
+                    c.date
+                )));
+            }
+            rows[r].1.update = c.amount != rows[r].1.amount;
+        }
+        decided.insert(r);
+        rows[r].1.chosen = true;
+        if let Some(id) = picked
+            && taken.insert(id, r).is_some()
+        {
+            return Err(Error::Invalid(format!(
+                "transaction {} is chosen for two rows",
+                id.0
+            )));
+        }
+    }
+    let mut pairs: Vec<(u64, TxnId, usize)> = open
+        .iter()
+        .filter(|r| !decided.contains(r))
+        .flat_map(|&r| {
+            let date = rows[r].1.date;
+            cands[&r]
+                .iter()
+                .map(move |c| (days_apart(c.date, date), c.txn, r))
+        })
+        .collect();
+    pairs.sort();
+    for (_, id, r) in pairs {
+        if decided.contains(&r) || taken.contains_key(&id) {
+            continue;
+        }
+        taken.insert(id, r);
+        decided.insert(r);
+    }
+    let by_row: HashMap<usize, TxnId> = taken.iter().map(|(t, r)| (*r, *t)).collect();
+    for &r in &open {
+        let free = |c: &&&MatchCandidate| taken.get(&c.txn).is_none_or(|&o| o == r);
+        let row = &mut rows[r].1;
+        row.several = cands[&r].len() > 1;
+        row.candidates = cands[&r].iter().filter(free).map(|c| entry(c)).collect();
+        row.near = nears[&r].iter().filter(free).map(|c| entry(c)).collect();
+        if let Some(id) = by_row.get(&r)
+            && let Some(c) = by_id.get(id)
+        {
+            row.fate = RowFate::Matched;
+            row.txn = Some(entry(c));
+        } else if row.waiting.is_some() {
+            row.fate = RowFate::InReview;
+        }
+    }
+    Ok(rows)
+}

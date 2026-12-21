@@ -293,3 +293,93 @@ would undo work you've checked against a statement.
 
 A closed account's transactions can't be changed until the account
 is reopened (see [Accounts](accounts.md)).
+
+## Card Downloads
+
+Your card's website can download its activity as an OFX or QFX file
+(often called "Quicken" or "Money" format). **File > Import > Bank or
+Card (OFX/QFX)…** matches its rows against the purchases you typed
+in and adds the rest to **Review entries**, not straight to the
+register. Choose the file, or drop it on the window.
+
+Each statement in the file goes to the credit card account whose
+account number ends in the same four digits (set in the account's
+details). If none or several do, choose one; Kansha remembers the
+choice for next time. **Leave out** skips a statement.
+
+### Matching What You Typed
+
+A row matches a transaction you typed in the same card account when
+the amounts are the same (a split purchase matches by its total), the
+dates are close enough (10 days apart at most, unless you change
+it), and the transaction has not been
+matched already. Reconciled transactions match too, so a download that
+reaches back past what you entered and reconciled sends only the new
+rows to Review entries. The match marks your transaction cleared (a
+reconciled one stays reconciled) and changes nothing else: your payee, category and splits
+stay. The row does not go to Review entries.
+
+Banks post some charges late (hotels, car rentals, holidays). Change
+**Match entries up to … days** in the import window, from 0 to 30,
+and the list updates at once. Kansha keeps the number you imported
+with for next time. A wider window catches late posting. A narrower
+one is safer when you buy the same thing for the same amount often.
+
+Before you import, the window lists each row and what happens to it.
+Rows going to Review entries are shaded blue and in bold; rows to
+check are shaded red. Unshaded rows match an entry.
+When several transactions could match, the closest date wins; the row
+is marked **⚠ Several entries could match** so you can pick another.
+A transaction on the same day with a payee like the row's but another
+amount is a **near match**, often a slip in the amount you typed. It
+is never matched unless you choose it. **Match … (amount differs)**
+keeps the amount you typed. **Match …, change it to …** sets your
+transaction to the bank's amount. A split or reconciled transaction
+keeps its amount: fix it in the register. Any row can be sent to
+Review entries instead.
+
+Below the rows, **Not in the download** lists the transactions in the
+card account, dated within the file's dates and not cleared, that no
+row matches. The bank has not posted them yet, or the amount or date
+was mistyped. Check them against the bank's site.
+
+### Reconcile from the Download
+
+After the import, Kansha offers **Reconcile …** for each card whose
+file gives a balance. Reconcile opens with the statement date and
+ending balance filled in from the file; the transactions just matched
+are already checked, being cleared. If a reconciliation for that card
+is already in progress, it opens as it was. If some of the file's rows
+still wait in Review entries, the offer and Reconcile say how many:
+the difference cannot reach zero until you approve or reject them.
+
+The file's balance is the balance on the day you downloaded it. A
+paper statement closes earlier: if charges posted after its closing
+date, change the date and balance to the statement's.
+A file with nothing new still offers Reconcile, so you can download
+just to reconcile.
+
+### Rows for Review
+
+Rows arrive with no category, marked **⚠ No category yet**. In
+Review entries, **Edit** each one and choose its category. A payment
+to the card is a transfer: type the paying account in brackets, such
+as `[Checking]`. **Approve** enters it in the card's register,
+already cleared.
+
+Kansha keeps each row's bank ID, so a download that overlaps the last
+one adds only the new rows. A row still waiting in Review entries is
+not added twice. If you have typed it in the register since, the next
+import matches it and takes it out of Review entries. A row you
+approved, rejected or matched is skipped.
+
+**All imports…** lists the downloads with the other imports. Rolling
+back the newest one takes its rows out of Review entries, deletes the
+transactions approved from it, and puts back the cleared mark of each
+transaction it matched as it was. An amount it changed to the bank's
+goes back too, unless you changed it again since.
+
+::: {.note title="Card downloads only"}
+Checking and savings downloads are not currently planned. A file that
+holds a bank statement shows it, and leaves it out.
+:::

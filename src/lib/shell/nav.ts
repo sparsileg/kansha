@@ -47,6 +47,7 @@ const STARTUP_PANELS: Record<PanelKind, string | null> = {
   calendar: "Calendar",
   accounts: "Accounts",
   reconcile: null,
+  review: null,
 };
 
 /** The "On startup open to" choices: views, panels, then every account

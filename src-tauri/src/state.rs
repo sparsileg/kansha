@@ -14,6 +14,7 @@ use crate::inbox_watch::InboxWatch;
 use kansha_core::backup::{self, BackupKind, BackupTimer};
 use kansha_core::book::{BookFiles, OpenBook};
 use kansha_core::import::Staged;
+use kansha_core::import::bank::BankFile;
 use kansha_core::import::vanguard::VanguardFiles;
 use kansha_core::integrity::{self, IntegrityStatus};
 use kansha_core::ledger::TxnId;
@@ -117,6 +118,8 @@ pub struct AppState {
     pending_import: Mutex<Option<Staged>>,
     /// Vanguard files read and waiting to be imported (MIG-205).
     pending_vanguard: Mutex<Option<VanguardFiles>>,
+    /// A bank or card download read and waiting to be imported (MIG-207).
+    pending_bank: Mutex<Option<BankFile>>,
     /// The watch on the open book's inbox (CLI-040).
     inbox_watch: Mutex<Option<InboxWatch>>,
     /// The book's files: the open book's, or the one the passphrase
@@ -150,6 +153,7 @@ impl AppState {
             session: Mutex::new(None),
             pending_import: Mutex::new(None),
             pending_vanguard: Mutex::new(None),
+            pending_bank: Mutex::new(None),
             inbox_watch: Mutex::new(None),
             files: Mutex::new(files),
             config_path,
@@ -205,6 +209,12 @@ impl AppState {
 
     pub fn pending_vanguard(&self) -> CmdResult<MutexGuard<'_, Option<VanguardFiles>>> {
         self.pending_vanguard
+            .lock()
+            .map_err(|_| IpcError::internal("import lock poisoned; restart Kansha"))
+    }
+
+    pub fn pending_bank(&self) -> CmdResult<MutexGuard<'_, Option<BankFile>>> {
+        self.pending_bank
             .lock()
             .map_err(|_| IpcError::internal("import lock poisoned; restart Kansha"))
     }

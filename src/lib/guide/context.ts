@@ -15,6 +15,7 @@ const WINDOWS: Record<PanelKind | typeof BUDGET_WINDOW | typeof REPORT_WINDOW, s
   calendar: "scheduled/the-calendar",
   accounts: "accounts/the-accounts-panel",
   investments: "investments/the-investments-screen",
+  review: "command-line/review-entries",
   [BUDGET_WINDOW]: "budgets",
   [REPORT_WINDOW]: "reports/the-report-window",
 };

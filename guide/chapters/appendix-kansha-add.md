@@ -1,7 +1,7 @@
 # The Entry File Format {.appendix}
 
 The `kansha-entries 1` format, used by `kansha add`, `kansha run`,
-**File > Import Entries…**, and files typed on a phone (see
+**File > Import > Entries…**, and files typed on a phone (see
 [Entering from the Command Line](command-line.md)).
 
 ## A File
@@ -83,7 +83,7 @@ amount.
 
 ## The Names File
 
-**File > Export Names for Phones…** writes a `kansha-names 1` file:
+**File > Export > Names for Phones…** writes a `kansha-names 1` file:
 the expense categories, with their subcategories, and the open
 spending accounts. It holds no payees and no amounts. Kansha keeps a
 copy beside the book, `<book>-names.txt`, written each time the book

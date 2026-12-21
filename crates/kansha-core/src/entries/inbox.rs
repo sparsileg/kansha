@@ -124,7 +124,7 @@ pub fn read(
     Ok(report)
 }
 
-/// File > Import entries…: one file chosen in the app. The file itself is
+/// File > Import > Entries…: one file chosen in the app. The file itself is
 /// left where it is.
 pub fn import_file(
     db: &mut Db,
@@ -132,11 +132,22 @@ pub fn import_file(
     path: &Path,
     archive: &ArchiveTarget,
 ) -> Result<InboxReport> {
-    let name = file_name(path);
     let bytes = std::fs::read(path)
         .map_err(|e| Error::Io(format!("cannot read {}: {e}", path.display())))?;
+    import_bytes(db, clock, &file_name(path), &bytes, archive)
+}
+
+/// File > Import > Entries…: one file dropped on the window, as its name
+/// and contents.
+pub fn import_bytes(
+    db: &mut Db,
+    clock: &dyn Clock,
+    name: &str,
+    bytes: &[u8],
+    archive: &ArchiveTarget,
+) -> Result<InboxReport> {
     let mut report = InboxReport::default();
-    match take(db, clock, &name, &bytes, EntrySource::File, archive)? {
+    match take(db, clock, name, bytes, EntrySource::File, archive)? {
         Ok(r) => report.received.push(r),
         Err(refused) => report.refused.push(refused),
     }

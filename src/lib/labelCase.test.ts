@@ -30,6 +30,11 @@ const NAMES = new Set([
   "Open in the User's Guide", // the guide's name (#86)
   "Next match (Enter)",
   "Gift (Shares removed)", // the investment action's name (MIG-205)
+  "Fix what is marked ⚠ first (Edit)", // the Edit button's name (#108)
+  "Open Review entries", // the window, named as in the File menu (#108)
+  "Import: matched, to Review entries",
+  "Leave in Review entries",
+  "Add to Review entries",
 ]);
 
 // Labels in these files are Title Case on purpose, as in Quicken.

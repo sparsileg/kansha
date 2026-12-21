@@ -3,11 +3,29 @@
 // entries that arrive later change the File menu's count and post a note.
 
 import { call, commands } from "../api";
+import { dropped } from "../components/import/dropped";
 import type { InboxReport, PendingList, Refused } from "../types/bindings";
-import { dialogState } from "./dialogs.svelte";
+import { openPanel } from "../shell/panels";
 import { statusState } from "./status.svelte";
+import { windowState } from "./windows.svelte";
 
 class EntriesState {
+  /** The Review entries window is open, showing or in the dock. */
+  get isOpen(): boolean {
+    return windowState.wins.some((w) => w.kind === "review");
+  }
+
+  /** Show the Review entries window, opening it if needed. */
+  open(): void {
+    openPanel("review");
+  }
+
+  /** Close the Review entries window. */
+  async close(): Promise<void> {
+    const w = windowState.wins.find((x) => x.kind === "review");
+    if (w) await windowState.close(w.id);
+  }
+
   /** Entries waiting, for File > Review Entries… (n). */
   count = $state(0);
   list = $state<PendingList>({ entries: [], accounts: [], categories: [] });
@@ -27,7 +45,7 @@ class EntriesState {
     if (this.reopenAfter !== txn) return;
     this.reopenAfter = null;
     await this.refreshCount();
-    if (this.count > 0) dialogState.reviewEntries = true;
+    if (this.count > 0) this.open();
   }
 
   async refreshCount(): Promise<void> {
@@ -54,7 +72,7 @@ class EntriesState {
     this.reported.clear();
     await this.readInbox(false);
     await this.refreshCount();
-    if (this.count > 0) dialogState.reviewEntries = true;
+    if (this.count > 0) this.open();
   }
 
   /** Read the book's inbox (the book opened, the window got focus, or
@@ -83,15 +101,31 @@ class EntriesState {
     }
   }
 
-  /** File > Import Entries…: choose a file, receive it, and open the list. */
-  async importFile(): Promise<void> {
+  /** File > Import > Entries…: the file chosen in the system picker
+   * (opened on Downloads). True when it was received. */
+  async importFile(): Promise<boolean> {
     const path = await commands.pickEntriesFile(null);
-    if (path === null) return;
+    if (path === null) return false;
+    return this.receive(() => call(commands.entriesImport(path)));
+  }
+
+  /** A file dropped on the Import entries window, as its path. */
+  async importPath(path: string): Promise<boolean> {
+    return this.receive(() => call(commands.entriesImport(path)));
+  }
+
+  /** A file dropped on the Import entries window. */
+  async importDropped(file: File): Promise<boolean> {
+    return this.receive(async () => call(commands.entriesImportDropped(await dropped(file))));
+  }
+
+  /** Receive a file: say what came in, and open the list. */
+  private async receive(take: () => Promise<InboxReport>): Promise<boolean> {
     try {
-      const report = await call(commands.entriesImport(path));
+      const report = await take();
       if (report.refused.length > 0) {
         statusState.show(refusedText(report.refused, "was not imported"), "alert");
-        return;
+        return false;
       }
       const n = added(report);
       const skipped = report.received.reduce((s, r) => s + r.skipped, 0);
@@ -100,11 +134,13 @@ class EntriesState {
       );
       await this.refreshCount();
       if (this.count > 0) {
-        if (dialogState.reviewEntries) await this.load();
-        dialogState.reviewEntries = true;
+        if (this.isOpen) await this.load();
+        this.open();
       }
+      return true;
     } catch (e) {
       statusState.show(`The entries were not imported: ${e instanceof Error ? e.message : String(e)}`, "alert");
+      return false;
     }
   }
 
@@ -112,7 +148,7 @@ class EntriesState {
   async arrived(added: number): Promise<void> {
     if (added <= 0) return;
     await this.refreshCount();
-    if (dialogState.reviewEntries) await this.load();
+    if (this.isOpen) await this.load();
     statusState.show(
       `${added} new entr${added === 1 ? "y" : "ies"} to review (File > Review Entries…).`,
       "info",

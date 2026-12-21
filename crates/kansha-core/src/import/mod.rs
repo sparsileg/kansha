@@ -12,7 +12,9 @@
 //! both sides is imported once (MIG-070); cleared and reconciled status
 //! is kept (MIG-090).
 
+pub mod bank;
 mod commit;
+pub mod ofx;
 mod plan;
 pub mod qif;
 pub mod tax_codes;

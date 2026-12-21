@@ -43,6 +43,10 @@ Under **New statement**:
 Kansha enters the interest and the charge as transactions, so you
 don't have to.
 
+For a credit card, a card download can start it for you: after the
+import, **Reconcile …** opens with the date and balance from the file
+filled in (see [Card Downloads](register.md#card-downloads)).
+
 ## Tick What the Statement Shows
 
 ::: {.shot id="reconcile-session"}

@@ -9,6 +9,7 @@ import type {
   HistoryRow,
   Item,
   OpeningCheck,
+  ReconcileOffer,
   ReconciliationId,
   Session,
   StartInput,
@@ -30,6 +31,9 @@ class ReconcileState {
   inProgress = $state<AccountId[]>([]);
   error = $state<string | null>(null);
   busy = $state(false);
+  /** A card download's balance and date (#107), for the start form of
+   * its account; taken once the form is filled. */
+  offer = $state<ReconcileOffer | null>(null);
   /** Checks being saved, one after another. */
   #checks: Promise<void> = Promise.resolve();
   #queued = 0;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, untrack } from "svelte";
   import { completeDate, dateExample, datePattern, displayDate, parseDate } from "../lib/format/date";
-  import { formatMoney, isZeroMoney, parseMoney, splitPaymentDeposit } from "../lib/format/money";
+  import { formatCount, formatMoney, isZeroMoney, parseMoney, splitPaymentDeposit } from "../lib/format/money";
   import AccountBalance from "../lib/components/AccountBalance.svelte";
   import { buildStart, emptyStartForm, isReconcilable, reconcileLabels } from "../lib/reconcile/form";
   import { reconcileEdit, reconcileNew } from "../lib/reconcile/jump";
@@ -95,6 +95,8 @@
 
   let form = $state(emptyStartForm());
   let formError = $state<string | null>(null);
+  /** The download's balance the form was filled from (#107, #108). */
+  let fromFile = $state<{ date: string; inReview: number } | null>(null);
   $effect(() => {
     // A different account starts a blank form, interest in its own category.
     // Only the account is tracked: the body writes the form it would read.
@@ -104,6 +106,19 @@
       form.interest.category =
         listsState.categories.find((c) => c.system === "interest")?.id ?? null;
       formError = null;
+      fromFile = null;
+    });
+  });
+  $effect(() => {
+    // A card download's balance (#107) fills the form of its account,
+    // after the reset above; taken once.
+    const o = reconcileState.offer;
+    if (o === null || o.account !== reconcileState.accountId) return;
+    untrack(() => {
+      form.statementDate = displayDate(o.statement_date);
+      form.balance = formatMoney(o.statement_balance);
+      fromFile = { date: o.statement_date, inReview: o.in_review };
+      reconcileState.offer = null;
     });
   });
 
@@ -346,7 +361,18 @@
         Ending balance
         <input bind:value={form.balance} size="12" class="num" placeholder="0.00" />
       </label>
-      {#if isCard}<p class="dim">Enter the balance you owe as the statement shows it.</p>{/if}
+      {#if fromFile}
+        <p class="dim from-file">
+          Filled in from the download: the balance on {displayDate(fromFile.date)}. A paper statement's balance differs if charges posted after
+          its closing date; change both to the statement's if you reconcile against it.
+        </p>
+        {#if fromFile.inReview > 0}
+          <p class="err from-file">
+            ⚠ {formatCount(fromFile.inReview)} rows of the download wait in Review entries. The difference cannot reach zero until you approve or
+            reject them.
+          </p>
+        {/if}
+      {:else if isCard}<p class="dim">Enter the balance you owe as the statement shows it.</p>{/if}
       <fieldset>
         <legend>{names.interest} (optional)</legend>
         <label>Amount <input bind:value={form.interest.amount} size="10" class="num" /></label>

@@ -20,6 +20,7 @@ vi.mock("../../api", async (orig) => {
     commands: {
       priceImportPreview: vi.fn(() => ok(preview)),
       priceImport: vi.fn(() => ok(1)),
+      pickPriceFile: vi.fn(() => ok({ name: "fund-prices.csv", text: "VTI,310.25\nZZZZ 1\n" })),
       securityList: () => ok([]),
     },
   };
@@ -44,10 +45,10 @@ beforeEach(() => {
 });
 
 describe("Import prices (PRC-030)", () => {
-  it("previews a chosen file with the picked date, then imports", async () => {
+  it("previews a file chosen in the system picker (opened on Downloads) with the picked date, then imports", async () => {
     render(PriceImportModal, { onclose: () => {} });
-    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-    await fireEvent.change(input, { target: { files: [file("VTI,310.25\nZZZZ 1\n")] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+    expect(c.pickPriceFile).toHaveBeenCalled();
     await waitFor(() => expect(c.priceImportPreview).toHaveBeenCalledWith("VTI,310.25\nZZZZ 1\n", "2026-06-30"));
     expect(await screen.findByText(/1 good, 0 with problems, 1 skipped/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Import" }));
