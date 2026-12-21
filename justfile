@@ -157,6 +157,11 @@ qif-anonymize IN OUT:
 ofx-anonymize OUTDIR +FILES:
     python3 -I scripts/ofx-anonymize.py "$@"
 
+# Compare a broker's QFX with its CSV of the same dates, printing only their shape (#109): just qfx-compare FILE.qfx FILE.csv
+[positional-arguments]
+qfx-compare +FILES:
+    python3 -I scripts/qfx-compare.py "$@"
+
 # Capture the User's Guide screenshots into guide/images through the dev-only bridge (#63); optionally some: just ui-guide-shots register calendar
 ui-guide-shots *ids:
     cargo build -p kansha
