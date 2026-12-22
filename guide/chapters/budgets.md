@@ -18,14 +18,26 @@ Choose **Budget > Create Budget…** and give it a name.
 - **Average of the last 12 months** picks the categories you used in
   the last 12 months, and sets every month to that category's average
   over the 12 whole months before this one.
-- **Actuals of** a year you choose picks the categories you used that
-  year, and sets each month to what you spent or received in the same
+- **A year's actuals** picks the categories you used in the **Year to
+  copy**, and sets each month to what you spent or received in the same
   month. An insurance bill paid each March is budgeted in March only.
-  A 2027 budget starts on 2026's actuals; choose any earlier year
-  instead.
+- **A year's actuals, steady categories averaged** does the same, but a
+  category that runs about the same from month to month, such as
+  groceries, gets its average for the year in every month. A category
+  with spikes or gaps, such as insurance or gifts, keeps its own months.
 
-You can copy this year before it ends, but its unfinished months copy
-only what is entered so far. Change any amount afterward.
+**Year to copy** starts on the year before the budget's, or the latest
+you have; choose any earlier year instead.
+
+A category is steady when no month is more than two and a half times its
+typical month, and at least three months in four are half of the typical
+one or more.
+Before you choose **OK**, open **Averaged** and **Kept month by month**
+to see which categories went where.
+
+You can copy this year before it ends. Its unfinished months copy only
+what is entered so far, and averages use its finished months. With fewer
+than six finished months, nothing is averaged. Change any amount afterward.
 
 Open a budget again from the **Budget** menu, where each one is listed
 by name.

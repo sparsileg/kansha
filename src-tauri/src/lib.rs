@@ -124,6 +124,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::sample::sample_data_load,
             commands::budget::budget_list,
             commands::budget::budget_actual_years,
+            commands::budget::budget_blend,
             commands::budget::budget_create,
             commands::budget::budget_copy,
             commands::budget::budget_rename,

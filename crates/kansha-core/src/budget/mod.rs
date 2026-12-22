@@ -11,7 +11,7 @@ mod view;
 pub use period::{GraphAt, GraphPeriod};
 pub(crate) use period::{Ym, add_months};
 pub use service::{
-    copy, copy_month, create, create_year, delete, losing_amounts, rename, set, set_average,
+    blend, copy, copy_month, create, create_year, delete, losing_amounts, rename, set, set_average,
     set_categories, set_period, with_undo,
 };
 pub use view::{
@@ -44,6 +44,32 @@ pub struct Budget {
     pub categories: Vec<CategoryId>,
     /// The years it holds, oldest first.
     pub years: Vec<i32>,
+}
+
+/// Where a new budget's amounts come from (BUD-020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BudgetStart {
+    /// Every month at the category's monthly average over the 12 whole
+    /// months before this one (0 with none), with the categories used
+    /// in the last 12 months.
+    Average,
+    /// Each month at `year`'s actual for the same month, with the
+    /// categories used in it.
+    Actuals { year: i32 },
+    /// As `Actuals`, but a category that runs about the same from month
+    /// to month gets its average over `year`'s finished months.
+    Blend { year: i32 },
+}
+
+/// How [`BudgetStart::Blend`] treats a year's categories.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BlendSplit {
+    pub averaged: Vec<CategoryId>,
+    /// Those with spikes or gaps: each month keeps its actual.
+    pub kept: Vec<CategoryId>,
 }
 
 /// One month's budget for one category. Zero is not stored.

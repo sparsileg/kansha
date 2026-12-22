@@ -1528,8 +1528,16 @@ fn every_report_runs_on_the_sample_book_and_balances() {
     let spec = SampleSpec::around(7, today).unwrap();
     book.write(|tx| sample::generate(tx, &spec)).unwrap();
     // Budget vs. Actual needs one.
-    book.write(|tx| kansha_core::budget::create(tx, today, "Household", today.year(), None))
-        .unwrap();
+    book.write(|tx| {
+        kansha_core::budget::create(
+            tx,
+            today,
+            "Household",
+            today.year(),
+            kansha_core::budget::BudgetStart::Average,
+        )
+    })
+    .unwrap();
     for kind in ReportKind::ALL {
         let mut s = ReportSettings::defaults(*kind);
         s.range.preset = DatePreset::AllDates;

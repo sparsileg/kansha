@@ -2,10 +2,12 @@
   // A budget's name (BUD-020, BUD-040): Create Budget…, Copy this
   // budget…, Edit budget name…. A refused name keeps the dialog open
   // with the reason. Create also asks the budget's year and where its
-  // amounts come from: the average, or a year's actuals.
+  // amounts come from: the average, a year's actuals, or those with the
+  // steady categories averaged.
   import { call, commands } from "../../api";
   import { budgetState } from "../../state/budget.svelte";
   import { listsState } from "../../state/lists.svelte";
+  import type { BlendSplit, BudgetStart, CategoryId } from "../../types/bindings";
   import Modal from "../Modal.svelte";
 
   const naming = budgetState.naming!;
@@ -18,14 +20,35 @@
   // ---- Create Budget… (BUD-020) ----
   const thisYear = Number(listsState.today.slice(0, 4));
   let year = $state(thisYear);
-  let start = $state<"average" | "actuals">("average");
+  let start = $state<BudgetStart["kind"]>("average");
   /** The years with actuals, latest first. */
   let years = $state<number[]>([]);
   /** The year picked by hand; until then, the latest before the
    * budget's own. */
   let picked = $state<number | null>(null);
   const source = $derived(picked ?? years.find((y) => y < year) ?? years[0] ?? null);
-  const copying = $derived(start === "actuals" && source !== null);
+  const copying = $derived(start !== "average" && source !== null);
+  const from = $derived<BudgetStart>(
+    start === "average" || source === null ? { kind: "average" } : { kind: start, year: source },
+  );
+
+  /** The categories a blend of the year averages, and those it keeps. */
+  let split = $state<BlendSplit | null>(null);
+  $effect(() => {
+    split = null;
+    if (from.kind !== "blend") return;
+    let stale = false;
+    call(commands.budgetBlend(from.year)).then(
+      (s) => {
+        if (!stale) split = s;
+      },
+      (err) => {
+        if (!stale) error = err instanceof Error ? err.message : String(err);
+      },
+    );
+    return () => (stale = true);
+  });
+  const names = (ids: CategoryId[]) => ids.map((c) => listsState.categoryPath(c)).sort((a, b) => a.localeCompare(b));
 
   $effect(() => {
     if (naming.mode !== "create") return;
@@ -50,7 +73,7 @@
         const made =
           naming.mode === "copy" && naming.id !== null
             ? await call(commands.budgetCopy(naming.id, name))
-            : await call(commands.budgetCreate(name, year, copying ? source : null));
+            : await call(commands.budgetCreate(name, year, from));
         await budgetState.refresh();
         budgetState.open(made.id, year);
       }
@@ -82,32 +105,44 @@
           <input type="radio" name="start" value="average" bind:group={start} />
           Average of the last 12 months
         </label>
-        <div class="pick">
-          <label class="pick">
-            <input type="radio" name="start" value="actuals" bind:group={start} disabled={!years.length} />
-            Actuals of
-          </label>
-          <select
-            aria-label="Year to copy"
-            disabled={!years.length}
-            value={source}
-            onchange={(e) => {
-              picked = Number(e.currentTarget.value);
-              start = "actuals";
-            }}
-          >
+        <label class="pick">
+          <input type="radio" name="start" value="actuals" bind:group={start} disabled={!years.length} />
+          A year's actuals
+        </label>
+        <label class="pick">
+          <input type="radio" name="start" value="blend" bind:group={start} disabled={!years.length} />
+          A year's actuals, steady categories averaged
+        </label>
+        <label class="pick year">
+          <span>Year to copy</span>
+          <select disabled={!copying} value={source} onchange={(e) => (picked = Number(e.currentTarget.value))}>
             {#each years as y (y)}<option value={y}>{y}</option>{/each}
           </select>
-        </div>
+        </label>
       </fieldset>
       <p class="note">
-        {#if copying}
+        {#if !copying}
+          Every month's budget is the category's average over the last 12 whole months.
+        {:else if start === "blend"}
+          A category that runs about the same from month to month gets its {source} average in every month. One with
+          spikes or gaps keeps what {source} had in each month.
+          {#if source === thisYear}{source} isn't over: averages use its finished months, and the other categories'
+            unfinished months copy only what is entered so far.{/if}
+        {:else}
           Each month's budget is what {source} had in that month, with the categories used in {source}.
           {#if source === thisYear}{source} isn't over: its unfinished months copy only what is entered so far.{/if}
-        {:else}
-          Every month's budget is the category's average over the last 12 whole months.
         {/if}
       </p>
+      {#if split}
+        {#each [{ label: "Averaged", ids: split.averaged }, { label: "Kept month by month", ids: split.kept }] as part (part.label)}
+          <details>
+            <summary>{part.label}: {part.ids.length}</summary>
+            <ul>
+              {#each names(part.ids) as n (n)}<li>{n}</li>{/each}
+            </ul>
+          </details>
+        {/each}
+      {/if}
     {/if}
     {#if error}<p class="err" role="alert">⚠ {error}</p>{/if}
     <div class="buttons">
@@ -144,9 +179,17 @@
     gap: 0.4rem;
     align-items: center;
   }
+  .year {
+    margin-left: 1.6rem;
+  }
+  details ul {
+    margin: 0.2rem 0 0;
+    max-height: 9rem;
+    overflow-y: auto;
+  }
   .note {
     margin: 0;
-    max-width: 24rem;
+    max-width: 30rem;
     opacity: 0.85;
   }
   .err {

@@ -356,11 +356,10 @@ export const commands = {
 	 *  (BUD-020).
 	 */
 	budgetActualYears: () => typedError<number[], IpcError>(__TAURI_INVOKE("budget_actual_years")),
-	/**
-	 *  Create Budget… (BUD-020) for `year`: from `actuals_of`'s actuals,
-	 *  month by month, or the last 12 months' average.
-	 */
-	budgetCreate: (name: string, year: number, actualsOf: number | null) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name, year, actualsOf })),
+	/**  Which of `year`'s categories a blend averages (BUD-020). */
+	budgetBlend: (year: number) => typedError<BlendSplit, IpcError>(__TAURI_INVOKE("budget_blend", { year })),
+	/**  Create Budget… (BUD-020) for `year`, its amounts from `start`. */
+	budgetCreate: (name: string, year: number, start: BudgetStart) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name, year, start })),
 	/**  Copy this budget… (BUD-040). */
 	budgetCopy: (id: BudgetId, name: string) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_copy", { id, name })),
 	/**  Edit budget name… (BUD-040). */
@@ -1467,6 +1466,13 @@ export type Bar = {
 
 export type BatchStatus = "staged" | "committed" | "rolled_back";
 
+/**  How [`BudgetStart::Blend`] treats a year's categories. */
+export type BlendSplit = {
+	averaged: CategoryId[],
+	/**  Those with spikes or gaps: each month keeps its actual. */
+	kept: CategoryId[],
+};
+
 /**  What is on disk (SECU-080, SECU-090). */
 export type BookState = 
 /**  No database: first-run setup (create or restore). */
@@ -1531,6 +1537,25 @@ export type BudgetFigures = {
 
 /**  Row ID of a budget. */
 export type BudgetId = number;
+
+/**  Where a new budget's amounts come from (BUD-020). */
+export type BudgetStart = 
+/**
+ *  Every month at the category's monthly average over the 12 whole
+ *  months before this one (0 with none), with the categories used
+ *  in the last 12 months.
+ */
+{ kind: "average" } | 
+/**
+ *  Each month at `year`'s actual for the same month, with the
+ *  categories used in it.
+ */
+{ kind: "actuals"; year: number } | 
+/**
+ *  As `Actuals`, but a category that runs about the same from month
+ *  to month gets its average over `year`'s finished months.
+ */
+{ kind: "blend"; year: number };
 
 /**
  *  A register transaction on the calendar (CAL-020): one per transaction

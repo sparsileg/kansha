@@ -124,7 +124,15 @@ fn budget_rows(fx: &mut Fx, cats: &[CategoryId]) -> (BudgetId, Vec<AnnualRow>) {
     let today = fx.book.clock().today();
     let id = fx
         .book
-        .write(|tx| budget::create(tx, today, "Home", today.year(), None))
+        .write(|tx| {
+            budget::create(
+                tx,
+                today,
+                "Home",
+                today.year(),
+                budget::BudgetStart::Average,
+            )
+        })
         .unwrap()
         .id;
     fx.book
@@ -304,7 +312,15 @@ fn only_what_leaves_a_retirement_accounts_linked_cash_is_income() {
         .id;
     let today = book.clock().today();
     let id = book
-        .write(|tx| budget::create(tx, today, "Home", today.year(), None))
+        .write(|tx| {
+            budget::create(
+                tx,
+                today,
+                "Home",
+                today.year(),
+                budget::BudgetStart::Average,
+            )
+        })
         .unwrap()
         .id;
     book.write(|tx| budget::set_categories(tx, id, &[dist]))

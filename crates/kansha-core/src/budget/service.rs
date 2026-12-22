@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{Days, Months};
+use chrono::Days;
 
 use super::period::{self, GraphAt, GraphPeriod};
-use super::{Budget, BudgetCell, BudgetId, CopyScope};
+use super::{BlendSplit, Budget, BudgetCell, BudgetId, BudgetStart, CopyScope};
 use crate::categories::{CategoryId, CategoryKind, SystemCategory};
 use crate::date::Date;
 use crate::error::{Error, Result};
@@ -23,9 +23,10 @@ pub(super) fn usual(kind: CategoryKind, amount: Money) -> Result<Money> {
     }
 }
 
-/// A year's total ÷ 12, whole dollars, half-even (BUD-020).
-fn monthly_average(total: Money) -> Result<Money> {
-    let avg = total.to_decimal() / rust_decimal::Decimal::from(12);
+/// The total of `months` months ÷ their number, whole dollars, half-even
+/// (BUD-020).
+fn average(total: Money, months: usize) -> Result<Money> {
+    let avg = total.to_decimal() / rust_decimal::Decimal::from(months);
     Money::from_decimal(avg)?.round_to_dollars()
 }
 
@@ -40,7 +41,7 @@ fn average_window(year: i32, month: u32, today: Date) -> Result<(Date, Date)> {
         .map(Date::from_naive)
         .ok_or(Error::Overflow("budget dates"))?;
     let from = first
-        .checked_sub_months(Months::new(12))
+        .checked_sub_months(chrono::Months::new(12))
         .map(Date::from_naive)
         .ok_or(Error::Overflow("budget dates"))?;
     Ok((from, to))
@@ -63,19 +64,102 @@ fn totals(
 /// How far ahead Create Budget… goes: this year and the next two.
 const YEARS_AHEAD: i32 = 2;
 
+/// The fewest finished months that tell a steady category from a spiky
+/// one (BUD-020).
+const BLEND_MONTHS: usize = 6;
+
+/// A category's actuals by month, January first, in usual sign.
+type YearMonths = [i64; 12];
+
+/// The income and expense categories used in `year` and their actuals.
+/// Balance Adjustment fixes the books, not spending: never picked.
+fn year_actuals(
+    conn: &rusqlite::Connection,
+    today: Date,
+    year: i32,
+) -> Result<BTreeMap<CategoryId, YearMonths>> {
+    if year > today.year() {
+        return Err(Error::Invalid(format!("{year} has no actuals yet")));
+    }
+    let picked = pickable(conn)?;
+    let (first, last) = (Date::from_ymd(year, 1, 1)?, Date::from_ymd(year, 12, 31)?);
+    let mut out: BTreeMap<CategoryId, YearMonths> = BTreeMap::new();
+    for ((c, _, month), total) in budget_actuals(conn, first, last)? {
+        let Some(kind) = picked.get(&c) else { continue };
+        let row = out.entry(c).or_insert([0; 12]);
+        if let Some(cell) = row.get_mut(month as usize - 1) {
+            *cell = usual(*kind, total)?.cents();
+        }
+    }
+    Ok(out)
+}
+
+/// The kind of each category a new budget may pick.
+fn pickable(conn: &rusqlite::Connection) -> Result<BTreeMap<CategoryId, CategoryKind>> {
+    Ok(categories::list(conn)?
+        .into_iter()
+        .filter(|c| c.system != Some(SystemCategory::BalanceAdjustment))
+        .map(|c| (c.id, c.fields.kind))
+        .collect())
+}
+
+/// How many months of `year` are over.
+fn finished(today: Date, year: i32) -> usize {
+    if year < today.year() {
+        12
+    } else {
+        today.month() as usize - 1
+    }
+}
+
+/// Whether `months` run about the same (BUD-020): none is more than
+/// two and a half times the typical month (the median), in either
+/// direction, and at least three in four are half of it or more. That
+/// leaves room for a bill paid late, two in one month and none in
+/// another, and for uneven shopping.
+fn steady(months: &[i64]) -> bool {
+    if months.len() < BLEND_MONTHS {
+        return false;
+    }
+    let mut sorted: Vec<i128> = months.iter().map(|m| i128::from(*m)).collect();
+    sorted.sort_unstable();
+    let n = sorted.len();
+    // Twice the median, so an even count needs no halves.
+    let twice = sorted[(n - 1) / 2] + sorted[n / 2];
+    let toward = twice.signum();
+    twice != 0
+        && sorted.iter().all(|m| m.abs() * 4 <= twice.abs() * 5)
+        && sorted
+            .iter()
+            .filter(|m| **m * toward * 4 >= twice.abs())
+            .count()
+            * 4
+            >= n * 3
+}
+
+/// Which categories [`BudgetStart::Blend`] of `year` averages, and which
+/// keep their own months.
+pub fn blend(conn: &rusqlite::Connection, today: Date, year: i32) -> Result<BlendSplit> {
+    let done = finished(today, year);
+    let (averaged, kept): (Vec<_>, Vec<_>) = year_actuals(conn, today, year)?
+        .into_iter()
+        .partition(|(_, months)| steady(&months[..done]));
+    let ids = |v: Vec<(CategoryId, YearMonths)>| v.into_iter().map(|(c, _)| c).collect();
+    Ok(BlendSplit {
+        averaged: ids(averaged),
+        kept: ids(kept),
+    })
+}
+
 /// Create Budget… (BUD-020) for `year`: this one or either of the next
-/// two. With `actuals_of`, each month at that year's actual for the
-/// same month, whole dollars, with the categories used in that year.
-/// Without, every month at the category's monthly average over the 12
-/// whole months before this one (0 with none), with the categories used
-/// in the last 12 months. Balance Adjustment is left out; it can be
-/// added by hand.
+/// two, its amounts as `start` has them, in whole dollars. Balance
+/// Adjustment is left out; it can be added by hand.
 pub fn create(
     tx: &Tx<'_>,
     today: Date,
     name: &str,
     year: i32,
-    actuals_of: Option<i32>,
+    start: BudgetStart,
 ) -> Result<Budget> {
     if !(today.year()..=today.year() + YEARS_AHEAD).contains(&year) {
         return Err(Error::Invalid(format!(
@@ -85,62 +169,57 @@ pub fn create(
         )));
     }
     let conn = tx.conn();
-    let all = categories::list(conn)?;
-    let kinds: BTreeMap<CategoryId, CategoryKind> =
-        all.iter().map(|c| (c.id, c.fields.kind)).collect();
-    let kind = |c: &CategoryId| kinds.get(c).copied().unwrap_or(CategoryKind::Expense);
-    // Balance Adjustment fixes the books, not spending: never picked.
-    let adjust: BTreeSet<CategoryId> = all
-        .iter()
-        .filter(|c| c.system == Some(SystemCategory::BalanceAdjustment))
-        .map(|c| c.id)
-        .collect();
-    let mut used: BTreeSet<CategoryId> = BTreeSet::new();
-    let mut cells = Vec::new();
-    if let Some(from) = actuals_of {
-        if from > today.year() {
-            return Err(Error::Invalid(format!("{from} has no actuals yet")));
-        }
-        let (first, last) = (Date::from_ymd(from, 1, 1)?, Date::from_ymd(from, 12, 31)?);
-        for ((category, _, month), total) in budget_actuals(conn, first, last)? {
-            if adjust.contains(&category) {
-                continue;
+    let mut amounts: BTreeMap<CategoryId, [Money; 12]> = BTreeMap::new();
+    match start {
+        BudgetStart::Average => {
+            let picked = pickable(conn)?;
+            let (avg_from, avg_to) = average_window(today.year(), today.month(), today)?;
+            let recent_from = today
+                .naive()
+                .checked_sub_months(chrono::Months::new(12))
+                .and_then(|d| d.checked_add_days(Days::new(1)))
+                .map(Date::from_naive)
+                .ok_or(Error::Overflow("budget dates"))?;
+            let past = totals(conn, avg_from, avg_to)?;
+            for (c, ..) in budget_actuals(conn, recent_from, today)?.into_keys() {
+                let Some(kind) = picked.get(&c) else { continue };
+                let total = usual(*kind, past.get(&c).copied().unwrap_or(Money::ZERO))?;
+                amounts.insert(c, [average(total, 12)?; 12]);
             }
-            used.insert(category);
-            cells.push(BudgetCell {
+        }
+        BudgetStart::Actuals { year: from } | BudgetStart::Blend { year: from } => {
+            let done = finished(today, from);
+            for (c, months) in year_actuals(conn, today, from)? {
+                let over = &months[..done];
+                let row = if matches!(start, BudgetStart::Blend { .. }) && steady(over) {
+                    let total = over
+                        .iter()
+                        .try_fold(0i64, |sum, m| sum.checked_add(*m))
+                        .ok_or(Error::Overflow("budget"))?;
+                    [average(Money::from_cents(total), over.len())?; 12]
+                } else {
+                    let mut row = [Money::ZERO; 12];
+                    for (to, cents) in row.iter_mut().zip(months) {
+                        *to = Money::from_cents(cents).round_to_dollars()?;
+                    }
+                    row
+                };
+                amounts.insert(c, row);
+            }
+        }
+    }
+    let categories: Vec<CategoryId> = amounts.keys().copied().collect();
+    let cells: Vec<BudgetCell> = amounts
+        .into_iter()
+        .flat_map(|(category, row)| {
+            (1..=12).zip(row).map(move |(month, amount)| BudgetCell {
                 year,
                 month,
                 category,
-                amount: usual(kind(&category), total)?.round_to_dollars()?,
-            });
-        }
-    } else {
-        let (avg_from, avg_to) = average_window(today.year(), today.month(), today)?;
-        let recent_from = today
-            .naive()
-            .checked_sub_months(Months::new(12))
-            .and_then(|d| d.checked_add_days(Days::new(1)))
-            .map(Date::from_naive)
-            .ok_or(Error::Overflow("budget dates"))?;
-        used.extend(
-            budget_actuals(conn, recent_from, today)?
-                .into_keys()
-                .map(|(c, ..)| c)
-                .filter(|c| !adjust.contains(c)),
-        );
-        let past = totals(conn, avg_from, avg_to)?;
-        for c in &used {
-            let total = usual(kind(c), past.get(c).copied().unwrap_or(Money::ZERO))?;
-            let amount = monthly_average(total)?;
-            cells.extend((1..=12).map(|month| BudgetCell {
-                year,
-                month,
-                category: *c,
                 amount,
-            }));
-        }
-    }
-    let categories: Vec<CategoryId> = used.into_iter().collect();
+            })
+        })
+        .collect();
     repo::insert(tx, name, &categories, &[year], &cells)
 }
 
@@ -170,7 +249,7 @@ pub fn set_average(
         .get(&category)
         .copied()
         .unwrap_or(Money::ZERO);
-    let amount = monthly_average(usual(kind, total)?)?;
+    let amount = average(usual(kind, total)?, 12)?;
     set(tx, id, category, year, month, amount)?;
     Ok(amount)
 }
@@ -410,10 +489,10 @@ mod tests {
 
     #[test]
     fn the_monthly_average_rounds_half_even_to_dollars() {
-        assert_eq!(monthly_average(m("1200")).unwrap(), m("100"));
+        assert_eq!(average(m("1200"), 12).unwrap(), m("100"));
         // 30 ÷ 12 = 2.50 → 2; 42 ÷ 12 = 3.50 → 4.
-        assert_eq!(monthly_average(m("30")).unwrap(), m("2"));
-        assert_eq!(monthly_average(m("42")).unwrap(), m("4"));
-        assert_eq!(monthly_average(m("-90")).unwrap(), m("-8"));
+        assert_eq!(average(m("30"), 12).unwrap(), m("2"));
+        assert_eq!(average(m("42"), 12).unwrap(), m("4"));
+        assert_eq!(average(m("-90"), 12).unwrap(), m("-8"));
     }
 }

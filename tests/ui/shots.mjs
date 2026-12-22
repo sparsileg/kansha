@@ -86,7 +86,7 @@ export async function stage(run, today) {
     // For the loan shot: an expense category for the interest. For the
     // budget shot: a budget made from last year's actuals.
     await call('category_create_path', { path: 'Auto:Loan Interest', kind: 'expense' });
-    await call('budget_create', { name: 'Household', year: Number(today.slice(0, 4)), actualsOf: null });
+    await call('budget_create', { name: 'Household', year: Number(today.slice(0, 4)), start: { kind: 'average' } });
 
     // Today's price for each security: the last one known.
     for (const sec of await call('security_list')) {
