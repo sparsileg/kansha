@@ -150,6 +150,7 @@
       await saving;
       await call(commands.budgetCopyMonth(w.budget, w.year, month, scope, category));
       await load();
+      statusState.show("Budget month copied. Edit > Undo puts the amounts back.", "info");
     } catch (e) {
       statusState.show(e instanceof Error ? e.message : String(e), "alert");
     }
@@ -159,6 +160,7 @@
       await saving;
       await call(commands.budgetSetAverage(w.budget, category, w.year, month));
       await load();
+      statusState.show("Budget set from the average. Edit > Undo puts the amount back.", "info");
     } catch (e) {
       statusState.show(e instanceof Error ? e.message : String(e), "alert");
     }

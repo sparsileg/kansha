@@ -984,3 +984,142 @@ fn a_payee_with_a_rule_is_in_use_and_a_merge_moves_the_rule() {
     assert!(payee_rules_repo::get(f.book.conn(), id).is_err());
     clean(&f.book);
 }
+
+// ---------------------------------------------------------------------------
+// Rollback order and the rollback question (MIG-080, #113, #114)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn of_two_downloads_of_one_card_only_the_newer_can_be_rolled_back() {
+    let mut f = fx();
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    let extra = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261105120000[0:GMT]<TRNAMT>-3.00\
+                 <FITID>F4<NAME>KIOSK</STMTTRN>";
+    import(&mut f, &card_qfx(extra), &BankOptions::default()).unwrap();
+    let list = imports::list(f.book.conn()).unwrap();
+    let (newer, older) = (list[0].clone(), list[1].clone());
+    assert!(newer.can_roll_back);
+    assert!(!older.can_roll_back);
+    let n = older.blocked_by.unwrap();
+    assert_eq!(
+        (n.batch, n.account.as_deref()),
+        (newer.id, Some("Sapphire"))
+    );
+    let clock = *f.book.clock();
+    let err = rollback(f.book.db_mut(), &clock, older.id).unwrap_err();
+    assert!(
+        err.to_string().contains(
+            "Roll back Activity.QFX (2026-11-10) first: it imported into Sapphire after this one."
+        ),
+        "{err}"
+    );
+    rollback(f.book.db_mut(), &clock, newer.id).unwrap();
+    rollback(f.book.db_mut(), &clock, older.id).unwrap();
+    assert!(pending(&f).is_empty());
+}
+
+#[test]
+fn the_rollback_check_counts_approved_entries_changed_by_hand() {
+    use kansha_core::import::rollback_check;
+    use kansha_core::ledger::{self, PostingInput, TxnInput};
+    let mut f = fx();
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    let v = pending(&f);
+    set_category(&mut f, &v[0], "Groceries");
+    set_category(&mut f, &v[1], "Streaming");
+    let (done, _) = f
+        .book
+        .write(|tx| review::approve(tx, &[v[0].id, v[1].id]))
+        .unwrap();
+    let batch = imports::list(f.book.conn()).unwrap()[0].id;
+    assert_eq!(rollback_check(f.book.conn(), batch).unwrap().edited, 0);
+
+    let card = f.card;
+    // A cleared mark changed by hand is not an edit.
+    f.book
+        .write(|tx| ledger::set_cleared(tx, done.txns[1], card, Cleared::Unmarked, true))
+        .unwrap();
+    assert_eq!(rollback_check(f.book.conn(), batch).unwrap().edited, 0);
+    // A split typed in the register is.
+    let t = f.book.txn(done.txns[0]).unwrap();
+    let streaming = f.book.find_category("Streaming").unwrap().unwrap();
+    let input = TxnInput {
+        date: t.date,
+        payee: t.payee,
+        check_num: t.check_num.clone(),
+        memo: t.memo.clone(),
+        notes: t.notes.clone(),
+        postings: vec![
+            PostingInput::new(Target::Account(card), m("-42.17")),
+            PostingInput::new(Target::Category(f.groceries), m("40.00")),
+            PostingInput::new(Target::Category(streaming), m("2.17")),
+        ],
+    };
+    f.book
+        .write(|tx| ledger::update(tx, done.txns[0], &input, true))
+        .unwrap();
+    let c = rollback_check(f.book.conn(), batch).unwrap();
+    assert_eq!(c.edited, 1);
+    assert_eq!(c.examples[0].txn, done.txns[0]);
+    assert_eq!(c.examples[0].date, date("2026-11-02"));
+    assert_eq!(c.examples[0].account, "Sapphire");
+    assert!(!c.examples[0].payee.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// A row rejected or deleted by mistake (#116)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn undo_after_reject_puts_the_entry_back_as_waiting() {
+    let mut f = fx();
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    let v = pending(&f);
+    let (_, u) = f.book.write(|tx| review::reject(tx, &[v[1].id])).unwrap();
+    let u = u.expect("reject offers undo");
+    assert_eq!(u.label(), "Reject");
+    assert_eq!(pending(&f).len(), 2);
+    f.book
+        .write(|tx| kansha_core::undo::apply(tx, &u, false))
+        .unwrap();
+    assert_eq!(pending(&f).len(), 3);
+    assert_eq!(
+        repo::get(f.book.conn(), v[1].id).unwrap().status,
+        PendingStatus::Pending
+    );
+    // The next download treats it as waiting, not decided.
+    let p = preview(&f, &card_qfx(""), &BankOptions::default());
+    assert_eq!((p.new, p.in_review, p.seen), (0, 3, 0));
+}
+
+#[test]
+fn a_row_whose_transaction_was_deleted_is_skipped_unless_added_again() {
+    let mut f = fx();
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    let v = pending(&f);
+    set_category(&mut f, &v[0], "groceries");
+    let (done, _) = f.book.write(|tx| review::approve(tx, &[v[0].id])).unwrap();
+    f.book
+        .write(|tx| kansha_core::ledger::delete(tx, done.txns[0], true))
+        .unwrap();
+    // Skipped by default, and said why.
+    let p = preview(&f, &card_qfx(""), &BankOptions::default());
+    let row = &p.statements[0].lines[0];
+    assert_eq!(row.fitid, "F1");
+    assert_eq!(row.fate, RowFate::Deleted);
+    assert_eq!((p.new, p.in_review, p.seen), (0, 2, 1));
+    // Chosen: added to Review entries again, once.
+    let again = choose(&f, "F1", RowChoice::Review);
+    let p = preview(&f, &card_qfx(""), &again);
+    let row = &p.statements[0].lines[0];
+    assert_eq!(row.fate, RowFate::Review);
+    assert!(row.deleted && row.chosen);
+    assert_eq!(import(&mut f, &card_qfx(""), &again).unwrap(), 1);
+    assert_eq!(pending(&f).len(), 3);
+    // Not twice: it now waits in review.
+    let p = preview(&f, &card_qfx(""), &again);
+    assert_eq!((p.new, p.in_review, p.seen), (0, 3, 0));
+    assert_eq!(import(&mut f, &card_qfx(""), &again).unwrap(), 0);
+    assert_eq!(pending(&f).len(), 3);
+    clean(&f.book);
+}

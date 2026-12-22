@@ -225,6 +225,25 @@ pub fn account_by_day(conn: &Connection, account: AccountId) -> Result<Vec<(Date
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// Date and amount of each posting to `account` (cash only, no holding)
+/// dated `from` through `to`: what an import is compared with (#117).
+pub fn cash_postings_between(
+    conn: &Connection,
+    account: AccountId,
+    from: Date,
+    to: Date,
+) -> Result<Vec<(Date, Money)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.txn_date, p.amount FROM posting p JOIN txn t ON t.id = p.txn_id
+         WHERE p.account_id = ?1 AND p.security_id IS NULL
+           AND t.txn_date BETWEEN ?2 AND ?3",
+    )?;
+    let rows = stmt.query_map(rusqlite::params![account, from, to], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 /// Σ postings to `category` dated on or before `as_of`.
 pub fn category_total(
     conn: &Connection,

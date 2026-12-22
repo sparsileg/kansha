@@ -467,9 +467,11 @@ as the account's **Money from / to**.
 
 ::: note
 The import does not change prices. **All imports…** lists each
-import; **Roll back…** removes the newest, across all its accounts, and
+import; **Roll back…** removes one, across all its accounts, and
 puts back the old figures of entries it updated (not if you changed
-one since).
+one since). An older import waits until a newer one into the same
+accounts is rolled back; see
+[Undo an Import](coming-from-quicken.md#undo-an-import).
 :::
 
 ## Prices

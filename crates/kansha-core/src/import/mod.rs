@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-pub use commit::{AccountResult, ImportResult, RollbackResult, rollback};
+pub use commit::{
+    AccountResult, EditedTxn, ImportResult, RollbackCheck, RollbackResult, rollback, rollback_check,
+};
 pub use qif::DateOrder;
 
 use crate::accounts::{AccountId, AccountType};
@@ -146,6 +148,10 @@ pub struct AccountPreview {
     pub choice: AccountChoice,
     /// The account type a new account gets by default.
     pub default_type: AccountType,
+    /// Mapped to an existing account: the file's rows for it whose date
+    /// and amount match an entry already there, each entry counted
+    /// once (#117). Zero otherwise, and for investment accounts' trades.
+    pub overlap: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -275,6 +281,10 @@ impl Staged {
         let file = self.parse(options.date_order);
         let plan = plan::build(conn, &file, options)?;
         let mut preview = plan.preview(&file, &self.file_name);
+        let overlap = plan.overlaps(conn)?;
+        for (a, n) in preview.accounts.iter_mut().zip(overlap) {
+            a.overlap = n;
+        }
         preview.imported_before =
             imports::find_committed_by_sha(conn, &self.sha256)?.and_then(|b| b.committed_at);
         Ok(preview)

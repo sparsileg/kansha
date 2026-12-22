@@ -7,12 +7,12 @@
   import AllImports from "./AllImports.svelte";
   import FileDrop from "./FileDrop.svelte";
   import { dropped } from "./dropped";
-  import { rollbackDone, rollbackQuestion } from "./rollback";
+  import { confirmRollback, rollbackDone } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
   import { call, commands } from "../../api";
   import { displayDate } from "../../format/date";
-  import { formatMoney } from "../../format/money";
+  import { formatCount, formatMoney } from "../../format/money";
   import { confirmState } from "../../state/confirm.svelte";
   import { investState } from "../../state/invest.svelte";
   import { listsState } from "../../state/lists.svelte";
@@ -114,7 +114,17 @@
     });
   }
 
+  /** Rows that look like ones already in the accounts mapped to (#117). */
+  const overlaps = $derived(preview ? preview.accounts.filter((a) => a.choice.kind !== "skip" && a.overlap > 0) : []);
+
   async function run(dryRun: boolean) {
+    if (!dryRun && overlaps.length > 0) {
+      const which = overlaps.map((a) => `${formatCount(a.overlap)} in ${existingName(a)}`).join(", ");
+      const ok = await confirmState.ask(
+        `Some transactions look like ones already in the book (${which}): same date and amount. The import does not skip them, so they would be there twice. Import anyway?`,
+      );
+      if (!ok) return;
+    }
     const r = await work(dryRun ? "Testing…" : "Importing…", () => call(commands.importRun(options, dryRun)));
     if (!r) return;
     result = r;
@@ -122,6 +132,11 @@
       preview = null;
       await Promise.all([listsState.loadAll(), investState.loadSecurities(), scheduleState.changed()]);
     }
+  }
+
+  function existingName(a: AccountPreview): string {
+    const c = a.choice;
+    return c.kind === "existing" ? (listsState.accounts.find((x) => x.id === c.id)?.name ?? "the account") : a.name;
   }
 
   function cancel() {
@@ -217,8 +232,8 @@
   }
 
   async function rollBack(b: ImportBatch) {
-    const ok = await confirmState.ask(rollbackQuestion(b));
-    if (!ok) return;
+    const check = await work("Checking…", () => call(commands.importRollbackCheck(b.id)));
+    if (!check || !(await confirmRollback(b, check))) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     error = null;
@@ -286,7 +301,12 @@
         <tbody>
           {#each preview.accounts as a (a.name)}
             <tr class:off={a.choice.kind === "skip"}>
-              <td>{a.name}{#if !a.defined} <small>(only in transfers)</small>{/if}</td>
+              <td>
+                {a.name}{#if !a.defined} <small>(only in transfers)</small>{/if}
+                {#if a.choice.kind !== "skip" && a.overlap > 0}
+                  <br /><small>⚠ {formatCount(a.overlap)} of its transactions look like ones already in {existingName(a)}</small>
+                {/if}
+              </td>
               <td>{a.qif_type}</td>
               <td class="num">{a.records}</td>
               <td>{range(a.first_date, a.last_date)}</td>

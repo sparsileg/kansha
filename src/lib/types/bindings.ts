@@ -359,6 +359,11 @@ export const commands = {
 	budgetRename: (id: BudgetId, name: string) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_rename", { id, name })),
 	/**  Delete this budget… (BUD-040); transactions are untouched. */
 	budgetDelete: (id: BudgetId) => typedError<null, IpcError>(__TAURI_INVOKE("budget_delete", { id })),
+	/**
+	 *  Before Select categories to budget… saves (#115): the categories
+	 *  it would take off that hold amounts, by path; empty asks nothing.
+	 */
+	budgetCategoriesCheck: (id: BudgetId, categories: CategoryId[]) => typedError<string[], IpcError>(__TAURI_INVOKE("budget_categories_check", { id, categories })),
 	/**  Select categories to budget… (BUD-040). */
 	budgetCategoriesSet: (id: BudgetId, categories: CategoryId[]) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_categories_set", { id, categories })),
 	/**  Add a year (BUD-050): `copy_from`'s amounts, or none. */
@@ -368,6 +373,7 @@ export const commands = {
 	/**
 	 *  A Budget cell's "Set <Month> budget based on average monthly values"
 	 *  (BUD-070): the 12 whole months before it. Returns the amount set.
+	 *  Edit > Undo puts the amount back (#115).
 	 */
 	budgetSetAverage: (id: BudgetId, category: CategoryId, year: number, month: number) => typedError<string, IpcError>(__TAURI_INVOKE("budget_set_average", { id, category, year, month })),
 	/**  A Graph View row's budget for its whole period (BUD-060). */
@@ -377,7 +383,8 @@ export const commands = {
 } | null, amount: string) => typedError<null, IpcError>(__TAURI_INVOKE("budget_set_period", { id, category, period, at, amount })),
 	/**
 	 *  Copy a month's budget across its year (BUD-070): every category's
-	 *  (`category` `None`, the month heading's ▾) or one row's.
+	 *  (`category` `None`, the month heading's ▾) or one row's. Edit > Undo
+	 *  puts back every cell it overwrote (#115).
 	 */
 	budgetCopyMonth: (id: BudgetId, year: number, month: number, scope: CopyScope, category: number | null) => typedError<null, IpcError>(__TAURI_INVOKE("budget_copy_month", { id, year, month, scope, category })),
 	/**  The Annual View of `year` (BUD-070). */
@@ -678,7 +685,10 @@ export const commands = {
 	 *  back (UI-060).
 	 */
 	entriesApprove: (ids: number[]) => typedError<Approved, IpcError>(__TAURI_INVOKE("entries_approve", { ids })),
-	/**  Set entries aside; they never reach the ledger. */
+	/**
+	 *  Set entries aside; they never reach the ledger. Edit > Undo puts
+	 *  them back as waiting (UI-060, #116).
+	 */
 	entriesReject: (ids: number[]) => typedError<null, IpcError>(__TAURI_INVOKE("entries_reject", { ids })),
 	/**
 	 *  File > Export > Names for Phones… (CLI-080): save the book's account
@@ -723,6 +733,11 @@ export const commands = {
 	importBatches: () => typedError<ImportBatch[], IpcError>(__TAURI_INVOKE("import_batches")),
 	/**  Roll a committed import back (MIG-080), after a backup. */
 	importRollback: (batch: number) => typedError<RollbackResult, IpcError>(__TAURI_INVOKE("import_rollback", { batch })),
+	/**
+	 *  What rolling an import back would lose (#113): its transactions
+	 *  changed by hand since.
+	 */
+	importRollbackCheck: (batch: number) => typedError<RollbackCheck, IpcError>(__TAURI_INVOKE("import_rollback_check", { batch })),
 	/**  Choose one or more Vanguard or Fidelity transaction downloads (CSV). */
 	pickVanguardFiles: (start: string | null) => __TAURI_INVOKE<string[]>("pick_vanguard_files", { start }),
 	/**
@@ -960,6 +975,12 @@ export type AccountPreview = {
 	choice: AccountChoice,
 	/**  The account type a new account gets by default. */
 	default_type: AccountType,
+	/**
+	 *  Mapped to an existing account: the file's rows for it whose date
+	 *  and amount match an entry already there, each entry counted
+	 *  once (#117). Zero otherwise, and for investment accounts' trades.
+	 */
+	overlap: number,
 };
 
 /**  One account after the import (MIG-100: compare with Quicken). */
@@ -1349,6 +1370,11 @@ export type BankRowPreview = {
 	update: boolean,
 	/**  It waits in Review entries from an earlier download. */
 	in_review_before: boolean,
+	/**
+	 *  Approved from an earlier download, its transaction since deleted
+	 *  (#116): skipped ([`RowFate::Deleted`]) unless chosen for review.
+	 */
+	deleted: boolean,
 };
 
 /**  One statement of the file. */
@@ -1882,6 +1908,15 @@ export type DroppedFile = {
 	bytes: number[],
 };
 
+/**  One transaction changed by hand since its import. */
+export type EditedTxn = {
+	txn: TxnId,
+	date: string,
+	/**  Empty when none. */
+	payee: string,
+	account: string,
+};
+
 /**  When a schedule stops (REC-030). */
 export type End = { kind: "never" } | 
 /**  Occurrences dated after `date` do not happen. */
@@ -2375,10 +2410,12 @@ export type ImportBatch = {
 	 */
 	card: boolean,
 	/**
-	 *  Committed, and no import committed after it is still in place:
-	 *  only the newest can be rolled back (MIG-080).
+	 *  Committed, and no import committed after it that touches the same
+	 *  accounts is still in place (MIG-080).
 	 */
 	can_roll_back: boolean,
+	/**  The newest such import, when there is one: roll that back first. */
+	blocked_by: RollbackBlocker | null,
 };
 
 /**  Source file format of an import. */
@@ -3764,6 +3801,34 @@ export type RestorePreview_Serialize = {
 	comparison: Comparison,
 };
 
+/**
+ *  A newer import still in place that shares accounts (or a download's
+ *  account id) with an older one, so the older cannot be rolled back
+ *  under it (MIG-080).
+ */
+export type RollbackBlocker = {
+	batch: number,
+	source_file: string,
+	committed_at: string | null,
+	/**
+	 *  An account both imported into; `None` when they share only a
+	 *  download's account id, or the newer one wrote nothing traceable.
+	 */
+	account: string | null,
+};
+
+/**
+ *  What rolling back an import would lose (#113): its transactions
+ *  changed by hand since, a card download's approved entries included.
+ */
+export type RollbackCheck = {
+	batch: number,
+	/**  How many were changed by hand. */
+	edited: number,
+	/**  The first few of them, for the question. */
+	examples: EditedTxn[],
+};
+
 export type RollbackResult = {
 	batch: number,
 	/**  Transactions deleted. */
@@ -3829,6 +3894,11 @@ export type RowFate =
  *  nothing now: left there, not added again.
  */
 "in_review" | 
+/**
+ *  Received before and approved, its transaction since deleted
+ *  (#116): skipped, unless [`RowChoice::Review`] adds it again.
+ */
+"deleted" | 
 /**  Matched to a transaction typed by hand: that one is cleared. */
 "matched" | 
 /**  Added to Review entries. */

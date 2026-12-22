@@ -8,7 +8,7 @@
   import AllImports from "./AllImports.svelte";
   import FileDrop from "./FileDrop.svelte";
   import { dropped } from "./dropped";
-  import { rollbackDone, rollbackQuestion } from "./rollback";
+  import { confirmRollback, rollbackDone } from "./rollback";
   import { SECURITY_TYPES } from "../../invest/securityTypes";
   import Modal from "../Modal.svelte";
   import DatePicker from "../invest/DatePicker.svelte";
@@ -18,7 +18,6 @@
   import { displayDate } from "../../format/date";
   import { formatMoney } from "../../format/money";
   import { formatPrice, formatQuantity } from "../../format/quantity";
-  import { confirmState } from "../../state/confirm.svelte";
   import { investState } from "../../state/invest.svelte";
   import { listsState } from "../../state/lists.svelte";
   import { scheduleState } from "../../state/schedule.svelte";
@@ -278,8 +277,8 @@
   }
 
   async function rollBack(b: ImportBatch) {
-    const ok = await confirmState.ask(rollbackQuestion(b));
-    if (!ok) return;
+    const check = await work("Checking…", () => call(commands.importRollbackCheck(b.id)));
+    if (!check || !(await confirmRollback(b, check))) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     batches = await call(commands.importBatches());

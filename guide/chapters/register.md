@@ -398,13 +398,20 @@ Kansha keeps each row's bank ID, so a download that overlaps the last
 one adds only the new rows. A row still waiting in Review entries is
 not added twice. If you have typed it in the register since, the next
 import matches it and takes it out of Review entries. A row you
-approved, rejected or matched is skipped.
+approved, rejected or matched is skipped. A rejection you undid
+(**Edit > Undo**) makes the row waiting again.
+
+A row you approved and whose transaction you have since deleted shows
+**Imported before, since deleted**. It is skipped unless you choose
+**Add to Review entries again**; it is never added twice.
 
 **All imports…** lists the downloads with the other imports. Rolling
-back the newest one takes its rows out of Review entries, deletes the
-transactions approved from it, and puts back the cleared mark of each
-transaction it matched as it was. An amount it changed to the bank's
-goes back too, unless you changed it again since.
+one back takes its rows out of Review entries, deletes the
+transactions approved from it, with the categories and splits you
+chose for them, and puts back the cleared mark of each transaction it
+matched as it was. An amount it changed to the bank's goes back too,
+unless you changed it again since. Of two downloads of the same card,
+roll back the newer first.
 
 ::: {.note title="Card downloads only"}
 Checking and savings downloads are not currently planned. A file that

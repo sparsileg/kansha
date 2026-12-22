@@ -258,6 +258,8 @@ export async function undoLast(): Promise<void> {
   } catch (e) {
     statusState.show(e instanceof Error ? e.message : String(e), "alert");
   }
+  // An undone budget change (#115): open budget windows reload.
+  budgetState.version++;
   await Promise.all([
     scheduleState.changed(),
     investState.accountId !== null ? investState.refresh() : listsState.loadBalances(),

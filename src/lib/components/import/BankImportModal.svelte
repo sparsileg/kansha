@@ -10,13 +10,12 @@
   import AllImports from "./AllImports.svelte";
   import FileDrop from "./FileDrop.svelte";
   import { dropped } from "./dropped";
-  import { rollbackDone, rollbackQuestion } from "./rollback";
+  import { confirmRollback, rollbackDone } from "./rollback";
   import Modal from "../Modal.svelte";
   import { call, commands } from "../../api";
   import { displayDate } from "../../format/date";
   import { formatCount, formatMoney } from "../../format/money";
   import { openReconcile } from "../../shell/nav";
-  import { confirmState } from "../../state/confirm.svelte";
   import { entriesState } from "../../state/entries.svelte";
   import { listsState } from "../../state/lists.svelte";
   import { reconcileState } from "../../state/reconcile.svelte";
@@ -119,7 +118,7 @@
   // A row's fate: "review", "t:<id>" to match that transaction, or
   // "u:<id>" to match it and change its amount to the bank's (#107).
   const fateValue = (r: BankRowPreview) =>
-    r.fate === "matched" && r.txn ? `${r.update ? "u" : "t"}:${r.txn.txn}` : "review";
+    r.fate === "matched" && r.txn ? `${r.update ? "u" : "t"}:${r.txn.txn}` : r.fate === "deleted" ? "skip" : "review";
   // A near match whose amount may change: not split, not reconciled.
   const updatable = (t: MatchEntry) => !t.split && !t.reconciled;
 
@@ -128,7 +127,10 @@
     options.rows[s.key] ??= {};
     const mine = options.rows[s.key];
     const id = Number(v.slice(2));
-    mine[r.fitid] = v === "review" ? "review" : v.startsWith("u:") ? { update: id } : { match: id };
+    // "skip": a row imported before, its transaction since deleted, is
+    // left out again (#116).
+    if (v === "skip") delete mine[r.fitid];
+    else mine[r.fitid] = v === "review" ? "review" : v.startsWith("u:") ? { update: id } : { match: id };
     await work("Checking…", async () => {
       preview = await call(commands.bankPreview(options));
     });
@@ -183,8 +185,8 @@
   }
 
   async function rollBack(b: ImportBatch) {
-    const ok = await confirmState.ask(rollbackQuestion(b));
-    if (!ok) return;
+    const check = await work("Checking…", () => call(commands.importRollbackCheck(b.id)));
+    if (!check || !(await confirmRollback(b, check))) return;
     const r = await work("Rolling back…", () => call(commands.importRollback(b.id)));
     if (!r) return;
     batches = await call(commands.importBatches());
@@ -320,7 +322,18 @@
                 <td>{r.name}</td>
                 <td class="num">{formatMoney(r.amount)}</td>
                 <td>
-                  {#if r.candidates.length || r.near.length}
+                  {#if r.deleted}
+                    <select
+                      aria-label={`What happens to ${r.name} of ${displayDate(r.date)}`}
+                      value={fateValue(r)}
+                      disabled={busy !== null}
+                      onchange={(e) => void setFate(s, r, e.currentTarget.value)}
+                    >
+                      <option value="skip">Skip</option>
+                      <option value="review">Add to Review entries again</option>
+                    </select>
+                    <br /><small>Imported before, since deleted</small>
+                  {:else if r.candidates.length || r.near.length}
                     <select
                       aria-label={`What happens to ${r.name} of ${displayDate(r.date)}`}
                       value={fateValue(r)}

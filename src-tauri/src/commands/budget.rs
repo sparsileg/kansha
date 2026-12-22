@@ -47,6 +47,18 @@ pub fn budget_delete(state: State<'_, AppState>, id: BudgetId) -> CmdResult<()> 
     state.write(|tx| budget::delete(tx, id))
 }
 
+/// Before Select categories to budget… saves (#115): the categories
+/// it would take off that hold amounts, by path; empty asks nothing.
+#[tauri::command]
+#[specta::specta]
+pub fn budget_categories_check(
+    state: State<'_, AppState>,
+    id: BudgetId,
+    categories: Vec<CategoryId>,
+) -> CmdResult<Vec<String>> {
+    state.read(|db, _| budget::losing_amounts(db.conn(), id, &categories))
+}
+
 /// Select categories to budget… (BUD-040).
 #[tauri::command]
 #[specta::specta]
@@ -86,6 +98,7 @@ pub fn budget_set(
 
 /// A Budget cell's "Set <Month> budget based on average monthly values"
 /// (BUD-070): the 12 whole months before it. Returns the amount set.
+/// Edit > Undo puts the amount back (#115).
 #[tauri::command]
 #[specta::specta]
 pub fn budget_set_average(
@@ -96,7 +109,11 @@ pub fn budget_set_average(
     month: u32,
 ) -> CmdResult<Money> {
     let today = state.clock().today();
-    state.write(|tx| budget::set_average(tx, today, id, category, year, month))
+    state.write_with_undo(|tx| {
+        budget::with_undo(tx, id, year, "Set budget from average", |tx| {
+            budget::set_average(tx, today, id, category, year, month)
+        })
+    })
 }
 
 /// A Graph View row's budget for its whole period (BUD-060).
@@ -115,7 +132,8 @@ pub fn budget_set_period(
 }
 
 /// Copy a month's budget across its year (BUD-070): every category's
-/// (`category` `None`, the month heading's ▾) or one row's.
+/// (`category` `None`, the month heading's ▾) or one row's. Edit > Undo
+/// puts back every cell it overwrote (#115).
 #[tauri::command]
 #[specta::specta]
 pub fn budget_copy_month(
@@ -126,7 +144,11 @@ pub fn budget_copy_month(
     scope: CopyScope,
     category: Option<CategoryId>,
 ) -> CmdResult<()> {
-    state.write(|tx| budget::copy_month(tx, id, year, month, scope, category))
+    state.write_with_undo(|tx| {
+        budget::with_undo(tx, id, year, "Copy budget month", |tx| {
+            budget::copy_month(tx, id, year, month, scope, category)
+        })
+    })
 }
 
 /// The Annual View of `year` (BUD-070).

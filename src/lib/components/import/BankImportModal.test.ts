@@ -52,6 +52,23 @@ function preview(o?: BankOptions): BankPreview {
                   chosen: o?.rows?.[KEY]?.["F1"] !== undefined,
                   update,
                   in_review_before: false,
+                  deleted: false,
+                },
+                {
+                  // Approved before, its transaction since deleted (#116).
+                  fitid: "F9",
+                  date: "2026-11-03",
+                  name: "BOOKSTORE",
+                  amount: "-12.00",
+                  fate: o?.rows?.[KEY]?.["F9"] === "review" ? "review" : "deleted",
+                  txn: null,
+                  candidates: [],
+                  several: false,
+                  near: [],
+                  chosen: o?.rows?.[KEY]?.["F9"] !== undefined,
+                  update: false,
+                  in_review_before: false,
+                  deleted: true,
                 },
               ],
         unmatched: account === null ? [] : [MISSING],
@@ -203,5 +220,23 @@ describe("Import a card download (MIG-207)", () => {
     expect(reconcileState.offer).toEqual({ account: 5, statement_date: "2026-11-30", statement_balance: "512.40", in_review: 23 });
     expect(openReconcile).toHaveBeenCalledWith(5);
     expect(onclose).toHaveBeenCalled();
+  });
+
+  it("a row imported before, since deleted, is skipped unless added again (#116)", async () => {
+    render(BankImportModal, { onclose: vi.fn() });
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+    await screen.findByText("Citi.OFX");
+    await fireEvent.change(screen.getByLabelText("Import account ending 5652 into"), { target: { value: "5" } });
+    const fate = (await screen.findByLabelText(/What happens to BOOKSTORE/)) as HTMLSelectElement;
+    expect(fate.value).toBe("skip");
+    expect(screen.getByText("Imported before, since deleted")).toBeTruthy();
+    expect(Array.from(fate.options).map((x) => x.textContent)).toEqual(["Skip", "Add to Review entries again"]);
+    await fireEvent.change(fate, { target: { value: "review" } });
+    await vi.waitFor(() => expect((screen.getByLabelText(/What happens to BOOKSTORE/) as HTMLSelectElement).value).toBe("review"));
+    await fireEvent.change(screen.getByLabelText(/What happens to BOOKSTORE/), { target: { value: "skip" } });
+    await vi.waitFor(() => expect((screen.getByLabelText(/What happens to BOOKSTORE/) as HTMLSelectElement).value).toBe("skip"));
+    await fireEvent.click(screen.getByRole("button", { name: /^Import:/ }));
+    await vi.waitFor(() => expect(calls.options.length).toBe(1));
+    expect(calls.options[0].rows?.[KEY]?.["F9"]).toBeUndefined();
   });
 });

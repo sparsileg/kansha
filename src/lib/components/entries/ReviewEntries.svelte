@@ -104,6 +104,7 @@
       await call(commands.entriesReject([v.id]));
       error = null;
       await entriesState.load();
+      statusState.show(`Rejected ${what}. Edit > Undo brings it back.`);
       await focusNext();
     } catch (e) {
       fail(e);

@@ -161,8 +161,8 @@ the register: the list waits in the dock at the bottom. Click
 it back. Save an edit before you leave it; an unsaved edit is
 dropped.
 
-**Undo** takes back an approval: the transaction goes and the entry
-is back in the list.
+**Undo** takes back an approval or a rejection: the transaction goes,
+or the rejected entry comes back, and the entry is back in the list.
 
 Each entry has an ID, so a file sent twice adds nothing the second
 time.

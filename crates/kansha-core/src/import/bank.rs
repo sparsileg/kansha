@@ -107,6 +107,9 @@ pub enum RowFate {
     /// Received before and still waiting in Review entries, matching
     /// nothing now: left there, not added again.
     InReview,
+    /// Received before and approved, its transaction since deleted
+    /// (#116): skipped, unless [`RowChoice::Review`] adds it again.
+    Deleted,
     /// Matched to a transaction typed by hand: that one is cleared.
     Matched,
     /// Added to Review entries.
@@ -158,6 +161,13 @@ pub struct BankRowPreview {
     pub update: bool,
     /// It waits in Review entries from an earlier download.
     pub in_review_before: bool,
+    /// Approved from an earlier download, its transaction since deleted
+    /// (#116): skipped ([`RowFate::Deleted`]) unless chosen for review.
+    pub deleted: bool,
+    /// That earlier entry, when chosen for review: it gives up the row.
+    #[serde(skip)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub again: Option<i64>,
     /// Its entry still waiting in review from an earlier download.
     #[serde(skip)]
     #[cfg_attr(feature = "specta", specta(skip))]
@@ -426,7 +436,7 @@ impl BankFile {
             let count = |f: &dyn Fn(&BankRowPreview) -> bool| {
                 i64::try_from(lines.iter().filter(|l| f(l)).count()).unwrap_or(i64::MAX)
             };
-            let seen = count(&|l| l.fate == RowFate::Seen);
+            let seen = count(&|l| matches!(l.fate, RowFate::Seen | RowFate::Deleted));
             let in_review = count(&|l| l.fate == RowFate::InReview);
             let new = count(&|l| l.fate == RowFate::Review);
             let matched = count(&|l| l.fate == RowFate::Matched);
@@ -552,8 +562,13 @@ impl BankFile {
                 for (i, l) in rows {
                     let Some(t) = s.txns.get(i) else { continue };
                     let line = i64::try_from(first + i + 1).unwrap_or(i64::MAX);
-                    if matches!(l.fate, RowFate::Seen | RowFate::InReview) {
+                    if matches!(l.fate, RowFate::Seen | RowFate::InReview | RowFate::Deleted) {
                         continue;
+                    }
+                    // Added again (#116): the earlier entry gives up
+                    // the row, so it is held once.
+                    if let Some(id) = l.again {
+                        repo::release_bank_row(tx, id)?;
                     }
                     let amount = t
                         .amount
@@ -814,14 +829,16 @@ fn plan(
         if t.amount.is_zero() {
             continue;
         }
-        let (seen, waiting) = if here.insert(fitid.clone()) {
+        let again = choices.and_then(|c| c.get(&fitid)) == Some(&RowChoice::Review);
+        let (seen, waiting, deleted) = if here.insert(fitid.clone()) {
             match repo::bank_row_entry(conn, key, &fitid)? {
-                None => (false, None),
-                Some((id, PendingStatus::Pending)) => (false, Some(id)),
-                Some(_) => (true, None),
+                None => (false, None, None),
+                Some((id, PendingStatus::Pending, _)) => (false, Some(id), None),
+                Some((id, PendingStatus::Approved, None)) => (!again, None, Some(id)),
+                Some(_) => (true, None, None),
             }
         } else {
-            (true, None)
+            (true, None, None)
         };
         rows.push((
             i,
@@ -830,7 +847,11 @@ fn plan(
                 date: t.date,
                 name: t.name.trim().to_string(),
                 amount: t.amount,
-                fate: if seen { RowFate::Seen } else { RowFate::Review },
+                fate: match (seen, deleted) {
+                    (true, Some(_)) => RowFate::Deleted,
+                    (true, None) => RowFate::Seen,
+                    (false, _) => RowFate::Review,
+                },
                 txn: None,
                 candidates: Vec::new(),
                 several: false,
@@ -839,11 +860,13 @@ fn plan(
                 update: false,
                 in_review_before: waiting.is_some(),
                 waiting,
+                deleted: deleted.is_some(),
+                again: deleted.filter(|_| !seen),
             },
         ));
     }
     let open: Vec<usize> = (0..rows.len())
-        .filter(|&r| rows[r].1.fate != RowFate::Seen)
+        .filter(|&r| !matches!(rows[r].1.fate, RowFate::Seen | RowFate::Deleted))
         .collect();
     let window = Days::new(days);
     let first = open.iter().map(|&r| rows[r].1.date).min();

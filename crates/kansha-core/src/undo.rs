@@ -9,6 +9,12 @@
 //! rows back exactly as they were (same IDs, links, and lots) and records
 //! the reversal in the audit log, like any change.
 //!
+//! Two changes that touch no transaction are undone the same way:
+//! rejecting reviewed entries (#116), which puts them back as waiting,
+//! and a budget change that fills many cells at once, copy month or set
+//! based on average (#115), which puts back every cell it could have
+//! changed, zeros included.
+//!
 //! An undo is only good while nothing else has changed: no audit entry
 //! since, and the transaction's rows still as the change left them.
 //! Otherwise it is refused, so it can never undo more than it says.
@@ -20,16 +26,19 @@
 //! Undoing a change to a reconciled transaction asks for
 //! confirmation (TXN-050).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
 
+use crate::budget::{BudgetCell, BudgetId};
 use crate::categories::{CategoryId, PayeeId, TagId};
 use crate::error::{Error, Result};
 use crate::ledger::TxnId;
 use crate::persistence::audit::{self, AuditAction, AuditEntity};
 use crate::persistence::undo::{self as rows, TxnRows};
-use crate::persistence::{Tx, categories, invest as inv_repo, ledger as ledger_repo, payees, tags};
+use crate::persistence::{
+    Tx, budgets, categories, invest as inv_repo, ledger as ledger_repo, payees, tags,
+};
 
 /// A transaction's state before a change.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,12 +62,16 @@ impl Before {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Undo {
     label: String,
-    /// At least one; the first is the one [`Undo::txn`] names.
+    /// The first is the one [`Undo::txn`] names; none for a change to
+    /// reviewed entries or a budget only.
     items: Vec<Item>,
     /// In the order they were made.
     created: Vec<Created>,
-    /// Entries the change approved (CLI-040): pending again on undo.
+    /// Entries the change approved (CLI-040) or rejected (#116):
+    /// pending again on undo.
     pending: Vec<i64>,
+    /// A budget's cells as they were (#115): set back on undo.
+    budget: Option<(BudgetId, Vec<BudgetCell>)>,
     mark: i64,
 }
 
@@ -192,6 +205,7 @@ pub fn after_many(
         items,
         created: Vec::new(),
         pending: Vec::new(),
+        budget: None,
         mark: rows::audit_mark(conn)?,
     }))
 }
@@ -213,6 +227,76 @@ pub fn created_txns(conn: &Connection, txns: &[TxnId], label: &str) -> Result<Op
         })
         .collect();
     after_many(conn, befores, label)
+}
+
+/// Reviewed entries were rejected (#116): undoing puts them back as
+/// waiting. `None` for none.
+pub fn rejected(conn: &Connection, entries: &[i64], label: &str) -> Result<Option<Undo>> {
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Undo {
+        label: label.to_string(),
+        items: Vec::new(),
+        created: Vec::new(),
+        pending: entries.to_vec(),
+        budget: None,
+        mark: rows::audit_mark(conn)?,
+    }))
+}
+
+/// A budget's `year` as it stands, before a change to its cells (#115).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BudgetBefore {
+    id: BudgetId,
+    cells: Vec<BudgetCell>,
+    mark: i64,
+}
+
+/// Take before changing budget `id`'s cells in `year`: every category's
+/// twelve months, zeros included.
+pub fn budget_before(conn: &Connection, id: BudgetId, year: i32) -> Result<BudgetBefore> {
+    let budget = budgets::get(conn, id)?;
+    let now: HashMap<(u32, CategoryId), crate::money::Money> =
+        budgets::cells(conn, id, Some((year, year)))?
+            .into_iter()
+            .map(|c| ((c.month, c.category), c.amount))
+            .collect();
+    let mut cells = Vec::new();
+    for month in 1..=12u32 {
+        for &category in &budget.categories {
+            cells.push(BudgetCell {
+                year,
+                month,
+                category,
+                amount: now
+                    .get(&(month, category))
+                    .copied()
+                    .unwrap_or(crate::money::Money::ZERO),
+            });
+        }
+    }
+    Ok(BudgetBefore {
+        id,
+        cells,
+        mark: rows::audit_mark(conn)?,
+    })
+}
+
+/// [`after`] for a budget change: `None` when it changed nothing.
+pub fn budget_after(conn: &Connection, before: BudgetBefore, label: &str) -> Result<Option<Undo>> {
+    let mark = rows::audit_mark(conn)?;
+    if mark == before.mark {
+        return Ok(None);
+    }
+    Ok(Some(Undo {
+        label: label.to_string(),
+        items: Vec::new(),
+        created: Vec::new(),
+        pending: Vec::new(),
+        budget: Some((before.id, before.cells)),
+        mark,
+    }))
 }
 
 /// Nothing has changed since: `u` can still be applied.
@@ -262,6 +346,9 @@ pub fn apply(tx: &Tx<'_>, u: &Undo, confirmed: bool) -> Result<()> {
         restore_one(tx, i)?;
     }
     crate::entries::review::unapprove(tx, &u.pending)?;
+    if let Some((id, cells)) = &u.budget {
+        budgets::set_cells(tx, *id, cells)?;
+    }
     // Nothing uses them now: the transactions are back as they were and
     // nothing else has changed since. A child category goes before its
     // parent.

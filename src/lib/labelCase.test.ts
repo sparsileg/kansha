@@ -35,6 +35,7 @@ const NAMES = new Set([
   "Import: matched, to Review entries",
   "Leave in Review entries",
   "Add to Review entries",
+  "Add to Review entries again", // a deleted row (#116)
 ]);
 
 // Labels in these files are Title Case on purpose, as in Quicken.

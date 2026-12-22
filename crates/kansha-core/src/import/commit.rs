@@ -573,7 +573,139 @@ pub struct RollbackResult {
     pub matched: i64,
 }
 
-/// Remove the newest committed import: its transactions (newest first, so each
+/// What rolling back an import would lose (#113): its transactions
+/// changed by hand since, a card download's approved entries included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct RollbackCheck {
+    pub batch: i64,
+    /// How many were changed by hand.
+    pub edited: i64,
+    /// The first few of them, for the question.
+    pub examples: Vec<EditedTxn>,
+}
+
+/// One transaction changed by hand since its import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct EditedTxn {
+    pub txn: TxnId,
+    pub date: crate::date::Date,
+    /// Empty when none.
+    pub payee: String,
+    pub account: String,
+}
+
+/// Examples the rollback question lists at most.
+const EDITED_EXAMPLES: usize = 5;
+
+/// The import's transactions changed by hand since it wrote them
+/// (#113). A change by a later import or by the rollback itself does
+/// not count, nor one that only set the cleared status or was undone
+/// again. A change that cannot be read counts.
+pub fn rollback_check(conn: &rusqlite::Connection, batch: i64) -> Result<RollbackCheck> {
+    imports::get(conn, batch)?;
+    let mut out = RollbackCheck {
+        batch,
+        edited: 0,
+        examples: Vec::new(),
+    };
+    for (id, before, after) in imports::hand_edits(conn, batch)? {
+        if !changed(before.as_deref(), after.as_deref()) {
+            continue;
+        }
+        out.edited += 1;
+        if out.examples.len() < EDITED_EXAMPLES {
+            let (date, payee, account) = imports::txn_label(conn, id)?;
+            out.examples.push(EditedTxn {
+                txn: id,
+                date,
+                payee,
+                account,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Do two audit copies of a transaction differ in what was typed? An
+/// investment entry is compared as its input, any other as its fields
+/// and postings without cleared status or ids.
+fn changed(before: Option<&str>, after: Option<&str>) -> bool {
+    let (Some(before), Some(after)) = (before, after) else {
+        return true;
+    };
+    let inv = |s: &str| serde_json::from_str::<invest::InvTxn>(s).ok();
+    if let (Some(b), Some(a)) = (inv(before), inv(after)) {
+        return b.to_input() != a.to_input() || typed(&b.txn) != typed(&a.txn);
+    }
+    let txn = |s: &str| serde_json::from_str::<ledger::Txn>(s).ok();
+    match (txn(before), txn(after)) {
+        (Some(b), Some(a)) => typed(&b) != typed(&a),
+        _ => true,
+    }
+}
+
+type Typed<'a> = (
+    crate::date::Date,
+    Option<PayeeId>,
+    &'a str,
+    &'a str,
+    &'a str,
+    ledger::TxnStatus,
+    Vec<(
+        Target,
+        Money,
+        &'a str,
+        &'a [crate::categories::TagId],
+        Option<SecurityId>,
+    )>,
+);
+
+/// What a person types into a transaction: not its ids, cleared status,
+/// or reconciliation.
+fn typed(t: &ledger::Txn) -> Typed<'_> {
+    (
+        t.date,
+        t.payee,
+        &t.check_num,
+        &t.memo,
+        &t.notes,
+        t.status,
+        t.postings
+            .iter()
+            .map(|p| {
+                (
+                    p.target,
+                    p.amount,
+                    p.memo.as_str(),
+                    p.tags.as_slice(),
+                    p.security,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// The refusal when a newer import shares accounts (MIG-080).
+fn blocked_message(n: &imports::RollbackBlocker) -> String {
+    let when = n
+        .committed_at
+        .map(|t| t.to_string().chars().take(10).collect::<String>())
+        .unwrap_or_default();
+    let file = if when.is_empty() {
+        n.source_file.clone()
+    } else {
+        format!("{} ({when})", n.source_file)
+    };
+    match &n.account {
+        Some(a) => format!("Roll back {file} first: it imported into {a} after this one."),
+        None => format!("Roll back {file} first: it was imported after this one."),
+    }
+}
+
+/// Remove a committed import that no newer one depends on (MIG-080):
+/// its transactions (newest first, so each
 /// holding's history stays in order), then what it created and nothing
 /// else uses. Refused while any of its postings has been reconciled in
 /// Kansha, or when something entered since stands in the way (a later
@@ -591,12 +723,15 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
                 b.status
             )));
         }
-        // A later import left out rows this one had brought in; rolling
-        // this one back under it would leave a hole.
+        // A later import into the same accounts left out rows this one
+        // had brought in; rolling this one back under it would leave a
+        // hole (MIG-080).
+        if let Some(n) = &b.blocked_by {
+            return Err(Error::Invalid(blocked_message(n)));
+        }
         if !b.can_roll_back {
             return Err(Error::Invalid(format!(
-                "a newer import is still in place; roll that back first, \
-                 newest first, before import {batch}"
+                "import {batch} cannot be rolled back"
             )));
         }
         let reconciled = imports::reconciled_in_kansha(conn, batch)?

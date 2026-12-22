@@ -277,3 +277,39 @@ fn a_card_download_is_refused_with_a_reason() {
         .unwrap();
     assert!(e.to_string().contains("no investment statement"), "{e}");
 }
+
+#[test]
+fn a_card_download_and_an_investment_download_roll_back_in_either_order() {
+    use kansha_core::import::bank::{BankFile, BankOptions};
+    use kansha_core::persistence::imports;
+    // Rollback order is per account (MIG-080, #114): the card and the
+    // brokerage share none.
+    let (mut b, _, o) = setup();
+    let mut card = AccountFields::new("Card", AccountType::CreditCard);
+    card.account_number = "4111 0000 0000 5063".into();
+    b.account_with(&card).unwrap();
+    let qfx_card = "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\n\r\n\
+        <OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>1<CCSTMTRS><CURDEF>USD\
+        <CCACCTFROM><ACCTID>000000-5063</CCACCTFROM><BANKTRANLIST>\
+        <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260310120000<TRNAMT>-12.00\
+        <FITID>C1<NAME>SHOP</STMTTRN></BANKTRANLIST>\
+        </CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>";
+    let clock = *b.clock();
+    let card_file = BankFile::new("card.qfx", qfx_card.as_bytes().to_vec()).unwrap();
+    let r = card_file
+        .run(b.db_mut(), &clock, &BankOptions::default(), None)
+        .unwrap();
+    assert_eq!(r.added, 1);
+    let r = files("march.qfx", &march())
+        .run(b.db_mut(), &clock, &o, false, None)
+        .unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    let list = imports::list(b.conn()).unwrap();
+    assert!(
+        list.iter()
+            .all(|x| x.can_roll_back && x.blocked_by.is_none())
+    );
+    let (vanguard, card_batch) = (list[0].id, list[1].id);
+    rollback(b.db_mut(), &clock, card_batch).unwrap();
+    rollback(b.db_mut(), &clock, vanguard).unwrap();
+}

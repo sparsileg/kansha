@@ -227,11 +227,37 @@ pub fn bank_row_entry(
     conn: &Connection,
     key: &str,
     fitid: &str,
-) -> Result<Option<(i64, PendingStatus)>> {
+) -> Result<Option<(i64, PendingStatus, Option<TxnId>)>> {
     Ok(conn
-        .prepare_cached("SELECT id, status FROM pending_entry WHERE ofx_key = ?1 AND fitid = ?2")?
-        .query_row([key, fitid], |r| Ok((r.get(0)?, r.get(1)?)))
+        .prepare_cached(
+            "SELECT id, status, txn_id FROM pending_entry WHERE ofx_key = ?1 AND fitid = ?2",
+        )?
+        .query_row([key, fitid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?)
+}
+
+/// An approved entry whose transaction was since deleted gives up its
+/// download row (#116), audited: the row can go to review again. The
+/// entry stays, as it was decided.
+pub fn release_bank_row(tx: &Tx<'_>, id: i64) -> Result<()> {
+    let before = get(tx.conn(), id)?;
+    if before.status != PendingStatus::Approved || before.txn_id.is_some() {
+        return Err(Error::Invalid(format!(
+            "entry {id} is not approved with its transaction deleted"
+        )));
+    }
+    tx.conn()
+        .execute("UPDATE pending_entry SET fitid = NULL WHERE id = ?1", [id])?;
+    let after = get(tx.conn(), id)?;
+    audit::record(
+        tx,
+        AuditEntity::PendingEntry,
+        id,
+        AuditAction::Update,
+        Some(&before),
+        Some(&after),
+    )?;
+    Ok(())
 }
 
 /// Remove one entry still pending, audited: a download's row that now

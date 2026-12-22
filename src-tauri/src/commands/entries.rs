@@ -45,11 +45,12 @@ pub fn entries_approve(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<A
     state.write_with_undo(|tx| review::approve(tx, &ids))
 }
 
-/// Set entries aside; they never reach the ledger.
+/// Set entries aside; they never reach the ledger. Edit > Undo puts
+/// them back as waiting (UI-060, #116).
 #[tauri::command]
 #[specta::specta]
 pub fn entries_reject(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<()> {
-    state.write(|tx| review::reject(tx, &ids))
+    state.write_with_undo(|tx| review::reject(tx, &ids))
 }
 
 /// File > Export > Names for Phones… (CLI-080): save the book's account

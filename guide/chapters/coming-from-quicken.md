@@ -87,7 +87,11 @@ For each account, choose what **Import as** does:
 - **New account**: Kansha creates it, with the name and type shown.
   You can change both.
 - **Existing account**: the transactions go into an account already
-  in the book.
+  in the book. When some of the file's transactions have the same
+  date and amount as ones already there, the row says so ("⚠ 3 of its
+  transactions look like ones already in Checking"), and **Import**
+  asks once before going on. Nothing is skipped: answer **Cancel** and
+  map the account to **Skip**, or trim the file, if they are the same.
 - **Skip**: the account is left out. Use this for Quicken's hidden
   accounts that you don't want to bring along. A transfer to a
   skipped account goes to Opening Balance instead.
@@ -181,14 +185,24 @@ broker as CSV, then use **True up lots…** in **Tools > Securities**
 **File > Import > QIF… > All imports…** lists every import, QIF,
 Vanguard or Fidelity, and card downloads, newest first, with its file and the number of
 transactions; **Show all** lists those past the newest ten. **Roll
-back…** deletes the newest import's transactions, with the accounts,
+back…** deletes the import's transactions, with the accounts,
 categories, payees, tags, and securities it created that nothing else
 uses. The book is backed up first.
 
-Only the newest import can be rolled back. A later import leaves out
-rows that are already in your registers, so undoing an older import
-under it would leave a hole. To undo an older one, roll back the
-newer ones first, newest first.
+Whatever you changed in those transactions since is lost with them:
+a new category, a split, a memo, a corrected amount. When there is
+such a change, the question says how many transactions have one and
+lists up to five (date, payee, account), and its button reads **Roll
+back and lose the changes**. A cleared mark alone is not counted.
+
+An import can be rolled back unless a newer one imported into the
+same accounts. A later import leaves out rows that are already in
+those registers, so undoing an older import under it would leave a
+hole. The list names the newer import in the way ("Roll back
+march.qfx (03/20/2026) first: it imported into Brokerage after this
+one."); roll that one back first. Imports into other accounts don't
+matter: a card download and a Vanguard import roll back in either
+order.
 
 ## What Doesn't Come Across
 

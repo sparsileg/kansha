@@ -157,8 +157,63 @@ pub fn delete(tx: &Tx<'_>, id: BudgetId) -> Result<()> {
     repo::delete(tx, id)
 }
 
+/// Of the budget's categories not in `keep`, those holding an amount
+/// in any year, by path ("Car: Gas"): what [`set_categories`] would
+/// delete, for the UI to name before it does (#115).
+pub fn losing_amounts(
+    conn: &rusqlite::Connection,
+    id: BudgetId,
+    keep: &[CategoryId],
+) -> Result<Vec<String>> {
+    let held: BTreeSet<CategoryId> = repo::cells(conn, id, None)?
+        .into_iter()
+        .filter(|c| !c.amount.is_zero() && !keep.contains(&c.category))
+        .map(|c| c.category)
+        .collect();
+    if held.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = categories::list(conn)?;
+    let by_id: BTreeMap<CategoryId, &crate::categories::Category> =
+        all.iter().map(|c| (c.id, c)).collect();
+    let mut out: Vec<String> = held
+        .into_iter()
+        .map(|id| {
+            let mut parts = Vec::new();
+            let mut cursor = Some(id);
+            while let Some(c) = cursor
+                && let Some(cat) = by_id.get(&c)
+                && parts.len() < 64
+            {
+                parts.push(cat.fields.name.clone());
+                cursor = cat.fields.parent;
+            }
+            parts.reverse();
+            parts.join(": ")
+        })
+        .collect();
+    out.sort_by_key(|s| s.to_lowercase());
+    Ok(out)
+}
+
+/// Run `f`, a change to budget `id`'s cells in `year` (copy month, set
+/// based on average), with what Edit > Undo needs to put every cell of
+/// that year back, zeros included (#115, UI-060). No undo when `f`
+/// changed nothing.
+pub fn with_undo<T>(
+    tx: &Tx<'_>,
+    id: BudgetId,
+    year: i32,
+    label: &str,
+    f: impl FnOnce(&Tx<'_>) -> Result<T>,
+) -> Result<(T, Option<crate::undo::Undo>)> {
+    let before = crate::undo::budget_before(tx.conn(), id, year)?;
+    let out = f(tx)?;
+    Ok((out, crate::undo::budget_after(tx.conn(), before, label)?))
+}
+
 /// Select categories to budget… (BUD-040). One taken off loses its
-/// amounts.
+/// amounts, in every year: [`losing_amounts`] names them first.
 pub fn set_categories(tx: &Tx<'_>, id: BudgetId, categories: &[CategoryId]) -> Result<Budget> {
     repo::set_categories(tx, id, categories)
 }

@@ -2,9 +2,11 @@
   // Select categories to budget… (BUD-040): income and expense
   // categories at any level, each ticked on its own (a parent's actual
   // takes in subcategories not budgeted themselves). One taken off loses
-  // its amounts. Nothing changes until OK.
+  // its amounts: OK names those that have any and asks first (#115).
+  // Nothing changes until OK.
   import { call, commands } from "../../api";
   import { budgetState } from "../../state/budget.svelte";
+  import { confirmState } from "../../state/confirm.svelte";
   import { listsState } from "../../state/lists.svelte";
   import type { CategoryId } from "../../types/bindings";
   import Modal from "../Modal.svelte";
@@ -56,6 +58,14 @@
     saving = true;
     error = null;
     try {
+      const lost = await call(commands.budgetCategoriesCheck(id, [...chosen]));
+      if (lost.length > 0) {
+        const n = lost.length;
+        const ok = await confirmState.ask(
+          `Remove ${n} categor${n === 1 ? "y" : "ies"} from the budget? ${n === 1 ? "Its" : "Their"} amounts (all years) are deleted: ${lost.join(", ")}.`,
+        );
+        if (!ok) return;
+      }
       await call(commands.budgetCategoriesSet(id, [...chosen]));
       await budgetState.refresh();
       close();
@@ -95,7 +105,7 @@
         <button type="button" onclick={() => (chosen = [])}>Clear all</button>
       </div>
     </div>
-    <p class="note">A category taken off loses its budget amounts.</p>
+    <p class="note">A category taken off loses its budget amounts in every year; OK names those that have any and asks first.</p>
     {#if error}<p class="err" role="alert">⚠ {error}</p>{/if}
     <div class="buttons">
       <span class="grow"></span>

@@ -41,7 +41,7 @@ use crate::error::Result;
 use crate::invest::{InvAction, SplitRatio};
 use crate::ledger::Cleared;
 use crate::money::{Money, Price, Quantity, extended_value};
-use crate::persistence::{accounts, categories, payees, securities, tags};
+use crate::persistence::{accounts, categories, ledger as ledger_repo, payees, securities, tags};
 use crate::securities::SecurityType;
 
 pub(crate) struct Plan {
@@ -1740,6 +1740,55 @@ impl Builder<'_> {
 }
 
 impl Plan {
+    /// Per account, in order: of the rows the file adds to an existing
+    /// account (its own and transfers into it), those whose date and
+    /// amount match an entry already there, each entry taken once
+    /// (#117). Investment trades are left out.
+    pub fn overlaps(&self, conn: &Connection) -> Result<Vec<i64>> {
+        let mut rows: Vec<Vec<(Date, Money)>> = vec![Vec::new(); self.accounts.len()];
+        for item in &self.items {
+            let Item::Bank(b) = item else { continue };
+            let amount = |m: Money| if b.void { Money::ZERO } else { m };
+            if let Some(r) = rows.get_mut(b.account) {
+                r.push((b.date, amount(b.amount)));
+            }
+            for l in &b.lines {
+                if let LineTarget::Account(j) = l.target
+                    && let Some(r) = rows.get_mut(j)
+                    && let Some(neg) = l.amount.checked_neg()
+                {
+                    r.push((b.date, amount(neg)));
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(self.accounts.len());
+        for (a, file) in self.accounts.iter().zip(rows) {
+            let (AccountChoice::Existing { id }, Some(from), Some(to)) = (
+                &a.choice,
+                file.iter().map(|r| r.0).min(),
+                file.iter().map(|r| r.0).max(),
+            ) else {
+                out.push(0);
+                continue;
+            };
+            let mut there: HashMap<(Date, Money), i64> = HashMap::new();
+            for k in ledger_repo::cash_postings_between(conn, *id, from, to)? {
+                *there.entry(k).or_default() += 1;
+            }
+            let mut n = 0;
+            for k in file {
+                if let Some(left) = there.get_mut(&k)
+                    && *left > 0
+                {
+                    *left -= 1;
+                    n += 1;
+                }
+            }
+            out.push(n);
+        }
+        Ok(out)
+    }
+
     pub fn preview(&self, file: &QifFile, file_name: &str) -> ImportPreview {
         let dates = self.items.iter().map(Item::date);
         ImportPreview {
@@ -1762,6 +1811,7 @@ impl Plan {
                     total: a.total,
                     choice: a.choice.clone(),
                     default_type: a.default_type,
+                    overlap: 0,
                 })
                 .collect(),
             categories: self

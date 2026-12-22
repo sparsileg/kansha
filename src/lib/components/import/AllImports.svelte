@@ -1,8 +1,10 @@
 <script lang="ts">
   // All imports, QIF and Vanguard or Fidelity alike (MIG-080), newest
-  // first. Only the newest import still in place can be rolled back;
-  // Rust says which. The ten newest show until Show all is clicked.
+  // first. An import can be rolled back unless a newer one still in
+  // place imported into the same accounts; Rust says which, and names
+  // the newer one (#114). The ten newest show until Show all is clicked.
   import type { ImportBatch } from "../../types/bindings";
+  import { blockedText } from "./rollback";
 
   let {
     batches,
@@ -35,6 +37,8 @@
           <td>
             {#if b.can_roll_back}
               <button type="button" onclick={() => onrollback(b)} disabled={busy}>Roll back…</button>
+            {:else if b.blocked_by}
+              <span class="note">{blockedText(b.blocked_by)}</span>
             {/if}
           </td>
         </tr>
@@ -45,7 +49,7 @@
 {#if batches.length > SHOWN && !all}
   <p><button type="button" onclick={() => (all = true)}>Show all {batches.length} imports</button></p>
 {/if}
-<p class="note">Only the newest import can be rolled back. To undo an older one, roll back the newer ones first.</p>
+<p class="note">An import can be rolled back unless a newer one imported into the same accounts; roll that one back first.</p>
 {#if rolledBack}<p role="status">✓ {rolledBack}</p>{/if}
 <div class="buttons"><button type="button" onclick={onback}>Back</button></div>
 

@@ -348,7 +348,7 @@ fn rollback_removes_the_batch_and_what_it_created() {
 }
 
 #[test]
-fn only_the_newest_import_can_be_rolled_back() {
+fn an_import_under_a_newer_one_into_the_same_accounts_cannot_be_rolled_back() {
     // A later import leaves out rows already in the register; rolling
     // back an earlier one under it would leave a hole (MIG-080).
     let mut db = db();
@@ -372,7 +372,11 @@ fn only_the_newest_import_can_be_rolled_back() {
     assert_eq!(can(&db), vec![(second, true), (first, false)]);
     let txns = count(&db, "txn");
     let err = rollback(&mut db, &clock(), first).unwrap_err();
-    assert!(err.to_string().contains("newer import"), "{err}");
+    assert!(
+        err.to_string()
+            .contains("Roll back whole.qif (2026-06-30) first: it imported into"),
+        "{err}"
+    );
     assert_eq!(count(&db, "txn"), txns, "nothing changed");
 
     rollback(&mut db, &clock(), second).unwrap();
@@ -1563,4 +1567,169 @@ $20.00
     assert_eq!(bal("Savings"), m("60.00"));
     assert_eq!(bal("Brokerage"), m("273.00"));
     assert_eq!(bal("IRA"), m("20.00"));
+}
+
+#[test]
+fn an_import_that_created_an_account_a_newer_one_used_cannot_be_rolled_back() {
+    // whole.qif creates Checking; a card export then pays into it.
+    let mut db = db();
+    let first = staged()
+        .run(&mut db, &clock(), &skipping(), false, None)
+        .unwrap()
+        .batch
+        .unwrap();
+    let text = "!Type:CCard\nD1/5'26\nT20.00\nL[Checking]\n^\n";
+    let s = Staged::new("Card Two.qif", text.as_bytes().to_vec());
+    let r = s
+        .run(&mut db, &clock(), &ImportOptions::default(), false, None)
+        .unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    let second = r.batch.unwrap();
+    let b = imports::get(db.conn(), first).unwrap();
+    assert!(!b.can_roll_back);
+    let n = b.blocked_by.unwrap();
+    assert_eq!((n.batch, n.account.as_deref()), (second, Some("Checking")));
+    let err = rollback(&mut db, &clock(), first).unwrap_err();
+    assert!(
+        err.to_string().contains(
+            "Roll back Card Two.qif (2026-06-30) first: it imported into Checking after this one."
+        ),
+        "{err}"
+    );
+    assert!(imports::get(db.conn(), second).unwrap().can_roll_back);
+}
+
+/// The input that writes `t` again.
+fn input_of(t: &ledger::Txn) -> ledger::TxnInput {
+    ledger::TxnInput {
+        date: t.date,
+        payee: t.payee,
+        check_num: t.check_num.clone(),
+        memo: t.memo.clone(),
+        notes: t.notes.clone(),
+        postings: t
+            .postings
+            .iter()
+            .map(|p| ledger::PostingInput {
+                target: p.target,
+                amount: p.amount,
+                memo: p.memo.clone(),
+                cleared: p.cleared,
+                tags: p.tags.clone(),
+                security: p.security,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn the_rollback_check_counts_transactions_changed_by_hand_since() {
+    let mut db = db();
+    let batch = staged()
+        .run(&mut db, &clock(), &skipping(), false, None)
+        .unwrap()
+        .batch
+        .unwrap();
+    let check = |db: &Db| kansha_core::import::rollback_check(db.conn(), batch).unwrap();
+    // The import's own changes (transfers matched within it) do not count.
+    assert_eq!(check(&db).edited, 0);
+
+    let chk = account(&db, "Checking");
+    let open: Vec<_> = ledger::register(db.conn(), chk)
+        .unwrap()
+        .into_iter()
+        .filter(|r| {
+            let t = ledger::get(db.conn(), r.txn_id).unwrap();
+            t.postings.len() == 2 && !t.is_reconciled() && t.status == ledger::TxnStatus::Normal
+        })
+        .map(|r| r.txn_id)
+        .collect();
+    let (a, b) = (open[0], open[1]);
+    // A cleared mark set by hand is not an edit.
+    db.write(&clock(), Origin::Ui, |tx| {
+        ledger::set_cleared(tx, b, chk, Cleared::Unmarked, true)
+    })
+    .unwrap();
+    // A memo changed and changed back is not either.
+    let t = ledger::get(db.conn(), a).unwrap();
+    let mut changed = input_of(&t);
+    changed.memo = "typed by hand".into();
+    db.write(&clock(), Origin::Ui, |tx| {
+        ledger::update(tx, a, &changed, true)
+    })
+    .unwrap();
+    assert_eq!(check(&db).edited, 1);
+    db.write(&clock(), Origin::Ui, |tx| {
+        ledger::update(tx, a, &input_of(&t), true)
+    })
+    .unwrap();
+    assert_eq!(check(&db).edited, 0);
+
+    db.write(&clock(), Origin::Ui, |tx| {
+        ledger::update(tx, a, &changed, true)
+    })
+    .unwrap();
+    let c = check(&db);
+    assert_eq!(c.edited, 1);
+    assert_eq!(c.examples.len(), 1);
+    assert_eq!(c.examples[0].txn, a);
+    assert_eq!(c.examples[0].date, t.date);
+    assert_eq!(c.examples[0].account, "Checking");
+}
+
+// ---------------------------------------------------------------------------
+// Overlap with an existing account (#117)
+// ---------------------------------------------------------------------------
+
+fn card_export(text: &str) -> Staged {
+    Staged::new("My Visa.qif", text.as_bytes().to_vec())
+}
+
+fn overlap(db: &Db, s: &Staged, o: &ImportOptions) -> Vec<(String, i64)> {
+    s.preview(db.conn(), o)
+        .unwrap()
+        .accounts
+        .into_iter()
+        .map(|a| (a.name, a.overlap))
+        .collect()
+}
+
+#[test]
+fn a_qif_into_an_existing_account_counts_rows_already_there() {
+    let mut book = kansha_core::testkit::Book::new(date("2026-06-30")).unwrap();
+    let card = book.account("Card", AccountType::CreditCard).unwrap();
+    book.category("Food", kansha_core::categories::CategoryKind::Expense)
+        .unwrap();
+    let first = "!Type:CCard\nD1/5'26\nT-5.00\nPShop\nLFood\n^\nD1/6'26\nT-7.50\nPCafe\nLFood\n^\n";
+    let db = book.db_mut();
+    // Into a new account: nothing to overlap.
+    assert_eq!(
+        overlap(db, &card_export(first), &ImportOptions::default()),
+        vec![("My Visa".to_string(), 0)]
+    );
+    let mut into_card = ImportOptions::default();
+    into_card
+        .accounts
+        .insert("My Visa".into(), AccountChoice::Existing { id: card });
+    assert_eq!(
+        overlap(db, &card_export(first), &into_card),
+        vec![("My Visa".to_string(), 0)]
+    );
+    let r = card_export(first)
+        .run(db, &clock(), &into_card, false, None)
+        .unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    // The same file again: every row counted.
+    assert_eq!(
+        overlap(db, &card_export(first), &into_card),
+        vec![("My Visa".to_string(), 2)]
+    );
+    // A later export that overlaps by one row: only that one; a second
+    // row of the same date and amount counts once.
+    let later = "!Type:CCard\nD1/6'26\nT-7.50\nPCafe\nLFood\n^\nD1/6'26\nT-7.50\nPCafe\nLFood\n^\n\
+                 D1/9'26\nT-3.00\nPShop\nLFood\n^\n";
+    assert_eq!(
+        overlap(db, &card_export(later), &into_card),
+        vec![("My Visa".to_string(), 1)]
+    );
 }

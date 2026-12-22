@@ -10,7 +10,8 @@ use kansha_core::backup::BackupKind;
 use kansha_core::import::bank::{BankFile, BankOptions, BankPreview, BankResult};
 use kansha_core::import::vanguard::{VanguardFiles, VanguardOptions, VgPreview, VgResult};
 use kansha_core::import::{
-    self, ArchiveTarget, ImportOptions, ImportPreview, ImportResult, RollbackResult, Staged,
+    self, ArchiveTarget, ImportOptions, ImportPreview, ImportResult, RollbackCheck, RollbackResult,
+    Staged,
 };
 use kansha_core::persistence::imports::{self, ImportBatch};
 use tauri::State;
@@ -137,6 +138,14 @@ pub fn import_cancel(state: State<'_, AppState>) -> CmdResult<()> {
 #[specta::specta]
 pub fn import_batches(state: State<'_, AppState>) -> CmdResult<Vec<ImportBatch>> {
     state.read(|db, _| imports::list(db.conn()))
+}
+
+/// What rolling an import back would lose (#113): its transactions
+/// changed by hand since.
+#[tauri::command]
+#[specta::specta]
+pub fn import_rollback_check(state: State<'_, AppState>, batch: i64) -> CmdResult<RollbackCheck> {
+    state.read(|db, _| import::rollback_check(db.conn(), batch))
 }
 
 /// Roll a committed import back (MIG-080), after a backup.

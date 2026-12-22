@@ -78,6 +78,10 @@ Tab moves right.
 | ⇉ beside a category | Copy one month across that row |
 | ▾ in a Budget cell (or Alt+Down) | Apply forward, apply to the whole year, or set the month from the category's average |
 
+**Undo** (**Edit > Undo**, **Ctrl+Z**) takes back the last copy or
+set-from-average: every amount it overwrote comes back, zeros
+included. A typed amount is not undone; type the old one again.
+
 **See the transactions:** click any Actual figure, in Annual View or
 Graph View.
 
@@ -92,7 +96,7 @@ as 0. A year not held shows budgets of 0 and says so.
 
 | Item | What it does |
 |:---|:---|
-| Select categories to budget… | Choose the income and expense categories, at any level |
+| Select categories to budget… | Choose the income and expense categories, at any level. Taking off one that holds amounts deletes them in every year: **OK** names those categories and asks first |
 | Copy this budget… | A new budget with the same categories and amounts |
 | Edit budget name… | Rename it |
 | Delete this budget… | Removes the budget; your transactions aren't touched |

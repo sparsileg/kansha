@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { ImportOptions, ImportPreview, ImportResult } from "../../types/bindings";
 
-const calls = vi.hoisted(() => ({ list: [] as string[], options: [] as unknown[], batches: [] as unknown[] }));
+const calls = vi.hoisted(() => ({ list: [] as string[], options: [] as unknown[], batches: [] as unknown[], check: null as unknown, overlap: 0 }));
 
 function preview(errors = 1): ImportPreview {
   return {
@@ -23,6 +23,7 @@ function preview(errors = 1): ImportPreview {
         total: "1555.68",
         choice: { kind: "create", name: "Checking", account_type: "checking" },
         default_type: "checking",
+        overlap: calls.overlap,
       },
       {
         name: "Old Account",
@@ -35,6 +36,7 @@ function preview(errors = 1): ImportPreview {
         total: "50.00",
         choice: { kind: "create", name: "Old Account", account_type: "checking" },
         default_type: "checking",
+        overlap: 0,
       },
     ],
     categories: [
@@ -101,6 +103,7 @@ vi.mock("../../api", async (orig) => {
         return ok(null);
       },
       importBatches: () => ok(calls.batches),
+      importRollbackCheck: (batch: number) => ok(calls.check ?? { batch, edited: 0, examples: [] }),
       importRollback: () => {
         calls.list.push("rollback");
         return ok({ batch: 7, transactions: 30947, removed: 1, kept: 0, restored: 2, entries: 0, matched: 0 });
@@ -130,6 +133,8 @@ beforeEach(() => {
   calls.list = [];
   calls.options = [];
   calls.batches = [];
+  calls.check = null;
+  calls.overlap = 0;
 });
 
 async function open() {
@@ -196,16 +201,32 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
     expect(calls.list).toEqual(["open", "test", "import"]);
   });
 
+  it("warns of rows that look like ones already in the account and asks once before importing (#117)", async () => {
+    calls.overlap = 3;
+    await open();
+    expect(screen.getByText(/⚠ 3 of its transactions look like ones already in Checking/)).toBeTruthy();
+    await fireEvent.click(screen.getByLabelText("Import the rest and leave these out"));
+    await fireEvent.click(screen.getByRole("button", { name: "Test import" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+    await vi.waitFor(() => expect(confirmState.message).toMatch(/3 in Checking.*twice/));
+    confirmState.answer(false);
+    await vi.waitFor(() => expect(confirmState.message).toBeNull());
+    expect(calls.list).toEqual(["open", "test"]);
+  });
+
   it("All imports offers Roll back only where Rust allows it, and shows the ten newest until Show all", async () => {
     calls.batches = Array.from({ length: 12 }, (_, i) => ({
       id: 12 - i, source_file: `f${12 - i}.qif`, format: "qif" as const, status: "committed" as const,
       created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null,
       txns: 1, in_review: 0, matched: 0, card: false, can_roll_back: i === 0,
+      blocked_by: i === 1 ? { batch: 12, source_file: "f12.qif", committed_at: "2026-12-01T10:00:00Z", account: "Checking" } : null,
     }));
     render(ImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "All imports…" }));
     await screen.findByText("f12.qif");
     expect(screen.getAllByRole("button", { name: "Roll back…" })).toHaveLength(1);
+    // An older import names the newer one in its way (#114).
+    expect(screen.getByText(/Roll back f12\.qif \(.*\) first: it imported into Checking after this one\./)).toBeTruthy();
     expect(screen.queryByText("f2.qif")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Show all 12 imports" }));
     expect(screen.getByText("f1.qif")).toBeTruthy();
@@ -213,7 +234,7 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
 
   it("rolling back a Vanguard or Fidelity import from All imports says which register entries got their old figures back (#101)", async () => {
     calls.batches = [
-      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 30947, in_review: 0, matched: 0, card: false, can_roll_back: true },
+      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 30947, in_review: 0, matched: 0, card: false, can_roll_back: true, blocked_by: null },
     ];
     render(ImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "All imports…" }));
@@ -222,5 +243,20 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
     confirmState.answer(true);
     expect(await screen.findByText(/30,947 transactions deleted, 2 updated entries restored; 1 created records removed/)).toBeTruthy();
     expect(calls.list).toContain("rollback");
+  });
+
+  it("a rollback that loses changes made by hand lists them and says so on its button (#113)", async () => {
+    calls.batches = [
+      { id: 7, source_file: "march.qif", format: "qif", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 9, in_review: 0, matched: 0, card: false, can_roll_back: true, blocked_by: null },
+    ];
+    calls.check = { batch: 7, edited: 6, examples: Array.from({ length: 5 }, (_, i) => ({ txn: i + 1, date: "2026-03-0" + (i + 1), payee: i === 0 ? "" : "Shop", account: "Checking" })) };
+    render(ImportModal, { onclose: vi.fn() });
+    await fireEvent.click(screen.getByRole("button", { name: "All imports…" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Roll back…" }));
+    await vi.waitFor(() => expect(confirmState.message).toMatch(/6 of them were changed by hand since.*\(no payee\), Checking.*and 1 more\./));
+    expect(confirmState.choices).toEqual(["Roll back and lose the changes"]);
+    confirmState.answer(false);
+    await vi.waitFor(() => expect(confirmState.message).toBeNull());
+    expect(calls.list).not.toContain("rollback");
   });
 });

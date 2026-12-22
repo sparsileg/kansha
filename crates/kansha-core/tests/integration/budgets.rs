@@ -585,3 +585,111 @@ fn every_change_is_audited_with_the_cells_that_changed() {
     assert_eq!(b[0].amount, m("102"));
     assert_eq!(a[0].amount, m("90"));
 }
+
+// ---------------------------------------------------------------------------
+// Confirm and undo for changes that drop or overwrite amounts (#115)
+// ---------------------------------------------------------------------------
+
+fn all_cells(fx: &Fx, id: BudgetId) -> Vec<BudgetCell> {
+    budgets::cells(fx.book.conn(), id, None).unwrap()
+}
+
+#[test]
+fn undo_after_copy_month_gives_back_every_cell_it_overwrote() {
+    for (scope, category) in [
+        (CopyScope::Future, None),
+        (CopyScope::Past, None),
+        (CopyScope::All, None),
+        (CopyScope::All, Some(0)),
+    ] {
+        let (mut fx, id) = annual_fx();
+        set(&mut fx.book, id, fx.food, 2026, 1, "0");
+        set(&mut fx.book, id, fx.food, 2026, 6, "75");
+        let was = all_cells(&fx, id);
+        let one = category.map(|_| fx.car);
+        let (_, u) = fx
+            .book
+            .write(|tx| {
+                budget::with_undo(tx, id, 2026, "Copy month", |tx| {
+                    budget::copy_month(tx, id, 2026, 6, scope, one)
+                })
+            })
+            .unwrap();
+        assert_ne!(all_cells(&fx, id), was, "{scope:?} changed something");
+        let u = u.expect("undoable");
+        assert_eq!(u.label(), "Copy month");
+        fx.book
+            .write(|tx| kansha_core::undo::apply(tx, &u, false))
+            .unwrap();
+        assert_eq!(all_cells(&fx, id), was, "{scope:?} undone whole");
+    }
+}
+
+#[test]
+fn undo_after_set_from_average_puts_the_amount_back() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let was = all_cells(&fx, id);
+    let (_, u) = fx
+        .book
+        .write(|tx| {
+            budget::with_undo(tx, id, 2026, "Set from average", |tx| {
+                budget::set_average(tx, today, id, fx.food, 2026, 5)
+            })
+        })
+        .unwrap();
+    let u = u.expect("undoable");
+    fx.book
+        .write(|tx| kansha_core::undo::apply(tx, &u, false))
+        .unwrap();
+    assert_eq!(all_cells(&fx, id), was);
+}
+
+#[test]
+fn a_change_that_changes_nothing_offers_no_undo() {
+    let (mut fx, id) = annual_fx();
+    let (_, u) = fx
+        .book
+        .write(|tx| {
+            budget::with_undo(tx, id, 2026, "Copy month", |tx| {
+                budget::copy_month(tx, id, 2026, 3, CopyScope::Future, Some(fx.insurance))
+            })
+        })
+        .unwrap();
+    assert!(u.is_none());
+}
+
+#[test]
+fn unticking_names_only_the_categories_that_lose_amounts() {
+    let (mut fx, id) = annual_fx();
+    fx.book
+        .write(|tx| budget::create_year(tx, id, 2027, None))
+        .unwrap();
+    // Returns has an amount only in 2026; Car:Insurance only zeros.
+    let keep = [fx.food, fx.salary];
+    let lost = budget::losing_amounts(fx.book.conn(), id, &keep).unwrap();
+    assert_eq!(lost, ["Car", "Returns"]);
+    // Nothing unticked, or only empty ones: nothing to ask.
+    let keep = [fx.food, fx.car, fx.returns, fx.salary];
+    assert!(
+        budget::losing_amounts(fx.book.conn(), id, &keep)
+            .unwrap()
+            .is_empty()
+    );
+    // set_categories drops what it named and keeps the rest whole.
+    let food_before: Vec<BudgetCell> = all_cells(&fx, id)
+        .into_iter()
+        .filter(|c| c.category == fx.food)
+        .collect();
+    let keep = [fx.food, fx.salary];
+    fx.book
+        .write(|tx| budget::set_categories(tx, id, &keep))
+        .unwrap();
+    let after = all_cells(&fx, id);
+    assert!(after.iter().all(|c| keep.contains(&c.category)));
+    let food_after: Vec<BudgetCell> = after
+        .into_iter()
+        .filter(|c| c.category == fx.food)
+        .collect();
+    assert_eq!(food_after, food_before);
+}

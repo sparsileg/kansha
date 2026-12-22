@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.160 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.162 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-21                                                                                                                                                       |
+| **Last updated**     | 2026-12-22                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -1402,17 +1402,35 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   wanted. Mapping problems (two QIF accounts onto one account, a
   banking account onto an investment one, a taken name or ticker, a
   category under one of the other kind) stop the import.
+  Each QIF account mapped to an existing account is checked for
+  overlap: the file's transactions in it (its own lines and transfers
+  into it) whose date and amount match one already there, each
+  existing posting counted once. The mapping row says "⚠ N of its
+  transactions look like ones already in <account>", and Import asks
+  once before going on. Nothing is skipped. A new account is not
+  checked; neither are investment trades.
 - **MIG-070** [1.0][S] Transfers exported from both sides are matched
   (same date, opposite amounts, each naming the other) and imported
   once. Rules in §18 (import rules).
 - **MIG-080** [1.0][S] Each import commit is atomic and tagged with an
   import batch ID; a whole batch can be rolled back (File > Import > QIF… >
   All imports…, which lists QIF and Vanguard or Fidelity imports
-  alike, the ten newest until Show all). Only the newest import still
-  in place can be rolled back; to undo an older one, roll back the
-  newer ones first, newest first. A later import leaves out rows
-  already in the register, so rolling back an earlier one under it
-  would leave a hole. A record that cannot be imported stops the whole
+  alike, the ten newest until Show all). An import can be rolled back
+  unless a newer one still in place touches the same accounts: one it
+  imported into, created, or changed an entry in (both sides of a
+  transfer), or the same download account id (#114). A later import
+  leaves out rows already in those accounts, so rolling back an
+  earlier one under it would leave a hole; the list and the refusal
+  name the newest such import ("Roll back <file> (<date>) first: it
+  imported into <account> after this one."). A newer import that
+  wrote nothing traceable (every row left out as already there) holds
+  back every older one. Before asking, the rollback counts the batch's
+  transactions changed by hand since (not by an import or a
+  rollback; a cleared mark alone, or a change undone again, does not
+  count), card download entries approved from it included; the
+  question names the count and up to five (date, payee, account), and
+  its button reads "Roll back and lose the changes" (#113). A record
+  that cannot be imported stops the whole
   import unless the user chooses to leave such records out; they are
   then listed. Both an import and a rollback back up the book first.
 - **MIG-090** [1.0][S] Imported cleared/reconciled status is
@@ -1737,7 +1755,12 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     The entry's From is the file name.
   - *Duplicates.* The statement account and `FITID` are kept on the
     entry. A row received before whose entry was approved, rejected,
-    or matched is skipped. One whose entry still waits in review is
+    or matched is skipped. A rejection undone (UI-060) makes the
+    entry pending again, so the row waits. A row whose approved
+    entry's transaction was deleted since is shown "Imported before,
+    since deleted" and skipped by default; "Add to Review entries
+    again" adds a new entry (the old one gives up its `FITID`), never
+    two. One whose entry still waits in review is
     not added again. It is matched anew, and a match takes that entry
     out of review (audited), so a row never waits twice. Nothing marks
     a row done until it is decided.
@@ -1811,9 +1834,9 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     and a merge (PAY-030) moves its rules.
   - *Approval.* As CLI-040, once a category is chosen; the card
     posting is cleared.
-  - *Rollback* (MIG-080, newest only): the batch's entries are
+  - *Rollback* (MIG-080, per account): the batch's entries are
     deleted, pending or not, and the transactions approved from them
-    too; each matched posting gets its cleared status from before
+    too, with the categories and splits chosen in Review entries; each matched posting gets its cleared status from before
     back, the transaction kept, unless it is reconciled, which stays.
     An amount changed to the bank's is put back, unless the
     transaction was changed again or reconciled since.
@@ -2343,7 +2366,10 @@ Annual View; the Graph View's figures are built, its screen is next.
   Budget − Actual for both kinds. A month's actual counts every
   transaction dated in it, later-dated ones included.
 - **BUD-040** [1.0][S] The budget view is one sheet. Its title band
-  holds the budget's name and a gear: Select categories to budget…,
+  holds the budget's name and a gear: Select categories to budget…
+  (taking off a category that holds amounts in any year asks first,
+  naming each such category by path; Cancel changes nothing; one with
+  no amounts asks nothing),
   Budget reports ▸ (Current budget, Historical budgets; disabled until
   built, [Later]), Copy this budget… (new name; categories and every
   year's amounts), Edit budget name…, Delete this budget… (asks first;
@@ -2401,7 +2427,10 @@ Annual View; the Graph View's figures are built, its screen is next.
   year. A row's copy icon copies the month last edited in the row (the
   current month at first). The ▾ menus and the copy icon show only
   with Details and Budget (0.7.101). Category rows are indented under
-  their group's toggle.
+  their group's toggle. A copy (any of the menus above) or a set from
+  the average is one change for Undo (UI-060): Undo puts back every
+  cell of that budget year as it was, zeros included. A typed cell is
+  not undoable.
 - **BUD-080** [1.0][S] Deleting a category removes its budget amounts;
   merging one adds them into the target's.
 - **BUD-090** [Later] Budget reports (Current budget, Historical
@@ -2837,7 +2866,9 @@ platform has one.
   occurrence back, REC-160). A Find/Replace (REG-170) is one change:
   one Undo puts back every transaction it changed. Approving an entry
   from the review list (CLI-040) is a change too: Undo removes the
-  transaction and puts the entry back as pending. An investment change
+  transaction and puts the entry back as pending; rejecting one is
+  too: Undo puts it back as pending. A budget copy or set from the
+  average (BUD-070) is one too. An investment change
   that rewrites other transactions (editing or deleting one re-plans
   the holding's later sales, transfers, splits, and returns of
   capital) cannot be undone: undo would put back only part of it.
@@ -4243,6 +4274,8 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.162 | 2026-12-22 | BUD-040, BUD-070, UI-060 (#115): taking categories off a budget names those losing amounts (any year) and asks first; a copy month or set from average is undoable, giving back every cell of the year, zeros included. CLI-040/MIG-207, UI-060 (#116): Reject is undoable (entry pending again, so the next download leaves the row waiting); a row whose approved transaction was deleted is "Imported before, since deleted", skipped by default, with "Add to Review entries again". MIG-060 (#117): a QIF account mapped to an existing account counts transactions with the same date and amount as ones already there, warns on the row, and asks once at Import; nothing skipped. Guide: Budgets, Command Line (Review entries), Register, Coming from Quicken. No schema change. **API change:** new command `budget_categories_check`; `AccountPreview.overlap`; `BankRowPreview.deleted`, `RowFate` gains `deleted`; `budget_copy_month`, `budget_set_average` and `entries_reject` now leave an Undo. |
+| 0.7.161 | 2026-12-22 | MIG-080 (#114): rollback order is per account; an import can be rolled back unless a newer one still in place touches the same accounts (imported into, created, changed an entry in) or download account id; one that wrote nothing traceable holds back every older one. The list and the refusal name the newer import, its date, and a shared account. MIG-080 (#113): the rollback question counts transactions changed by hand since the import (not by an import, a rollback, a cleared mark alone, or a change undone again), approved card entries included, lists up to five, and its button reads Roll back and lose the changes. MIG-207: rollback is per account; categories and splits chosen in Review entries go with the approved transactions. Guide: Coming from Quicken, Investments, Register. No schema change. **API change:** new command `import_rollback_check` and types `RollbackCheck`, `EditedTxn`; `ImportBatch` gains `blocked_by` (`RollbackBlocker`). |
 | 0.7.160 | 2026-12-22 | INV-085 (new, #56): a holdings CSV file for a linked spreadsheet (account, account number, ticker, security, asset class, shares, price, price date; cash as shares at 1); File > Export > Holdings writes it; with Write the holdings file after each change on (SET-040, default off), saved changes and opening the book rewrite it when shares or a price changed, in the background, atomically; failures on the status line; the file is not encrypted. UI-015: the Export submenu lists it. No schema change (settings). **API change:** new command `holdings_export`; Settings gains `holdings_export_folder`, `holdings_export_auto`. |
 | 0.7.159 | 2026-12-22 | TXN-060 withdrawn: attachments are not planned; scanned receipts kept in a folder serve, the memo naming the file (#53). No schema change. No API change. |
 | 0.7.158 | 2026-12-22 | INV-010: a dividend is reinvested in the cash (no security) only where the account holds money market funds as cash; an account holding them as securities refuses a new one, naming the fund to choose; one already entered so may still be edited (#112). Guide: Investments (entering a reinvestment). No schema change. No API change. |

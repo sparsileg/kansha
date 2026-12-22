@@ -588,17 +588,18 @@ pub fn approve(tx: &Tx<'_>, ids: &[i64]) -> Result<(Approved, Option<Undo>)> {
 
 /// Set entries aside: they stay recorded, so their ids are not taken
 /// again, and never reach the ledger.
-pub fn reject(tx: &Tx<'_>, ids: &[i64]) -> Result<()> {
+pub fn reject(tx: &Tx<'_>, ids: &[i64]) -> Result<((), Option<Undo>)> {
     for &id in ids {
         let e = repo::get(tx.conn(), id)?;
         pending_only(&e)?;
         repo::set_status(tx, id, PendingStatus::Rejected, None)?;
     }
-    Ok(())
+    // Undo puts them back as waiting (#116, UI-060).
+    Ok(((), crate::undo::rejected(tx.conn(), ids, "Reject")?))
 }
 
 /// Put approved entries back as pending (undo of [`approve`], after its
-/// transactions were removed).
+/// transactions were removed), or rejected ones (undo of [`reject`]).
 pub(crate) fn unapprove(tx: &Tx<'_>, ids: &[i64]) -> Result<()> {
     for &id in ids {
         repo::set_status(tx, id, PendingStatus::Pending, None)?;
