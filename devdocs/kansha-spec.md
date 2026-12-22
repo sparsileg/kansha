@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.162 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.168 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-22                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -524,8 +524,9 @@ splits into principal and interest and drive the payment reminder
   Esc cancels; `+`/`-` adjusts date; `t` sets today. A short date
   ("3/5") is written out in full, year from today, on leaving the
   field (0.7.51); so are schedule start and end dates, an occurrence
-  date, and the filter From/To. Text that is not a date is left as
-  typed. In the Category field, when exactly one category name fits
+  date, the filter From/To, and since 0.7.165 every other field that
+  takes a typed date (in Review entries the year is the entry's own).
+  Text that is not a date is left as typed. In the Category field, when exactly one category name fits
   the path level being typed, the rest of it is filled in and
   selected (0.7.51): "Car:B" shows "Car:BlueForester" when Car has one
   child starting with B. Typing goes on over it, `:` keeps it and
@@ -1753,8 +1754,16 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     credit negative, as CLI-040), memo `MEMO`, no category yet. Zero
     amounts are skipped; an unreadable row is listed and left out.
     The entry's From is the file name.
-  - *Duplicates.* The statement account and `FITID` are kept on the
-    entry. A row received before whose entry was approved, rejected,
+  - *Duplicates.* A row is known by its statement account id,
+    `DTPOSTED`, `TRNAMT` and name (else memo, else type; case and
+    spacing aside), counted: each row received before accounts for one
+    row of the file, one decided before one waiting (#118). These are
+    kept as the bank gave them, apart from edits in review. A name not
+    kept (before 0.103.0) may be any. The bank's own id is
+    not compared: one card's OFX and QFX may differ in it (`BANKID`,
+    `FID`, none). `FITID` is kept but
+    decides nothing between downloads: some banks number the rows of
+    each file anew. A row received before whose entry was approved, rejected,
     or matched is skipped. A rejection undone (UI-060) makes the
     entry pending again, so the row waits. A row whose approved
     entry's transaction was deleted since is shown "Imported before,
@@ -1764,7 +1773,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     not added again. It is matched anew, and a match takes that entry
     out of review (audited), so a row never waits twice. Nothing marks
     a row done until it is decided.
-    A row without `FITID` is keyed by date, amount, name and place.
+    Within one file, a charge given twice under one `FITID` is one
+    row; two charges under one `FITID` are two.
+    An entry waiting in review that repeats a row of the file (left by
+    the rule before 0.7.163) is listed in the preview and removed
+    (audited) by the import, but only down to the most such charges
+    any one download gave, and never one dated the file's first day,
+    which a bank may give in part.
   - *Matching* (#107), before review. A new row matches a
     transaction in the statement's card account whose posting there
     equals `TRNAMT` (a split matches by its total), dated within the
@@ -1947,7 +1962,8 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   is added at its end. This month, This quarter, and This year are no
   longer offered (they differ from "to date" only by future-dated
   transactions); a report saved with one still opens with it, shown at
-  the end of the list. The comparison reports (RPT-210) list their own
+  the end of the list. Budget vs. Actual (BUD-090) lists whole-month
+  ranges only (0.7.166). The comparison reports (RPT-210) list their own
   presets instead (0.7.32): Current week, Current month, Current
   quarter, Current year (each from its first day to today); Last
   week, Last month, Last quarter, Last year, Custom dates. A week
@@ -2192,7 +2208,7 @@ entries in Appendix A and migration 0014 use those IDs.
 
 - **CARD-040** [1.0][S] Each card has a stable ID and name: Net
   worth, This month, Net worth over time, Due soon, Needs attention,
-  and each spending card (CARD-060) by its own name, ID
+  Budget (CARD-090), and each spending card (CARD-060) by its own name, ID
   `spending:<id>`.
   Insights choose and order them (INS-030). Migration 0014 turned the
   old fixed dashboard's card choice (`dashboard_cards`) into the first
@@ -2301,6 +2317,28 @@ entries in Appendix A and migration 0014 use those IDs.
   ones count only lines with one of them, and "(No tag)" is not
   listed. No categories under the tag rows. Merging or deleting a tag
   changes the card's tags as CARD-060 has it.
+- **CARD-090** [1.0][S] Budget card (#59, 0.7.166). This month of one
+  budget: the summary band (BUD-040) with LEFT or OVER in words; the
+  pace, "72% spent, day 22 of 31" (no percent without an expense
+  budget); and up to three expense categories most over budget, worst
+  first. Everything Else counts in the band but is not a category, so
+  it is not named there. The card has a list to choose the budget,
+  kept in the book; none chosen, or one since deleted, is the first by
+  name. Clicking the card opens the budget at this year. It says so
+  when there are no budgets, and when the budget lacks this year.
+  The gear's **Customize…** (#119, 0.7.167) sets, in the book
+  (`budget_card`):
+  - Period: This month (default), or Year to date, January through this
+    month as BUD-060's; the pace then counts days from January 1 to the
+    end of this month.
+  - Categories listed: Most over budget (default); Closest to the
+    limit, those with spending, highest percent of budget first, over
+    or not, and spending with nothing budgeted before all; or Ones I
+    choose, the checked expense categories in the budget's order. The
+    last two show the percent and what is left or over.
+  - How many: 3 (default), 5 or 10. Ones I choose lists every checked
+    one, and passes over those not in the budget shown. A merged
+    category stays chosen as its target; a deleted one is dropped.
 
 #### 12.4 Insights
 
@@ -2346,12 +2384,22 @@ Annual View; the Graph View's figures are built, its screen is next.
   audited.
 - **BUD-020** [1.0][S] Menu bar: a Budget menu after Reports, holding
   Create Budget… and then the budgets by name (opens one). Create
-  Budget… asks the name and makes the current year with the
-  categories used in the last 12 months, each month at the
-  category's monthly average over the 12 whole months before the
-  current one (their actual ÷ 12, whole dollars, half-even; 0 with no
-  actual; 0.7.101), then opens the budget view. Balance Adjustment (RCN-040) is never picked;
-  it can be ticked by hand.
+  Budget… asks the name, the year the budget is for (this one or either
+  of the next two; #120, 0.7.168), and where its amounts start:
+  - Average of the last 12 months (default): the categories used in the
+    last 12 months, each month at the category's monthly average over
+    the 12 whole months before the current one (their actual ÷ 12, whole
+    dollars, half-even; 0 with no actual; 0.7.101).
+  - Actuals of a year chosen from those with income or spending, this
+    year included: the categories used in that year, each month at the
+    category's actual for the same month (BUD-030, whole dollars,
+    half-even, each month on its own; 0 with none; negative for a net
+    refund). The year starts on the latest before the budget's own. The
+    dialog says that an unfinished year copies only what is entered.
+
+  Then it opens the budget view. Balance Adjustment (RCN-040) is never
+  picked; it can be ticked by hand. A budget opens on this year, or on
+  the nearest it holds.
 - **BUD-030** [1.0][S] Actual: per split posting to a category, in all
   accounts (investment accounts included); transfers and Opening Balance
   left out, distributions counted (CAT-065). In a sheltered account,
@@ -2366,12 +2414,13 @@ Annual View; the Graph View's figures are built, its screen is next.
   Budget − Actual for both kinds. A month's actual counts every
   transaction dated in it, later-dated ones included.
 - **BUD-040** [1.0][S] The budget view is one sheet. Its title band
-  holds the budget's name and a gear: Select categories to budget…
+  holds the budget's name, followed by "Budget" unless the name says it
+  already ("2026 Budget"; so do the dock and Back; 0.7.166), and a
+  gear: Select categories to budget…
   (taking off a category that holds amounts in any year asks first,
   naming each such category by path; Cancel changes nothing; one with
   no amounts asks nothing),
-  Budget reports ▸ (Current budget, Historical budgets; disabled until
-  built, [Later]), Copy this budget… (new name; categories and every
+  Budget reports: Current budget and Historical budgets (BUD-090), Copy this budget… (new name; categories and every
   year's amounts), Edit budget name…, Delete this budget… (asks first;
   transactions untouched), Create new budget…. Under it, the controls:
   View (Graph View, Annual View), then per view as BUD-060, BUD-070. A
@@ -2433,9 +2482,25 @@ Annual View; the Graph View's figures are built, its screen is next.
   not undoable.
 - **BUD-080** [1.0][S] Deleting a category removes its budget amounts;
   merging one adds them into the target's.
-- **BUD-090** [Later] Budget reports (Current budget, Historical
-  budgets; formerly RPT-300, 0.7.121) and a Budget card. Not in 1.0.0
-  (#59). Withdrawn (0.7.121): a category's history chart (the
+- **BUD-090** [1.0][S] Budget vs. Actual report (#59, 0.7.166;
+  formerly RPT-300) and the Budget card (CARD-090). One report, in
+  Reports ▸ Budget. The gear opens it on the budget shown as Current
+  budget (this year, one total) or Historical budgets (every year the
+  budget holds through this one, side by side). Rows are the Annual
+  View's, and its figures equal that view's; Everything Else opens to
+  its categories. Columns, by month, quarter, year, or total only:
+  Budget, Actual, Difference (budget − actual), % of budget (blank
+  with no budget above zero, and on the Total row). Ranges are whole
+  months; the one with today reads "so far". A period in a year the
+  budget does not hold has a blank budget, not 0. A range of all of
+  this year adds Projected year end (the actual of finished months
+  plus the budget for this month and later) and Projected difference.
+  Only over budget lists expenses over budget and totals just those.
+  Sort by difference puts the worst first, Everything Else last. A
+  figure drills to its transactions (RPT-030). A note says which
+  budget it is and that past years use the amounts as they are now.
+  Print, PDF, CSV, and Save as the other reports. Not included:
+  budgets by tag or account, and alerts. Withdrawn (0.7.121): a category's history chart (the
   Income/Expense report by month, the average choice in BUD-070, and
   CARD-070's 3 Yr Avg cover it) and rollover of unspent balance (Annual
   View's To Date column shows the year's running balance).
@@ -3193,7 +3258,8 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
     Approve and open), and moves it on after each approval or
     rejection; with none ready, on the first entry's Edit. Account and
     category boxes in the review row complete names as the register's
-    Category box does (REG-030). With no entries left, Later becomes
+    Category box does (REG-030), and payee boxes as its Payee box does
+    (PAY-020); a new payee name stays as typed. With no entries left, Later becomes
     Close and takes the focus.
   - Undo (UI-060) undoes an approval: the transaction is removed and
     the entry is back in the list as pending.
@@ -4274,6 +4340,12 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.168 | 2026-12-22 | BUD-020 (#120): Create Budget… makes a budget for this year or either of the next two, from the 12-month average as before or from a chosen year's actuals month by month. A budget opens on the nearest year it holds. **API change:** `budget_create` takes `year` and `actuals_of`; new `budget_actual_years`. No schema change. |
+| 0.7.167 | 2026-12-22 | CARD-090 (#119): the Budget card's gear has Customize…: this month or the year to date; the categories most over budget, closest to the limit, or chosen ones; and 3, 5 or 10 of them. Chosen categories follow a merge and a delete. **API change:** `budget_card` takes `CardOptions`; `BudgetCard.over` is `rows` (`CardRow`); `Settings.card_budget` is `budget_card`. No schema change. |
+| 0.7.166 | 2026-12-22 | BUD-090 ([Later] → [1.0], built; #59): the Budget vs. Actual report (Reports ▸ Budget, and the budget gear's Current budget and Historical budgets), with Projected year end, Only over budget, and a sort by difference. New CARD-090: the Budget card on Insights. CARD-040 names it; RPT-040: this report offers whole months only. By tag or account, and alerts, are left out. BUD-040: a budget window's title adds "Budget" to a name without it. **API change:** `budget_card`; report kind `budget_actual`; `ReportSettings` gains `budget`, `only_over`, `by_difference`; `Drill` gains `budget`; `Settings` gains `card_budget`. No schema change. |
+| 0.7.165 | 2026-12-22 | REG-030: a short date is written out in full on leaving every typed date field; added the account's opening date, Review entries, Find/Replace (a date compared as a date, and Replace with), a security's price date, lot seeding and true-up dates, and the calendar date field when the typed date is the one already set. No schema or API change |
+| 0.7.164 | 2026-12-22 | CLI-040: the payee boxes in Review entries (the row being edited and the offered payee rule) complete names as the register's Payee box does (PAY-020). Guide: Command Line (Review Entries). No schema or API change |
+| 0.7.163 | 2026-12-22 | MIG-207 (#118): a card download's row is recognized by account id, bank date, amount and name, counted, not by `FITID`, which one bank numbers anew in each file; the bank's id is not compared, as one card's OFX and QFX may differ in it; entries in review that repeat a row received before are listed and removed. MIG-080: downloads of one card depend on each other with or without the bank named. MIG-208 unchanged. Guide: Register (Card downloads). **Schema change:** migration 0034 (`pending_entry.bank_date`, `bank_amount`; unique index on `ofx_key`, `fitid` dropped). **API change:** new type `RepeatEntry`; `BankStatementPreview.repeats`, `BankPreview.repeats`, `BankResult.removed`. |
 | 0.7.162 | 2026-12-22 | BUD-040, BUD-070, UI-060 (#115): taking categories off a budget names those losing amounts (any year) and asks first; a copy month or set from average is undoable, giving back every cell of the year, zeros included. CLI-040/MIG-207, UI-060 (#116): Reject is undoable (entry pending again, so the next download leaves the row waiting); a row whose approved transaction was deleted is "Imported before, since deleted", skipped by default, with "Add to Review entries again". MIG-060 (#117): a QIF account mapped to an existing account counts transactions with the same date and amount as ones already there, warns on the row, and asks once at Import; nothing skipped. Guide: Budgets, Command Line (Review entries), Register, Coming from Quicken. No schema change. **API change:** new command `budget_categories_check`; `AccountPreview.overlap`; `BankRowPreview.deleted`, `RowFate` gains `deleted`; `budget_copy_month`, `budget_set_average` and `entries_reject` now leave an Undo. |
 | 0.7.161 | 2026-12-22 | MIG-080 (#114): rollback order is per account; an import can be rolled back unless a newer one still in place touches the same accounts (imported into, created, changed an entry in) or download account id; one that wrote nothing traceable holds back every older one. The list and the refusal name the newer import, its date, and a shared account. MIG-080 (#113): the rollback question counts transactions changed by hand since the import (not by an import, a rollback, a cleared mark alone, or a change undone again), approved card entries included, lists up to five, and its button reads Roll back and lose the changes. MIG-207: rollback is per account; categories and splits chosen in Review entries go with the approved transactions. Guide: Coming from Quicken, Investments, Register. No schema change. **API change:** new command `import_rollback_check` and types `RollbackCheck`, `EditedTxn`; `ImportBatch` gains `blocked_by` (`RollbackBlocker`). |
 | 0.7.160 | 2026-12-22 | INV-085 (new, #56): a holdings CSV file for a linked spreadsheet (account, account number, ticker, security, asset class, shares, price, price date; cash as shares at 1); File > Export > Holdings writes it; with Write the holdings file after each change on (SET-040, default off), saved changes and opening the book rewrite it when shares or a price changed, in the background, atomically; failures on the status line; the file is not encrypted. UI-015: the Export submenu lists it. No schema change (settings). **API change:** new command `holdings_export`; Settings gains `holdings_export_folder`, `holdings_export_auto`. |

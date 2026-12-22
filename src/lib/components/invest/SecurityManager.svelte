@@ -4,7 +4,7 @@
   import CsvImportModal from "./CsvImportModal.svelte";
   import TrueUpModal from "./TrueUpModal.svelte";
   import { call, commands } from "../../api";
-  import { dateExample, datePattern, displayDate, parseDate } from "../../format/date";
+  import { completeDate, dateExample, datePattern, displayDate, parseDate } from "../../format/date";
   import { formatPrice, parsePrice } from "../../format/quantity";
   import { LOT_METHODS } from "../../invest/form";
   import { ASSET_CLASSES as CLASSES, SECURITY_TYPES as TYPES, classText } from "../../invest/securityTypes";
@@ -257,7 +257,7 @@
       <form onsubmit={addPrice}>
         <h3>Prices</h3>
         <div class="row">
-          <label>Date <input bind:value={priceDate} placeholder={datePattern()} size="10" /></label>
+          <label>Date <input bind:value={priceDate} placeholder={datePattern()} size="10" onblur={() => (priceDate = completeDate(priceDate, listsState.today))} /></label>
           <label>Price <input bind:value={priceValue} inputmode="decimal" size="10" /></label>
           <button type="submit">Add</button>
         </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { call, commands, withConfirmation } from "../api";
-  import { datePattern, parseDate } from "../format/date";
+  import { completeDate, datePattern, displayDate, parseDate } from "../format/date";
   import { LOT_METHODS } from "../invest/form";
   import { GROUP_LABEL, GROUP_ORDER } from "../state/groups";
   import { confirmState } from "../state/confirm.svelte";
@@ -51,7 +51,7 @@
   let f = $state<AccountFields | null>(
     initial ? structuredClone($state.snapshot(initial)) : null,
   );
-  let openingDate = $state(initial?.opening_date ?? "");
+  let openingDate = $state(displayDate(initial?.opening_date ?? ""));
   let interest = $state(initial?.interest_rate ?? "");
   let limit = $state(initial?.credit_limit ?? "");
   let revealed = $state(false);
@@ -220,7 +220,7 @@
           {#each listsState.taxLines as t (t.id)}<option value={t.id}>{t.form}: {t.line}</option>{/each}
         </select>
       </label>
-      <label>Opening date <input bind:value={openingDate} placeholder={datePattern()} /></label>
+      <label>Opening date <input bind:value={openingDate} placeholder={datePattern()} onblur={() => (openingDate = completeDate(openingDate, today))} /></label>
       <label>Institution <input bind:value={f.institution} /></label>
       <label>
         Account number

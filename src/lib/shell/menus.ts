@@ -133,6 +133,7 @@ export const MENUS: Menu[] = [
           { id: "reports.compare_payee", label: "Current Spending vs. Average by Payee" },
         ],
       },
+      { id: "reports.budget", label: "Budget", items: [{ id: "reports.budget_actual", label: "Budget vs. Actual" }] },
       {
         id: "reports.tax",
         label: "Tax",

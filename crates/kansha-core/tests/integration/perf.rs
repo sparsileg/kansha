@@ -324,7 +324,7 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
     let t = Instant::now();
     let budget = db
         .write(&clock, Origin::System, |tx| {
-            kansha_core::budget::create(tx, today, "Everything")
+            kansha_core::budget::create(tx, today, "Everything", today.year(), None)
         })
         .unwrap();
     check("budget, create", t.elapsed(), 2000, &mut failures);
@@ -342,6 +342,24 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
     let annual = kansha_core::budget::annual(db.conn(), today, budget.id, today.year()).unwrap();
     assert!(!annual.groups[0].rows.is_empty());
     check("budget, annual view", t.elapsed(), 2000, &mut failures);
+    let t = Instant::now();
+    kansha_core::budget::card(
+        db.conn(),
+        today,
+        &kansha_core::budget::CardOptions::default(),
+    )
+    .unwrap();
+    check("budget, Insights card", t.elapsed(), 500, &mut failures);
+    let t = Instant::now();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.interval = kansha_core::reports::Interval::Month;
+    kansha_core::reports::run(db.conn(), &s, today).unwrap();
+    check(
+        "budget vs. actual by month",
+        t.elapsed(),
+        2000,
+        &mut failures,
+    );
     let t = Instant::now();
     kansha_core::budget::graph(
         db.conn(),

@@ -16,6 +16,7 @@ PDF.
 | Net Worth | Net Worth |
 | Spending | Itemized Categories, Itemized Payees, Income/Expense by Category, Income/Expense by Payee |
 | Comparison | Current Spending vs. Average by Category, by Payee |
+| Budget | Budget vs. Actual |
 | Tax | Capital Gains, Tax Schedule, Tax Summary |
 | Saved Reports | The reports you've saved, in their folders |
 

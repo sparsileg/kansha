@@ -34,6 +34,8 @@ export interface ReportMeta {
   /** Income and expense: count transfers to accounts not chosen (RPT-190). */
   cashFlow?: boolean;
   showZero?: boolean;
+  /** Budget vs. Actual: which budget, only over, sort by difference (BUD-090). */
+  budget?: boolean;
 }
 
 const SPENDING: FilterTab[] = ["accounts", "categories", "payees", "tags"];
@@ -140,6 +142,13 @@ export const REPORTS: Record<ReportKind, ReportMeta> = {
     compare: true,
     totalsOnly: true,
   },
+  budget_actual: {
+    kind: "budget_actual",
+    name: "Budget vs. Actual",
+    tabs: [],
+    interval: true,
+    budget: true,
+  },
 };
 
 export const TAB_LABELS: Record<FilterTab, string> = {
@@ -198,6 +207,17 @@ export function presetGroups(kind: ReportKind, current: DatePreset): [DatePreset
     if (!groups.some((g) => g.some(([p]) => p === current))) groups.push(labelled([current]));
     return groups;
   }
+  if (REPORTS[kind].budget) {
+    // Whole months only.
+    const groups: [DatePreset, string][][] = [
+      [["all_dates", "All budget years"]],
+      labelled(PERIOD_PRESETS),
+      labelled(["quarter_to_date", "year_to_date"]),
+      labelled(["last_month", "last_quarter", "last_year", "last_12_months", "custom"]),
+    ];
+    if (!groups.some((g) => g.some(([p]) => p === current))) groups.push(labelled([current]));
+    return groups;
+  }
   return rangeGroups(current, kind === "tax_schedule");
 }
 
@@ -225,6 +245,17 @@ export const INTERVALS: [Interval, string][] = [
   ["half_year", "Half year"],
   ["year", "Year"],
 ];
+
+/** "Columns by" for one report: a budget has no part of a month. */
+export function intervalsFor(kind: ReportKind): [Interval, string][] {
+  if (!REPORTS[kind].budget) return INTERVALS;
+  return [
+    ["none", "Total only"],
+    ["month", "Month"],
+    ["quarter", "Quarter"],
+    ["year", "Year"],
+  ];
+}
 
 export const SUBTOTALS: [Subtotal, string][] = [
   ["term", "Short vs. long-term"],
@@ -336,6 +367,7 @@ export const MENU_REPORTS: Record<string, ReportKind> = {
   "reports.tax_summary": "tax_summary",
   "reports.compare_category": "compare_category",
   "reports.compare_payee": "compare_payee",
+  "reports.budget_actual": "budget_actual",
 };
 
 /** Add or remove ids from a filter: one, or a category with its

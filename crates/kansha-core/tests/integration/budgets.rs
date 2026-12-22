@@ -4,10 +4,12 @@
 
 use kansha_core::accounts::AccountType;
 use kansha_core::budget::{
-    self, Bar, BudgetCell, BudgetId, CopyScope, GraphAt, GraphPeriod, Standing,
+    self, Bar, BudgetCell, BudgetId, CardList, CardOptions, CardPeriod, CopyScope, GraphAt,
+    GraphPeriod, Standing,
 };
 use kansha_core::categories::{CategoryId, CategoryKind, SystemCategory};
 use kansha_core::persistence::{budgets, categories};
+use kansha_core::reports::{self, DatePreset, DateRange, Interval, ReportKind, ReportSettings};
 use kansha_core::testkit::Book;
 use kansha_core::{Clock, Money};
 
@@ -96,7 +98,7 @@ fn fx() -> Fx {
 fn create(fx: &mut Fx, name: &str) -> BudgetId {
     let today = fx.book.clock().today();
     fx.book
-        .write(|tx| budget::create(tx, today, name))
+        .write(|tx| budget::create(tx, today, name, today.year(), None))
         .unwrap()
         .id
 }
@@ -207,12 +209,12 @@ fn names_are_unique_in_any_case() {
     let today = fx.book.clock().today();
     let err = fx
         .book
-        .write(|tx| budget::create(tx, today, "household"))
+        .write(|tx| budget::create(tx, today, "household", today.year(), None))
         .unwrap_err();
     assert!(err.to_string().contains("already exists"), "{err}");
     let err = fx
         .book
-        .write(|tx| budget::create(tx, today, "  "))
+        .write(|tx| budget::create(tx, today, "  ", today.year(), None))
         .unwrap_err();
     assert!(err.to_string().contains("needs a name"), "{err}");
 }
@@ -692,4 +694,530 @@ fn unticking_names_only_the_categories_that_lose_amounts() {
         .filter(|c| c.category == fx.food)
         .collect();
     assert_eq!(food_after, food_before);
+}
+
+fn report(fx: &Fx, s: &ReportSettings) -> reports::Report {
+    reports::run(fx.book.conn(), s, fx.book.clock().today()).unwrap()
+}
+
+fn cell<'a>(r: &'a reports::Report, row: &'a reports::Row, id: &str) -> &'a str {
+    let i = r
+        .columns
+        .iter()
+        .position(|c| c.id == id)
+        .unwrap_or_else(|| panic!("no column {id}"));
+    &row.cells[i]
+}
+
+fn labels(rows: &[reports::Row]) -> Vec<&str> {
+    rows.iter().map(|r| r.label.as_str()).collect()
+}
+
+#[test]
+fn create_copies_a_years_actuals_month_by_month() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    // The years with income or spending, latest first.
+    assert_eq!(
+        budgets::actual_years(fx.book.conn(), today.year()).unwrap(),
+        [2026, 2025]
+    );
+    let made = fx
+        .book
+        .write(|tx| budget::create(tx, today, "Next", 2027, Some(2026)))
+        .unwrap();
+    assert_eq!(made.years, [2027]);
+    let mut want = vec![
+        fx.food,
+        fx.gas,
+        fx.insurance,
+        fx.car,
+        fx.fun,
+        fx.returns,
+        fx.salary,
+        fx.gift,
+    ];
+    want.sort();
+    assert_eq!(made.categories, want, "no equity, no Balance Adjustment");
+    for month in 1..=12 {
+        let at = |c| amount(&fx, made.id, c, 2027, month);
+        let only = |on: u32, v: &str| if month == on { m(v) } else { Money::ZERO };
+        assert_eq!(at(fx.insurance), only(3, "300"), "a yearly bill, once");
+        assert_eq!(at(fx.salary), only(10, "5000"));
+        assert_eq!(at(fx.gift), only(9, "200"));
+        assert_eq!(at(fx.returns), only(10, "-7"), "a refund");
+        let food = match month {
+            1 => m("100"),
+            10 => m("80"),
+            _ => Money::ZERO,
+        };
+        assert_eq!(at(fx.food), food);
+    }
+
+    // Not the year before: its own categories, Old among them.
+    let made = fx
+        .book
+        .write(|tx| budget::create(tx, today, "Older", 2028, Some(2025)))
+        .unwrap();
+    let old = fx.book.find_category("Old").unwrap().unwrap();
+    let mut want = vec![fx.food, old, fx.salary];
+    want.sort();
+    assert_eq!((made.years, made.categories), (vec![2028], want));
+    assert_eq!(amount(&fx, made.id, old, 2028, 6), m("500"));
+    assert_eq!(amount(&fx, made.id, fx.food, 2028, 12), m("1230"));
+}
+
+#[test]
+fn copied_actuals_round_each_month_half_even() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let cash = fx.book.account("Cash", AccountType::Checking).unwrap();
+    for (d, amt) in [("2025-01-05", "-10.50"), ("2025-02-05", "-11.50")] {
+        fx.book
+            .entry(cash, date(d))
+            .amount(m(amt))
+            .category(fx.fun)
+            .save()
+            .unwrap();
+    }
+    let id = fx
+        .book
+        .write(|tx| budget::create(tx, today, "Copy", 2026, Some(2025)))
+        .unwrap()
+        .id;
+    assert_eq!(amount(&fx, id, fx.fun, 2026, 1), m("10"));
+    assert_eq!(amount(&fx, id, fx.fun, 2026, 2), m("12"));
+}
+
+#[test]
+fn create_for_a_coming_year_from_the_average_and_the_years_refused() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let made = fx
+        .book
+        .write(|tx| budget::create(tx, today, "Ahead", 2028, None))
+        .unwrap();
+    assert_eq!(made.years, [2028]);
+    // The same average as for this year.
+    assert_eq!(amount(&fx, made.id, fx.food, 2028, 5), m("111"));
+    for (year, from) in [(2025, None), (2029, None), (2027, Some(2027))] {
+        assert!(
+            fx.book
+                .write(|tx| budget::create(tx, today, "No", year, from))
+                .is_err(),
+            "{year} {from:?}"
+        );
+    }
+}
+
+fn on(budget: Option<BudgetId>) -> CardOptions {
+    CardOptions {
+        budget,
+        ..CardOptions::default()
+    }
+}
+
+#[test]
+fn the_card_shows_this_month_and_the_categories_most_over() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let c = budget::card(fx.book.conn(), today, &on(None))
+        .unwrap()
+        .unwrap();
+    assert_eq!((c.budget, c.name.as_str()), (id, "Household"));
+    assert!(c.held);
+    // 102 + 100 − 9 budgeted; 80 + 50 − 7 and Fun's 25 spent.
+    assert_eq!(c.summary.budget, m("193"));
+    assert_eq!(c.summary.spending, m("148"));
+    assert_eq!(c.summary.amount, m("45"));
+    // 148 ÷ 193 = 76.7 %.
+    assert_eq!(c.percent, Some(77));
+    assert_eq!((c.day, c.days), (13, 31));
+    // Returns is 2 over; Fun, not budgeted, is not a category over.
+    let over: Vec<_> = c.rows.iter().map(|o| (o.category, o.amount)).collect();
+    assert_eq!(over, [(fx.returns, m("2"))]);
+
+    // Four over: the three largest, largest first.
+    set(&mut fx.book, id, fx.food, 2026, 10, "10"); // 70 over
+    set(&mut fx.book, id, fx.car, 2026, 10, "20"); // 30 over
+    set(&mut fx.book, id, fx.insurance, 2026, 10, "-5"); // 5 over
+    let c = budget::card(fx.book.conn(), today, &on(Some(id)))
+        .unwrap()
+        .unwrap();
+    let over: Vec<_> = c.rows.iter().map(|o| (o.category, o.amount)).collect();
+    assert_eq!(
+        over,
+        [
+            (fx.food, m("70")),
+            (fx.car, m("30")),
+            (fx.insurance, m("5"))
+        ]
+    );
+}
+
+#[test]
+fn the_card_falls_back_to_the_first_budget_and_is_empty_without_one() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    assert_eq!(
+        budget::card(fx.book.conn(), today, &on(None)).unwrap(),
+        None
+    );
+    let b = create(&mut fx, "Beta");
+    let a = create(&mut fx, "Alpha");
+    let mut settings = kansha_core::settings::load(fx.book.conn()).unwrap();
+    assert_eq!(settings.budget_card.budget, None);
+    settings.budget_card.budget = Some(b);
+    fx.book
+        .write(|tx| kansha_core::settings::save(tx, &settings))
+        .unwrap();
+    let saved = kansha_core::settings::load(fx.book.conn()).unwrap();
+    assert_eq!(saved.budget_card.budget, Some(b));
+    let shown = |fx: &Fx, id| {
+        budget::card(fx.book.conn(), today, &on(id))
+            .unwrap()
+            .unwrap()
+            .budget
+    };
+    assert_eq!(shown(&fx, Some(b)), b);
+    assert_eq!(shown(&fx, None), a, "first by name");
+    fx.book.write(|tx| budget::delete(tx, b)).unwrap();
+    assert_eq!(shown(&fx, Some(b)), a, "a deleted one");
+    // A year it does not hold: nothing to be over.
+    let c = budget::card(fx.book.conn(), date("2027-02-01"), &on(Some(a)))
+        .unwrap()
+        .unwrap();
+    assert!(!c.held && c.rows.is_empty());
+    assert_eq!((c.percent, c.days), (None, 28));
+}
+
+#[test]
+fn the_card_lists_the_closest_to_the_limit_over_or_not() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    set(&mut fx.book, id, fx.car, 2026, 10, "0"); // spending, no budget
+    let near = CardOptions {
+        list: CardList::Near,
+        rows: 10,
+        ..on(Some(id))
+    };
+    let c = budget::card(fx.book.conn(), today, &near).unwrap().unwrap();
+    // Every budgeted category with spending, highest percent first,
+    // the one with nothing budgeted before all.
+    assert_eq!(
+        c.rows
+            .iter()
+            .map(|r| (r.category, r.percent, r.amount, r.over))
+            .collect::<Vec<_>>(),
+        [
+            (fx.car, None, m("50"), true),
+            (fx.food, Some(78), m("22"), false),
+        ]
+    );
+    let one = CardOptions { rows: 1, ..near };
+    let c = budget::card(fx.book.conn(), today, &one).unwrap().unwrap();
+    assert_eq!(c.rows.len(), 1);
+}
+
+#[test]
+fn the_card_for_the_year_to_date_equals_the_graph_view() {
+    let (fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let ytd = CardOptions {
+        period: CardPeriod::YearToDate,
+        ..on(Some(id))
+    };
+    let c = budget::card(fx.book.conn(), today, &ytd).unwrap().unwrap();
+    let g = budget::graph(fx.book.conn(), today, id, GraphPeriod::YearToDate, None).unwrap();
+    assert_eq!(c.summary, g.summary);
+    // October 13 is day 286; October ends on day 304.
+    assert_eq!((c.day, c.days), (286, 304));
+}
+
+#[test]
+fn the_card_lists_the_chosen_categories_which_follow_a_merge_and_a_delete() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let mut s = kansha_core::settings::load(fx.book.conn()).unwrap();
+    assert_eq!(s.budget_card, CardOptions::default());
+    s.budget_card = CardOptions {
+        budget: Some(id),
+        period: CardPeriod::YearToDate,
+        list: CardList::Chosen,
+        rows: 5,
+        categories: vec![fx.insurance, fx.food, fx.fun],
+    };
+    fx.book
+        .write(|tx| kansha_core::settings::save(tx, &s))
+        .unwrap();
+    let kept = |fx: &Fx| {
+        kansha_core::settings::load(fx.book.conn())
+            .unwrap()
+            .budget_card
+    };
+    assert_eq!(kept(&fx), s.budget_card);
+    let shown = |fx: &Fx| {
+        let o = CardOptions {
+            period: CardPeriod::Month,
+            rows: 1,
+            ..kept(fx)
+        };
+        let c = budget::card(fx.book.conn(), today, &o).unwrap().unwrap();
+        c.rows.iter().map(|r| r.category).collect::<Vec<_>>()
+    };
+    // All of them, whatever `rows` says; Fun is not in the budget.
+    let mut both = shown(&fx);
+    both.sort();
+    let mut want = vec![fx.food, fx.insurance];
+    want.sort();
+    assert_eq!(both, want);
+
+    fx.book
+        .write(|tx| kansha_core::persistence::categories::merge(tx, fx.insurance, fx.car))
+        .unwrap();
+    assert_eq!(kept(&fx).categories, [fx.car, fx.food, fx.fun]);
+    let spare = fx.book.category("Spare", CategoryKind::Expense).unwrap();
+    let mut s = kansha_core::settings::load(fx.book.conn()).unwrap();
+    s.budget_card.categories = vec![spare, fx.food];
+    fx.book
+        .write(|tx| {
+            kansha_core::settings::save(tx, &s)?;
+            kansha_core::persistence::categories::delete(tx, spare)
+        })
+        .unwrap();
+    assert_eq!(kept(&fx).categories, [fx.food]);
+
+    s.budget_card.rows = 11;
+    assert!(
+        fx.book
+            .write(|tx| kansha_core::settings::save(tx, &s))
+            .is_err()
+    );
+}
+
+#[test]
+fn the_report_equals_the_annual_view_for_the_same_months() {
+    let (mut fx, id) = annual_fx();
+    // Cents, so that rounding is tested too.
+    let chk = fx.book.account("Second", AccountType::Checking).unwrap();
+    for (d, amt, c) in [
+        ("2026-02-03", "-33.33", fx.food),
+        ("2026-02-04", "-0.50", fx.fun),
+        ("2026-04-04", "-1.17", fx.gas),
+        ("2026-11-04", "-9.99", fx.food),
+    ] {
+        fx.book
+            .entry(chk, date(d))
+            .amount(m(amt))
+            .category(c)
+            .save()
+            .unwrap();
+    }
+    let today = fx.book.clock().today();
+    let v = budget::annual(fx.book.conn(), today, id, 2026).unwrap();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.interval = Interval::Month;
+    let exact = report(&fx, &s);
+    s.cents = false;
+    let r = report(&fx, &s);
+    assert_eq!(labels(&r.rows), ["Expenses", "Income", "Total"]);
+
+    let same = |row: &reports::Row, a: &budget::AnnualRow| {
+        assert_eq!(row.label, format!("{}{}", a.prefix, a.name));
+        for (i, f) in a.months.iter().chain([&a.year]).enumerate() {
+            for (id, want) in [
+                ("budget", f.budget),
+                ("actual", f.actual),
+                ("difference", f.balance),
+            ] {
+                let got = cell(&r, row, &format!("p{i}_{id}"));
+                assert_eq!(got, want.to_string(), "{} p{i}_{id}", row.label);
+            }
+        }
+    };
+    for (section, g) in r.rows.iter().zip(&v.groups) {
+        same(section, &g.total);
+        let want: Vec<_> = g.rows.iter().chain(g.other.as_ref()).collect();
+        assert_eq!(section.children.len(), want.len());
+        for (row, a) in section.children.iter().zip(want) {
+            same(row, a);
+            assert_eq!(row.children.len(), a.children.len());
+            for (row, a) in row.children.iter().zip(&a.children) {
+                same(row, a);
+            }
+        }
+    }
+    same(&r.rows[2], &v.total);
+
+    // To the cent: 548 + 33.33 + 0.50 + 1.17 + 9.99.
+    assert_eq!(cell(&exact, &exact.rows[0], "p12_actual"), "592.99");
+    // October, and only it, is unfinished; so is the year.
+    let so_far: Vec<_> = r
+        .columns
+        .iter()
+        .filter(|c| c.label.contains("so far"))
+        .map(|c| c.id.as_str())
+        .collect();
+    assert!(
+        so_far
+            .iter()
+            .all(|id| id.starts_with("p9_") || id.starts_with("p12_"))
+    );
+    assert_eq!(r.columns[9 * 4].label, "Oct 2026 so far: Budget");
+}
+
+#[test]
+fn the_report_projects_the_year_end() {
+    let (fx, _) = annual_fx();
+    let r = report(&fx, &ReportSettings::defaults(ReportKind::BudgetActual));
+    let ids: Vec<_> = r.columns.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "p0_budget",
+            "p0_actual",
+            "p0_difference",
+            "p0_percent",
+            "projected",
+            "projected_difference"
+        ]
+    );
+    assert_eq!(r.columns[1].label, "Actual so far");
+    assert_eq!(r.from, Some(date("2026-01-01")));
+    assert_eq!(r.to, date("2026-12-31"));
+    let food = &r.rows[0].children[2];
+    assert_eq!(food.label, "Food");
+    // 100 through September, then 102 for October to December.
+    assert_eq!(cell(&r, food, "projected"), "406.00");
+    assert_eq!(cell(&r, food, "projected_difference"), "818.00");
+    // 180 ÷ 1,224.
+    assert_eq!(cell(&r, food, "p0_percent"), "14.71");
+    let other = &r.rows[0].children[4];
+    assert_eq!(labels(&other.children), ["Fun"]);
+    assert_eq!(cell(&r, other, "p0_percent"), "", "nothing budgeted");
+    // Expenses: 400 spent, then 193 + 102 + 102.
+    assert_eq!(cell(&r, &r.rows[0], "projected"), "797.00");
+    // Income: Gift 200 by September, then 5,000 a month.
+    assert_eq!(cell(&r, &r.rows[1], "projected"), "15200.00");
+    assert_eq!(cell(&r, &r.rows[2], "projected"), "14403.00");
+    assert_eq!(cell(&r, &r.rows[2], "p0_percent"), "");
+    match &r.rows[0].children[0].drill {
+        Some(reports::Drill::Budget { categories }) => {
+            assert!(categories.contains(&fx.car) && categories.contains(&fx.gas));
+        }
+        d => panic!("{d:?}"),
+    }
+}
+
+#[test]
+fn the_report_covers_whole_months_and_projects_only_this_whole_year() {
+    let (fx, _) = annual_fx();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.range = DateRange {
+        preset: DatePreset::Custom,
+        from: Some(date("2026-09-20")),
+        to: Some(date("2026-10-02")),
+    };
+    let r = report(&fx, &s);
+    assert_eq!(
+        (r.from, r.to),
+        (Some(date("2026-09-01")), date("2026-10-31"))
+    );
+    assert!(!r.columns.iter().any(|c| c.id.starts_with("projected")));
+    // Food's September and October budgets, and October's 80.
+    let food = &r.rows[0].children[2];
+    assert_eq!(cell(&r, food, "p0_budget"), "204.00");
+    assert_eq!(cell(&r, food, "p0_actual"), "80.00");
+    // The last 12 months are 12, not the 13 that hold their days.
+    s.range.preset = DatePreset::Last12Months;
+    let r = report(&fx, &s);
+    assert_eq!(
+        (r.from, r.to),
+        (Some(date("2025-11-01")), date("2026-10-31"))
+    );
+}
+
+#[test]
+fn past_years_are_blank_where_the_budget_holds_none() {
+    let (mut fx, id) = annual_fx();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.interval = Interval::Year;
+    s.range = DateRange {
+        preset: DatePreset::Custom,
+        from: Some(date("2025-01-01")),
+        to: Some(date("2026-12-31")),
+    };
+    let r = report(&fx, &s);
+    let food = &r.rows[0].children[2];
+    assert_eq!(cell(&r, food, "p0_actual"), "1230.00");
+    for blank in ["p0_budget", "p0_difference", "p0_percent", "p2_budget"] {
+        assert_eq!(cell(&r, food, blank), "", "{blank}");
+    }
+    assert_eq!(cell(&r, food, "p1_budget"), "1224.00");
+    assert_eq!(cell(&r, food, "p2_actual"), "1410.00");
+    assert!(r.note.contains("no amounts for 2025"), "{}", r.note);
+
+    // All dates: the years the budget holds, through this one.
+    s.range.preset = DatePreset::AllDates;
+    assert_eq!(report(&fx, &s).from, Some(date("2026-01-01")));
+    fx.book
+        .write(|tx| budget::create_year(tx, id, 2025, None))
+        .unwrap();
+    let r = report(&fx, &s);
+    assert_eq!(r.from, Some(date("2025-01-01")));
+    assert_eq!(r.to, date("2026-12-31"));
+    assert!(r.note.contains("the budget has now"), "{}", r.note);
+}
+
+#[test]
+fn only_over_budget_and_sorting_by_difference() {
+    let (fx, _) = annual_fx();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.by_difference = true;
+    let r = report(&fx, &s);
+    // Insurance 300 over, Returns 2 over, Car 50 left, Food 1,044 left;
+    // Everything Else stays last.
+    assert_eq!(
+        labels(&r.rows[0].children),
+        [
+            "Car: Insurance",
+            "Returns",
+            "Car",
+            "Food",
+            "Everything Else"
+        ]
+    );
+    s.only_over = true;
+    let r = report(&fx, &s);
+    assert_eq!(labels(&r.rows), ["Expenses over budget"]);
+    assert_eq!(
+        labels(&r.rows[0].children),
+        ["Car: Insurance", "Returns", "Everything Else"]
+    );
+    // Its figures are the sum of the rows shown: 300 − 7 + 25.
+    assert_eq!(cell(&r, &r.rows[0], "p0_actual"), "318.00");
+    assert_eq!(cell(&r, &r.rows[0], "p0_difference"), "-327.00");
+}
+
+#[test]
+fn the_report_hides_figures_and_runs_with_no_budget() {
+    let (fx, id) = annual_fx();
+    let mut s = ReportSettings::defaults(ReportKind::BudgetActual);
+    s.hidden_columns = vec!["percent".into(), "projected".into()];
+    let r = report(&fx, &s);
+    let ids: Vec<_> = r.columns.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "p0_budget",
+            "p0_actual",
+            "p0_difference",
+            "projected_difference"
+        ]
+    );
+    let mut fx = fx;
+    fx.book.write(|tx| budget::delete(tx, id)).unwrap();
+    s.budget = Some(id);
+    let r = report(&fx, &s);
+    assert!(r.rows.is_empty() && r.note.starts_with("No budget yet"));
 }

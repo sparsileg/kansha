@@ -1,9 +1,9 @@
 <script lang="ts">
   // Insights (INS-010 … INS-030): named tabs of cards, in the sheet's
-  // title band. The cards (CARD-010 … CARD-060, `lib/insights/cards.ts`)
+  // title band. The cards (CARD-010 … CARD-090, `lib/insights/cards.ts`)
   // show net worth and its parts, this month's income and spending, net
-  // worth over 1, 2, or 5 years, what is due, what needs attention, and
-  // the user's spending cards.
+  // worth over 1, 2, or 5 years, what is due, what needs attention, this
+  // month against a budget, and the user's spending cards.
   // The gear acts on the tab shown:
   // Customize <name>…, New spending card…, Create new insight…, Move
   // left/right, Delete insight….
@@ -13,14 +13,17 @@
   import ContextMenu from "../lib/components/ContextMenu.svelte";
   import GearButton from "../lib/components/GearButton.svelte";
   import InsightModal from "../lib/components/InsightModal.svelte";
+  import BudgetCardModal from "../lib/components/insights/BudgetCardModal.svelte";
+  import BudgetSummary from "../lib/components/budget/BudgetSummary.svelte";
   import CardFilterModal from "../lib/components/insights/CardFilterModal.svelte";
   import SpendingTable from "../lib/components/insights/SpendingTable.svelte";
   import ReportChart from "../lib/components/reports/ReportChart.svelte";
   import { cardsOf, spendingId, type CardId } from "../lib/insights/cards";
   import { displayDate } from "../lib/format/date";
-  import { formatMoney } from "../lib/format/money";
+  import { formatMoney, formatMoneyWhole } from "../lib/format/money";
   import { openAccount, openInsight, openInsights } from "../lib/shell/nav";
   import { attentionState } from "../lib/state/attention.svelte";
+  import { budgetState } from "../lib/state/budget.svelte";
   import { confirmState } from "../lib/state/confirm.svelte";
   import { dialogState } from "../lib/state/dialogs.svelte";
   import { listsState } from "../lib/state/lists.svelte";
@@ -28,7 +31,7 @@
   import { statusState } from "../lib/state/status.svelte";
   import { viewState } from "../lib/state/view.svelte";
   import { openPanel } from "../lib/shell/panels";
-  import type { AccountId, Attention, CardData, CategoryId, Chart, ExpenseCard, Insight, SpendingCard, SpendingCardId, SpendingColumn, SpendingRowsBy, TagId } from "../lib/types/bindings";
+  import type { AccountId, Attention, BudgetCard, CardData, CardList, CategoryId, Chart, ExpenseCard, Insight, SpendingCard, SpendingCardId, SpendingColumn, SpendingRowsBy, TagId } from "../lib/types/bindings";
 
   import { bookSettings } from "../lib/state/booksettings.svelte";
 
@@ -92,13 +95,45 @@
       });
   });
 
+  // The Budget card, loaded only while it is shown, and again when the
+  // budgets change; what it shows is a book setting, changed with its
+  // list and its gear's Customize… (CARD-090).
+  let budgetCard = $state<BudgetCard | null>(null);
+  let budgetLoaded = $state(false);
+  let budgetError = $state<string | null>(null);
+  let budgetSeq = 0;
+  let customizingBudget = $state(false);
+  const BUDGET_LISTS: Record<CardList, { caption: string; none: string }> = {
+    over: { caption: "Most over budget", none: "No category is over budget." },
+    near: { caption: "Closest to the limit", none: "No spending in the budgeted categories." },
+    chosen: { caption: "Chosen categories", none: "None of the chosen categories is in this budget. Choose with the gear’s Customize…." },
+  };
+  const showsBudget = $derived(cards.some((c) => c.id === "budget"));
+
+  $effect(() => {
+    if (!showsBudget) return;
+    void budgetState.list;
+    void budgetState.version;
+    const mine = ++budgetSeq;
+    call(commands.budgetCard($state.snapshot(bookSettings.value.budget_card)))
+      .then((b) => {
+        if (mine !== budgetSeq) return;
+        budgetCard = b;
+        budgetLoaded = true;
+        budgetError = null;
+      })
+      .catch((e) => {
+        if (mine === budgetSeq) budgetError = e instanceof Error ? e.message : String(e);
+      });
+  });
+
   // Spending cards, each loaded only while it is shown, and again when the
   // cards are reloaded after a change (CARD-060). A card's gear has
   // Customize… (name, accounts, categories, tags, columns) and Delete card….
   let spent = $state<Record<SpendingCardId, ExpenseCard>>({});
   let spentError = $state<Record<SpendingCardId, string>>({});
   const spentSeq: Record<SpendingCardId, number> = {};
-  let cardMenu = $state<{ x: number; y: number; card: SpendingCard } | null>(null);
+  let cardMenu = $state<{ x: number; y: number; card: SpendingCard | "budget" } | null>(null);
   let customizing = $state<SpendingCard | null>(null);
   /** New spending card… is open: nothing exists until OK. */
   let making = $state(false);
@@ -121,7 +156,7 @@
     }
   });
 
-  function openCardMenu(e: MouseEvent, card: SpendingCard) {
+  function openCardMenu(e: MouseEvent, card: SpendingCard | "budget") {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     cardMenu = cardMenu ? null : { x: r.right, y: r.bottom, card };
   }
@@ -130,7 +165,7 @@
     { label: "Customize…", action: () => (customizing = card) },
     { label: "Delete card…", action: () => void deleteCard(card) },
   ];
-  const cardMenuItems = $derived(cardMenu === null ? [] : cardItems(cardMenu.card));
+  const cardMenuItems = $derived(cardMenu === null ? [] : cardMenu.card === "budget" ? [{ label: "Customize…", action: () => (customizingBudget = true) }] : cardItems(cardMenu.card));
 
   // Only these columns include scheduled transactions.
   const showsScheduled = (id: SpendingCardId) =>
@@ -246,6 +281,7 @@
     net_worth_trend: trendChart,
     upcoming,
     attention,
+    budget: budgetBody,
   };
 </script>
 
@@ -275,6 +311,9 @@
   {/if}
   {#if cardMenu}
     <ContextMenu x={cardMenu.x} y={cardMenu.y} onclose={() => (cardMenu = null)} items={cardMenuItems} />
+  {/if}
+  {#if customizingBudget && budgetCard}
+    <BudgetCardModal budget={budgetCard.budget} onclose={() => (customizingBudget = false)} />
   {/if}
   {#if making}
     <CardFilterModal
@@ -315,6 +354,7 @@
                   >{/if}
               </h2>
               {#if c.id === "net_worth_trend"}{@render trendControls()}{/if}
+              {#if c.id === "budget" && budgetCard}{@render budgetControls(budgetCard)}{/if}
               {#if c.spending !== undefined}
                 {@const card = listsState.spendingCards.find((s) => s.id === c.spending)}
                 {#if card}<GearButton label={`${card.name} options`} onclick={(e) => openCardMenu(e, card)} />{/if}
@@ -389,6 +429,56 @@
     <p class="err" role="alert">{trendError}</p>
   {:else if trend}
     <ReportChart chart={trend} height={200} />
+  {:else}
+    <p class="sub">Loading…</p>
+  {/if}
+{/snippet}
+
+{#snippet budgetControls(b: BudgetCard)}
+  <select
+    aria-label="Budget"
+    value={b.budget}
+    onchange={(e) => void bookSettings.update({ budget_card: { ...bookSettings.value.budget_card, budget: Number(e.currentTarget.value) } })}
+  >
+    {#each budgetState.list as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+  </select>
+  <GearButton label="Budget options" onclick={(e) => openCardMenu(e, "budget")} />
+{/snippet}
+
+{#snippet budgetBody(_: CardData)}
+  {#if budgetError}
+    <p class="err" role="alert">{budgetError}</p>
+  {:else if budgetCard}
+    {@const b = budgetCard}
+    <!-- The link covers the card: a click anywhere opens the budget. -->
+    <div class="budget-card">
+      <BudgetSummary summary={b.summary} />
+      {#if !b.held}
+        <p class="sub">This budget has no amounts for {b.year}.</p>
+      {:else}
+        <p>{b.percent === null ? "Nothing budgeted" : `${b.percent}% spent`}, day {b.day} of {b.days}</p>
+        {@const list = bookSettings.value.budget_card.list}
+        {#if b.rows.length}
+          <table>
+            <caption>{BUDGET_LISTS[list].caption}</caption>
+            <tbody>
+              {#each b.rows as r (r.category)}
+                <tr>
+                  <td>{r.prefix}{r.name}</td>
+                  {#if list !== "over"}<td class="num">{r.percent === null ? "" : `${r.percent}%`}</td>{/if}
+                  <td class="num">${formatMoneyWhole(r.amount)} {r.over ? "over" : "left"}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {:else}
+          <p class="sub">{BUDGET_LISTS[list].none}</p>
+        {/if}
+      {/if}
+      <button type="button" class="link cover" onclick={() => budgetState.open(b.budget, b.year)}>Open budget</button>
+    </div>
+  {:else if budgetLoaded}
+    <p class="sub">No budgets. Create one with Budget ▸ Create Budget….</p>
   {:else}
     <p class="sub">Loading…</p>
   {/if}
@@ -485,6 +575,30 @@
 {/snippet}
 
 <style>
+  .budget-card {
+    position: relative;
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  .budget-card > :global(.summary),
+  .budget-card table {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .budget-card p {
+    margin: 0;
+  }
+  .budget-card caption {
+    text-align: left;
+    font-weight: 600;
+  }
+  .cover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+  }
   /* After a spending card's name: lighter, so the name stands out. */
   .note {
     font-weight: 400;

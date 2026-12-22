@@ -16,7 +16,7 @@ function preview(o?: BankOptions): BankPreview {
   const f1 = o?.rows?.[KEY]?.["F1"];
   const update = typeof f1 === "object" && "update" in f1;
   return {
-    file_name: "Citi.OFX",
+    file_name: "Card.OFX",
     statements: [
       {
         key: KEY,
@@ -71,6 +71,7 @@ function preview(o?: BankOptions): BankPreview {
                   deleted: true,
                 },
               ],
+        repeats: account === null ? [] : [{ date: "2026-11-05", payee: "BAKERY", amount: "-8.00" }],
         unmatched: account === null ? [] : [MISSING],
       },
     ],
@@ -83,6 +84,7 @@ function preview(o?: BankOptions): BankPreview {
     near: 0,
     in_review: 0,
     seen: 1,
+    repeats: account === null ? 0 : 1,
     days: o?.days ?? 10,
     problems: [],
     imported_before: null,
@@ -96,7 +98,7 @@ vi.mock("../../api", async (orig) => {
   return {
     ...real,
     commands: {
-      pickBankFile: () => Promise.resolve("/d/Citi.OFX"),
+      pickBankFile: () => Promise.resolve("/d/Card.OFX"),
       bankOpen: () => {
         calls.list.push("open");
         return ok(preview());
@@ -117,6 +119,7 @@ vi.mock("../../api", async (orig) => {
           updated: update ? 1 : 0,
           in_review: 0,
           skipped: 1,
+          removed: 1,
           reconcile: [{ account: 5, statement_date: "2026-11-30", statement_balance: "512.40", in_review: update ? 23 : 24 }],
         });
       },
@@ -152,7 +155,7 @@ describe("Import a card download (MIG-207)", () => {
     const onclose = vi.fn();
     render(BankImportModal, { onclose });
     await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
-    await screen.findByText("Citi.OFX");
+    await screen.findByText("Card.OFX");
     expect(screen.getByText(/No card account ends the same/)).toBeTruthy();
     const add = () => screen.getByRole("button", { name: /^Import:/ }) as HTMLButtonElement;
     expect(add().disabled).toBe(true);
@@ -196,7 +199,7 @@ describe("Import a card download (MIG-207)", () => {
     const onclose = vi.fn();
     render(BankImportModal, { onclose });
     await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
-    await screen.findByText("Citi.OFX");
+    await screen.findByText("Card.OFX");
     await fireEvent.change(screen.getByLabelText("Import account ending 5652 into"), { target: { value: "5" } });
 
     // Entries the download does not have: not posted yet, or mistyped.
@@ -225,7 +228,7 @@ describe("Import a card download (MIG-207)", () => {
   it("a row imported before, since deleted, is skipped unless added again (#116)", async () => {
     render(BankImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
-    await screen.findByText("Citi.OFX");
+    await screen.findByText("Card.OFX");
     await fireEvent.change(screen.getByLabelText("Import account ending 5652 into"), { target: { value: "5" } });
     const fate = (await screen.findByLabelText(/What happens to BOOKSTORE/)) as HTMLSelectElement;
     expect(fate.value).toBe("skip");
@@ -238,5 +241,16 @@ describe("Import a card download (MIG-207)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Import:/ }));
     await vi.waitFor(() => expect(calls.options.length).toBe(1));
     expect(calls.options[0].rows?.[KEY]?.["F9"]).toBeUndefined();
+  });
+
+  it("lists entries in review that repeat a row, and says they were removed (#118)", async () => {
+    render(BankImportModal, { onclose: vi.fn() });
+    await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+    await screen.findByText("Card.OFX");
+    await fireEvent.change(screen.getByLabelText("Import account ending 5652 into"), { target: { value: "5" } });
+    const list = await screen.findByRole("table", { name: /Repeats in Review entries/ });
+    expect(list.textContent).toContain("BAKERY");
+    await fireEvent.click(screen.getByRole("button", { name: /^Import:.*1 repeats removed$/ }));
+    await screen.findByText(/1 repeats removed from Review entries/);
   });
 });

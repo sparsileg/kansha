@@ -2,7 +2,7 @@
 
 Each report, what it shows, and the choices it has beyond the date
 range. Every report has **Totals only** in Customize, except Asset
-Allocation. See [Reports](reports.md) for the window they share.
+Allocation and Budget vs. Actual. See [Reports](reports.md) for the window they share.
 
 ## Investing
 
@@ -88,6 +88,28 @@ Payees.
 
 **Current Spending vs. Average by Payee.** The same, by payee.
 
+## Budget
+
+**Budget vs. Actual.** Each category of a budget with its budget,
+actual, difference, and percent of budget. The rows and figures match
+the budget's Annual View. Everything Else opens to show the categories
+it covers. Click a figure to see its transactions.
+
+| Choice | What it does |
+|:---|:---|
+| Budget | Which budget |
+| Columns by | Total only, Month, Quarter, or Year |
+| Sort by | Category, or Difference with the worst first |
+| Only over budget | Just the expense categories over budget; the total covers only those |
+
+- The month in progress is marked "so far".
+- **Projected year end** appears when the range is all of this year.
+  It adds what you spent in the finished months to the budget for this
+  month and later.
+- A year the budget has no amounts for shows a blank budget, not 0.
+- Past years use the budget's amounts as they are now, including any
+  you changed since.
+
 ## Tax
 
 **Capital Gains.** The Investing report above, starting at Last year.
@@ -123,7 +145,9 @@ tax.
 | Last month, Last quarter, Last year | The whole period before this one |
 | Last 30 days, Last 12 months | Back from today |
 | Custom dates… | Any from and to dates |
-| Monthly, Quarterly, Yearly | Tax Schedule: a second list picks which one |
+| Monthly, Quarterly, Yearly | Tax Schedule and Budget vs. Actual: a second list picks which one |
+
+Budget vs. Actual offers whole months only.
 
 The comparison reports have their own list: Current and Last week,
 month, quarter, and year. The first day of a week follows **Settings

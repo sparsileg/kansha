@@ -7,6 +7,7 @@
     buildQuery,
     CLEARED,
     COMPARISONS,
+    completeFindValue,
     FIELDS,
     keyId,
     newRow,
@@ -14,7 +15,7 @@
     replaceValue,
     type FindRow,
   } from "../findreplace/form";
-  import { displayDate } from "../format/date";
+  import { completeDate, displayDate } from "../format/date";
   import { formatMoney } from "../format/money";
   import { confirmState } from "../state/confirm.svelte";
   import { listsState } from "../state/lists.svelte";
@@ -197,6 +198,7 @@
             list={listFor(row.field)}
             bind:value={row.value}
             onkeydown={onValueKey}
+            onblur={() => (row.value = completeFindValue(row, listsState.today))}
           />
         {/if}
         {#if i === 0}
@@ -280,7 +282,13 @@
           {#each CLEARED.slice(0, 2) as c (c)}<option value={c}>{c}</option>{/each}
         </select>
       {:else}
-        <input type="text" aria-label="Replace with" list={listFor(replaceField)} bind:value={replaceWith} />
+        <input
+          type="text"
+          aria-label="Replace with"
+          list={listFor(replaceField)}
+          bind:value={replaceWith}
+          onblur={() => replaceField === "date" && (replaceWith = completeDate(replaceWith, listsState.today))}
+        />
       {/if}
       <button type="button" onclick={() => void replaceAll()} disabled={replacing || !checkedCount}>Replace all</button>
     </div>

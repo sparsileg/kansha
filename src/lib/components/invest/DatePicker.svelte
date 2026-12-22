@@ -48,6 +48,8 @@
       return;
     }
     error = false;
+    // Written out here too: the same date typed short changes no value.
+    text = displayDate(iso);
     if (iso !== value) onchange(iso);
   }
 

@@ -5,10 +5,14 @@
 //!
 //! Each statement goes to a credit card account: the one chosen, else
 //! the one chosen for it last time, else the one whose account number
-//! ends in the same four digits. A row whose `FITID` was received before
-//! for that statement account is skipped once its entry was approved,
-//! rejected, or matched; one still waiting in review is not added again
-//! but is matched anew, and a match takes its entry out of review.
+//! ends in the same four digits. A row received before for that
+//! statement account is skipped once its entry was approved, rejected,
+//! or matched; one still waiting in review is not added again but is
+//! matched anew, and a match takes its entry out of review. A row is
+//! known by the bank's date, amount and name for it, counted (#118): of
+//! two equal charges with one received before, one is new. The bank's
+//! `FITID` is kept but decides nothing: some banks number the rows of
+//! each file anew.
 //! The import is one batch (MIG-080), archived (MIG-170); rolling it
 //! back removes its entries and the transactions approved from them.
 //!
@@ -43,7 +47,7 @@ use chrono::Days;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::ofx::{self, OfxFile, OfxStatement};
+use super::ofx::{self, OfxFile, OfxStatement, OfxTxn};
 use super::{ArchiveTarget, ImportNote, sha256_hex, write_archive};
 use crate::accounts::{AccountId, AccountStatus, AccountType};
 use crate::date::{Clock, Date, Timestamp};
@@ -53,7 +57,8 @@ use crate::ledger::{self, Cleared, Entry, TxnId};
 use crate::money::Money;
 use crate::payee_rules;
 use crate::persistence::entries::{
-    self as repo, BankRow, EntrySource, MatchCandidate, NewEntryFile, NewPending, PendingStatus,
+    self as repo, BankRow, EntrySource, HeldRow, MatchCandidate, NewEntryFile, NewPending,
+    PendingStatus,
 };
 use crate::persistence::{Db, accounts, imports, ledger as ledger_repo, settings};
 
@@ -71,7 +76,7 @@ const MATCH_DAYS_KEY: &str = "import.ofx.match_days";
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct BankOptions {
     pub accounts: BTreeMap<String, Option<AccountId>>,
-    /// By statement key, then the row's `FITID`: a match or review
+    /// By statement key, then the row's [`BankRowPreview::fitid`]: a match or review
     /// chosen in place of what matching found (#107).
     #[serde(default)]
     pub rows: BTreeMap<String, BTreeMap<String, RowChoice>>,
@@ -101,7 +106,7 @@ pub enum RowChoice {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RowFate {
-    /// Received before (by `FITID`) and approved, rejected, or matched:
+    /// Received before and approved, rejected, or matched:
     /// skipped.
     Seen,
     /// Received before and still waiting in Review entries, matching
@@ -138,6 +143,8 @@ pub struct MatchEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct BankRowPreview {
+    /// The bank's id of the row, made different when the file gives one
+    /// id to two charges: names the row within this file only.
     pub fitid: String,
     pub date: Date,
     pub name: String,
@@ -172,6 +179,20 @@ pub struct BankRowPreview {
     #[serde(skip)]
     #[cfg_attr(feature = "specta", specta(skip))]
     pub waiting: Option<i64>,
+}
+
+/// An entry waiting in Review entries that repeats a row handled or
+/// waiting already (#118): the bank had given the charge another id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct RepeatEntry {
+    #[serde(skip)]
+    #[cfg_attr(feature = "specta", specta(skip))]
+    pub id: i64,
+    pub date: Date,
+    pub payee: String,
+    /// The bank's `TRNAMT` (a charge is negative).
+    pub amount: Money,
 }
 
 /// How a statement's account was found.
@@ -228,8 +249,11 @@ pub struct BankStatementPreview {
     pub several: i64,
     /// Rows still waiting in review from before, left there.
     pub in_review: i64,
-    /// Rows received before (by `FITID`) and decided, skipped.
+    /// Rows received before and decided, skipped.
     pub seen: i64,
+    /// Entries in review that repeat a row of the file received before:
+    /// importing removes them (#118).
+    pub repeats: Vec<RepeatEntry>,
     pub first_date: Option<Date>,
     pub last_date: Option<Date>,
     /// The statement's balance (`LEDGERBAL`): owed is negative.
@@ -255,6 +279,8 @@ pub struct BankPreview {
     pub near: i64,
     pub in_review: i64,
     pub seen: i64,
+    /// Entries in review removed as repeats, in all statements.
+    pub repeats: i64,
     /// The match window used, in days.
     pub days: u32,
     /// Rows that could not be read; the rest is imported.
@@ -281,6 +307,8 @@ pub struct BankResult {
     pub in_review: i64,
     /// Rows received before and decided, skipped.
     pub skipped: i64,
+    /// Entries taken out of review as repeats (#118).
+    pub removed: i64,
     /// Statements whose balance can start Reconcile (#107), whether or
     /// not anything was new.
     pub reconcile: Vec<ReconcileOffer>,
@@ -336,23 +364,142 @@ fn is_card(s: &OfxStatement) -> bool {
     s.card || s.acct_type.eq_ignore_ascii_case("CREDITLINE")
 }
 
-/// One row as it will be stored: its key's `FITID`, or one made from
-/// the row when the bank gave none.
+/// What the bank calls a row: its name, else its memo, else its type.
+fn row_name(t: &OfxTxn) -> &str {
+    [&t.name, &t.memo, &t.trntype]
+        .into_iter()
+        .map(|v| v.trim())
+        .find(|v| !v.is_empty())
+        .unwrap_or("Bank row")
+}
+
+/// Two names for one row: case and spacing aside, the same.
+fn same_name(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        s.split_whitespace()
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    norm(a) == norm(b)
+}
+
+/// A held row's name is `name`, or was not kept.
+fn may_be(h: &HeldRow, name: &str) -> bool {
+    h.name.as_deref().is_none_or(|n| same_name(n, name))
+}
+
+/// Each row's id within the file: its `FITID`, or one made from the row
+/// when the bank gave none. An id given to a second, different charge is
+/// numbered; the same charge under the same id is the row repeated.
 fn fitids(s: &OfxStatement) -> Vec<String> {
     let mut made: BTreeMap<String, u32> = BTreeMap::new();
+    let mut used: HashMap<String, (Date, Money, &str)> = HashMap::new();
     s.txns
         .iter()
         .map(|t| {
-            if t.fitid.trim().is_empty() {
+            let given = t.fitid.trim();
+            if given.is_empty() {
                 let base = format!("{}|{}|{}", t.date, t.amount, t.name);
                 let n = made.entry(base.clone()).or_insert(0);
                 *n += 1;
-                format!("~{base}|{n}")
-            } else {
-                t.fitid.trim().to_string()
+                return format!("~{base}|{n}");
             }
+            let row = (t.date, t.amount, row_name(t));
+            let mut id = given.to_string();
+            let mut n = 1u32;
+            while used.get(&id).is_some_and(|u| *u != row) {
+                n += 1;
+                id = format!("{given}#{n}");
+            }
+            used.insert(id.clone(), row);
+            id
         })
         .collect()
+}
+
+/// Which row received before each of the file's rows is (#118), and the
+/// entries in review left over that repeat one: same date, amount and
+/// name, each held row taken once. `rows` are the file's, by position,
+/// without those repeated in it.
+///
+/// A row handled already is taken before one waiting, and that before
+/// one whose transaction was deleted. An entry left over is a repeat
+/// only as far as no single download, this one included, gave that many
+/// such charges, and never on the file's first day, which a bank may
+/// give in part.
+fn recognize(
+    s: &OfxStatement,
+    rows: &[usize],
+    mut held: Vec<HeldRow>,
+) -> (HashMap<usize, HeldRow>, Vec<RepeatEntry>) {
+    held.sort_by_key(|h| {
+        let rank = match (h.status, h.txn_id) {
+            (PendingStatus::Pending, _) => 1,
+            (PendingStatus::Approved, None) => 2,
+            _ => 0,
+        };
+        (rank, h.id)
+    });
+    let mut found: HashMap<usize, HeldRow> = HashMap::new();
+    let mut used: HashSet<i64> = HashSet::new();
+    // Rows whose name is kept first; one without a name takes what is left.
+    for named in [true, false] {
+        for &i in rows {
+            let Some(t) = s.txns.get(i) else { continue };
+            if found.contains_key(&i) {
+                continue;
+            }
+            let h = held.iter().find(|h| {
+                h.date == t.date
+                    && h.amount == t.amount
+                    && h.name.is_some() == named
+                    && !used.contains(&h.id)
+                    && may_be(h, row_name(t))
+            });
+            if let Some(h) = h {
+                used.insert(h.id);
+                found.insert(i, h.clone());
+            }
+        }
+    }
+    let first = s.txns.iter().map(|t| t.date).min();
+    let mut gone: HashSet<i64> = HashSet::new();
+    let mut repeats = Vec::new();
+    // The latest to arrive goes first.
+    for h in held.iter().rev() {
+        if h.status != PendingStatus::Pending || used.contains(&h.id) || Some(h.date) == first {
+            continue;
+        }
+        let Some(name) = h.name.as_deref() else {
+            continue;
+        };
+        let given = rows
+            .iter()
+            .filter_map(|&i| s.txns.get(i))
+            .filter(|t| t.date == h.date && t.amount == h.amount && same_name(row_name(t), name))
+            .count();
+        let mut by_file: HashMap<i64, usize> = HashMap::new();
+        let mut kept = 0usize;
+        for o in &held {
+            if o.date == h.date && o.amount == h.amount && may_be(o, name) {
+                *by_file.entry(o.file_id).or_default() += 1;
+                kept += usize::from(!gone.contains(&o.id));
+            }
+        }
+        let real = by_file.into_values().max().unwrap_or(0).max(given);
+        if given > 0 && kept > real {
+            gone.insert(h.id);
+            repeats.push(RepeatEntry {
+                id: h.id,
+                date: h.date,
+                payee: h.payee.clone(),
+                amount: h.amount,
+            });
+        }
+    }
+    repeats.sort_by_key(|r| (r.date, r.id));
+    (found, repeats)
 }
 
 impl BankFile {
@@ -402,6 +549,7 @@ impl BankFile {
             near: 0,
             in_review: 0,
             seen: 0,
+            repeats: 0,
             days,
             problems: self
                 .file
@@ -420,13 +568,11 @@ impl BankFile {
         for s in &self.file.statements {
             let key = s.key();
             let (account, found) = find_account(conn, &cards, s, options)?;
-            let lines: Vec<BankRowPreview> = match account {
-                Some(a) => plan(conn, s, &key, a, days, options.rows.get(&key))?
-                    .into_iter()
-                    .map(|(_, l)| l)
-                    .collect(),
-                None => Vec::new(),
+            let (rows, repeats) = match account {
+                Some(a) => plan(conn, s, a, days, options.rows.get(&key))?,
+                None => (Vec::new(), Vec::new()),
             };
+            let lines: Vec<BankRowPreview> = rows.into_iter().map(|(_, l)| l).collect();
             let first_date = s.txns.iter().map(|t| t.date).min();
             let last_date = s.txns.iter().map(|t| t.date).max();
             let unmatched = match (account, first_date, last_date) {
@@ -450,6 +596,7 @@ impl BankFile {
             out.near += near;
             out.in_review += in_review;
             out.seen += seen;
+            out.repeats += i64::try_from(repeats.len()).unwrap_or(i64::MAX);
             out.statements.push(BankStatementPreview {
                 last4: s.last4(),
                 acct_type: s.acct_type.clone(),
@@ -462,6 +609,7 @@ impl BankFile {
                 several,
                 in_review,
                 seen,
+                repeats,
                 first_date,
                 last_date,
                 balance: s.balance.map(|b| b.0),
@@ -477,7 +625,8 @@ impl BankFile {
     /// Match the new rows (#107) and add the rest for review, as one
     /// import. With `archive`, the
     /// file is first stored encrypted (MIG-170), and removed again if the
-    /// import fails. Nothing new: nothing is written, not even the batch.
+    /// import fails. Entries in review that repeat a row are removed
+    /// (#118). Nothing to do: nothing is written, not even the batch.
     pub fn run(
         &self,
         db: &mut Db,
@@ -498,9 +647,10 @@ impl BankFile {
             updated: 0,
             in_review: preview.in_review,
             skipped: preview.seen,
+            removed: 0,
             reconcile: reconcile_offers(db.conn(), &preview)?,
         };
-        if preview.new + preview.matched == 0 {
+        if preview.new + preview.matched + preview.repeats == 0 {
             return Ok(result);
         }
         let names: BTreeMap<AccountId, String> = preview
@@ -541,6 +691,7 @@ impl BankFile {
             let mut added = 0i64;
             let mut matched = 0i64;
             let mut updated = 0i64;
+            let mut removed = 0i64;
             for (s, p) in self.file.statements.iter().zip(&preview.statements) {
                 let first = base;
                 base += s.txns.len();
@@ -551,14 +702,17 @@ impl BankFile {
                 if p.found == BankMatch::Chosen {
                     settings::set(tx, &remember_key(&p.key), &account.0.to_string())?;
                 }
-                let rows = plan(
+                let (rows, repeats) = plan(
                     tx.conn(),
                     s,
-                    &p.key,
                     account,
                     preview.days,
                     options.rows.get(&p.key),
                 )?;
+                for r in repeats {
+                    repo::delete_pending(tx, r.id)?;
+                    removed += 1;
+                }
                 for (i, l) in rows {
                     let Some(t) = s.txns.get(i) else { continue };
                     let line = i64::try_from(first + i + 1).unwrap_or(i64::MAX);
@@ -574,12 +728,7 @@ impl BankFile {
                         .amount
                         .checked_neg()
                         .ok_or(Error::Overflow("import::bank"))?;
-                    let payee = [&t.name, &t.memo, &t.trntype]
-                        .into_iter()
-                        .map(|v| v.trim())
-                        .find(|v| !v.is_empty())
-                        .unwrap_or("Bank row")
-                        .to_string();
+                    let payee = row_name(t).to_string();
                     let mut entry = NewPending {
                         line_no: line,
                         uid: new_id()?,
@@ -639,14 +788,15 @@ impl BankFile {
                 settings::set(tx, MATCH_DAYS_KEY, &preview.days.to_string())?;
             }
             imports::commit(tx, batch)?;
-            Ok((batch, added, matched, updated))
+            Ok((batch, added, matched, updated, removed))
         });
         match written {
-            Ok((batch, added, matched, updated)) => {
+            Ok((batch, added, matched, updated, removed)) => {
                 result.batch = Some(batch);
                 result.added = added;
                 result.matched = matched;
                 result.updated = updated;
+                result.removed = removed;
                 Ok(result)
             }
             Err(e) => {
@@ -810,28 +960,42 @@ fn entry(c: &MatchCandidate) -> MatchEntry {
     }
 }
 
+/// A row and its index in the statement.
+type PlannedRow = (usize, BankRowPreview);
+
 /// Each row of a statement going to `account` but those of amount zero,
 /// with its index in the statement: received before, matched (#107), or
 /// for review. Choices come first, then the closest pairs of row and
-/// transaction, each taken once.
+/// transaction, each taken once. With them, the entries in review that
+/// repeat a row received before.
 fn plan(
     conn: &Connection,
     s: &OfxStatement,
-    key: &str,
     account: AccountId,
     days: u32,
     choices: Option<&BTreeMap<String, RowChoice>>,
-) -> Result<Vec<(usize, BankRowPreview)>> {
+) -> Result<(Vec<PlannedRow>, Vec<RepeatEntry>)> {
     let days = u64::from(days);
-    let mut rows: Vec<(usize, BankRowPreview)> = Vec::new();
+    let mut rows: Vec<PlannedRow> = Vec::new();
+    let ids = fitids(s);
+    // The file's rows, but one repeated in it: that one is skipped.
     let mut here = HashSet::new();
-    for (i, (t, fitid)) in s.txns.iter().zip(fitids(s)).enumerate() {
+    let own: Vec<usize> = (0..s.txns.len())
+        .filter(|&i| !s.txns[i].amount.is_zero() && here.insert(&ids[i]))
+        .collect();
+    let dates = || own.iter().map(|&i| s.txns[i].date);
+    let held = match (dates().min(), dates().max()) {
+        (Some(from), Some(to)) => repo::held_rows(conn, &s.acct_id, from, to)?,
+        _ => Vec::new(),
+    };
+    let (known, repeats) = recognize(s, &own, held);
+    for (i, (t, fitid)) in s.txns.iter().zip(ids.iter().cloned()).enumerate() {
         if t.amount.is_zero() {
             continue;
         }
         let again = choices.and_then(|c| c.get(&fitid)) == Some(&RowChoice::Review);
-        let (seen, waiting, deleted) = if here.insert(fitid.clone()) {
-            match repo::bank_row_entry(conn, key, &fitid)? {
+        let (seen, waiting, deleted) = if own.binary_search(&i).is_ok() {
+            match known.get(&i).map(|h| (h.id, h.status, h.txn_id)) {
                 None => (false, None, None),
                 Some((id, PendingStatus::Pending, _)) => (false, Some(id), None),
                 Some((id, PendingStatus::Approved, None)) => (!again, None, Some(id)),
@@ -984,5 +1148,5 @@ fn plan(
             row.fate = RowFate::InReview;
         }
     }
-    Ok(rows)
+    Ok((rows, repeats))
 }

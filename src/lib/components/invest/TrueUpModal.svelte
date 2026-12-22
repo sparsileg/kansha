@@ -5,7 +5,7 @@
   // again (the engine's rules and messages).
   import Modal from "../Modal.svelte";
   import { call, commands } from "../../api";
-  import { dateExample, datePattern, displayDate, parseDate } from "../../format/date";
+  import { completeDate, dateExample, datePattern, displayDate, parseDate } from "../../format/date";
   import { formatMoney } from "../../format/money";
   import { formatQuantity } from "../../format/quantity";
   import { actionInfo } from "../../invest/form";
@@ -31,7 +31,8 @@
   const accounts = $derived(listsState.accounts.filter((a) => a.investment && a.status === "open"));
   const securities = $derived(investState.securities.filter((s) => !s.hidden || s.id === security));
 
-  const key = $derived(`${account}|${security}|${date}|${text}`);
+  // The date as read, so completing "3/5" to a full date keeps it.
+  const key = $derived(`${account}|${security}|${parseDate(date, listsState.today) ?? date}|${text}`);
   const preview = $derived(compared !== null && compared.key === key ? compared.preview : null);
 
   const STATUS: Record<TrueUpStatus, string> = { same: "Keep", close: "Close", open: "Open" };
@@ -109,7 +110,7 @@
           {#each securities as s (s.id)}<option value={s.id}>{s.ticker ? `${s.ticker} — ${s.name}` : s.name}</option>{/each}
         </select>
       </label>
-      <label>True-up date <input bind:value={date} placeholder={datePattern()} /></label>
+      <label>True-up date <input bind:value={date} placeholder={datePattern()} onblur={() => (date = completeDate(date, listsState.today))} /></label>
     </div>
     <label>File <input type="file" accept=".csv,text/csv,text/plain" onchange={pick} /></label>
     <label>Or paste the CSV <textarea rows="5" bind:value={text}></textarea></label>

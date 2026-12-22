@@ -206,9 +206,9 @@ Decided 2026-10-13 (all):
 
 ## 6. Not in this plan
 
-- Budget reports (Current budget, Historical budgets).
+Budget reports and the Budget card came later: BUD-090, CARD-090 (#59).
+
 - History chart from the Graph View row.
-- A Budget card on Insights.
 - Rollover of unspent balance to the next month.
 - Category groups (Quicken's Personal Expenses, Taxes).
 - Budget-by-account or by tag.

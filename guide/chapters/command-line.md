@@ -150,7 +150,8 @@ For each entry:
 - **Approve and open** approves it and opens it in the register, to
   change a split.
 - **Edit** changes it in the list first. A name marked **⚠** doesn't
-  match the book; fix it here before approving.
+  match the book; fix it here before approving. Payee, Account, and
+  Category complete as you type, as in the register.
 - **Reject** throws it away.
 - **Later** leaves the rest for another time.
 

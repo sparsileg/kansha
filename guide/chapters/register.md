@@ -394,8 +394,12 @@ and Tags](categories.md)).
 
 ### Duplicates
 
-Kansha keeps each row's bank ID, so a download that overlaps the last
-one adds only the new rows. A row still waiting in Review entries is
+Kansha knows a row by its date, amount and the bank's name for it, so
+a download that overlaps the last one adds only the new rows. It
+counts them: of two equal charges on one day, one received before,
+the other is new. OFX and QFX files of one card can be mixed. **Start
+each download about a week before the last one ended**: some banks
+leave out part of the first day. A row still waiting in Review entries is
 not added twice. If you have typed it in the register since, the next
 import matches it and takes it out of Review entries. A row you
 approved, rejected or matched is skipped. A rejection you undid
@@ -404,6 +408,11 @@ approved, rejected or matched is skipped. A rejection you undid
 A row you approved and whose transaction you have since deleted shows
 **Imported before, since deleted**. It is skipped unless you choose
 **Add to Review entries again**; it is never added twice.
+
+**Repeats in Review entries** lists entries that wait there although
+the same charge came in before. Some banks give a charge a new ID in
+each download, and earlier versions of Kansha took it for a new one.
+Importing removes them; the register does not change.
 
 **All imports…** lists the downloads with the other imports. Rolling
 one back takes its rows out of Review entries, deletes the

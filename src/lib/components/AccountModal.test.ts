@@ -56,4 +56,12 @@ describe("AccountModal", () => {
     await fireEvent.change(type, { target: { value: "brokerage" } });
     await waitFor(() => expect((screen.getByLabelText(/Default lot method/) as HTMLSelectElement).value).toBe("hifo"));
   });
+
+  it("writes a short date out in full on leaving the field", async () => {
+    render(AccountModal, { account: checking });
+    const date = screen.getByLabelText(/Opening date/) as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "3/5" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("03/05/2026");
+  });
 });

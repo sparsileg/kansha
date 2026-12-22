@@ -6,7 +6,7 @@
   import { displayDate } from "../../format/date";
   import { formatMoney, parseMoney } from "../../format/money";
   import {
-    INTERVALS,
+    intervalsFor,
     PERIOD_PRESETS,
     REPORTS,
     SORTS,
@@ -20,6 +20,7 @@
     toggleFilter,
     type FilterTab,
   } from "../../reports/meta";
+  import { budgetState } from "../../state/budget.svelte";
   import { investState } from "../../state/invest.svelte";
   import { listsState } from "../../state/lists.svelte";
   import type { Cleared, Column, CompareTo, PeriodChoice, ReportSettings, ResolvedRange } from "../../types/bindings";
@@ -337,7 +338,18 @@
             <label>
               {draft.kind === "net_worth" ? "Interval" : "Columns by"}
               <select bind:value={draft.interval}>
-                {#each INTERVALS as [v, label] (v)}<option value={v}>{label}</option>{/each}
+                {#each intervalsFor(draft.kind) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          {#if meta.budget}
+            <label>
+              Budget
+              <select
+                value={(budgetState.list.find((b) => b.id === draft.budget) ?? budgetState.list[0])?.id}
+                onchange={(e) => (draft.budget = Number(e.currentTarget.value))}
+              >
+                {#each budgetState.list as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
               </select>
             </label>
           {/if}
@@ -364,6 +376,10 @@
             {#if meta.cashFlow}<label class="check" title="Count money moved to or from accounts not chosen on the Accounts tab"
                 ><input type="checkbox" bind:checked={draft.cash_flow} /> Cash flow (transfers to other accounts)</label
               >{/if}
+            {#if meta.budget}
+              <label class="check"><input type="checkbox" bind:checked={draft.only_over} /> Only over budget</label>
+              <label class="check"><input type="checkbox" bind:checked={draft.by_difference} /> Sort by difference</label>
+            {/if}
             {#if meta.showZero}<label class="check"><input type="checkbox" bind:checked={draft.show_zero} /> Accounts with zero balances</label>{/if}
           </fieldset>
           {#if meta.byTag}

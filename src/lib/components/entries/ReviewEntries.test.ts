@@ -68,6 +68,11 @@ vi.mock("../../api", async (orig) => {
         edits.push({ id, edit });
         return Promise.resolve({ status: "ok", data: plain });
       },
+      payeeSearch: (text: string) =>
+        Promise.resolve({
+          status: "ok",
+          data: listsState.payees.filter((p) => p.name.toLowerCase().includes(text.toLowerCase())),
+        }),
       payeeRuleOffer: (bank: string, payee: string) => {
         offersAsked.push([bank, payee]);
         return Promise.resolve({ status: "ok", data: offer });
@@ -99,6 +104,7 @@ import { confirmState } from "../../state/confirm.svelte";
 import { viewState } from "../../state/view.svelte";
 import { windowState } from "../../state/windows.svelte";
 import { entriesState, reviewLabel } from "../../state/entries.svelte";
+import { listsState } from "../../state/lists.svelte";
 import { registerState } from "../../state/register.svelte";
 import { statusState } from "../../state/status.svelte";
 import { openAccount } from "../../shell/nav";
@@ -237,6 +243,16 @@ describe("ReviewEntries", () => {
     registerState.editSplit = false;
   });
 
+  it("writes a short date out in full, in the entry's year, on leaving the field", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    const date = screen.getByLabelText("Date") as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "3/5" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("03/05/2026");
+  });
+
   it("edits a plain entry", async () => {
     render(ReviewEntries);
     await tick();
@@ -320,6 +336,41 @@ describe("ReviewEntries", () => {
     await fireEvent.input(cat, { target: { value: "Zzz" } });
     await fireEvent.blur(cat);
     expect(cat.value).toBe("Zzz");
+  });
+
+  it("completes the payee as the register does, and keeps a new name", async () => {
+    listsState.payees = ["Walgreens", "Walmart"].map((name, i) => ({ id: i + 1, name, hidden: false })) as never;
+    try {
+      render(ReviewEntries);
+      await tick();
+      await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+      const payee = screen.getByLabelText("Payee") as HTMLInputElement;
+      payee.focus();
+      const type = (value: string, inputType = "insertText") =>
+        fireEvent.input(payee, { target: { value }, inputType });
+      await type("walm");
+      await vi.waitFor(() => expect(payee.value).toBe("Walmart"));
+      await vi.waitFor(() => expect([payee.selectionStart, payee.selectionEnd]).toEqual([4, 7]));
+      // Deleting does not bring the completion back.
+      await type("walm", "deleteContentBackward");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(payee.value).toBe("walm");
+      // Tab takes the only payee that starts so; not when two do.
+      await fireEvent.keyDown(payee, { key: "Tab" });
+      await tick();
+      expect(payee.value).toBe("Walmart");
+      await type("wal", "deleteContentBackward");
+      await fireEvent.keyDown(payee, { key: "Tab" });
+      await tick();
+      expect(payee.value).toBe("wal");
+      await type("Corner Shop");
+      await fireEvent.keyDown(payee, { key: "Tab" });
+      await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await tick();
+      expect(edits[0].edit.payee).toBe("Corner Shop");
+    } finally {
+      listsState.payees = [];
+    }
   });
 
   it("Later becomes Close, focused, once nothing waits", async () => {

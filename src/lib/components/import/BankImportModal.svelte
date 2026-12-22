@@ -5,7 +5,8 @@
   // becomes cleared (#107), or added to Review entries with no category
   // yet. A row still waiting in Review entries from an earlier download
   // is not added again but may match now; a row approved, rejected, or
-  // matched before is skipped. Every match and count comes
+  // matched before is skipped; an entry in review that repeats such a row
+  // is listed and removed (#118). Every match and count comes
   // from Rust; this only shows them and collects the choices.
   import AllImports from "./AllImports.svelte";
   import FileDrop from "./FileDrop.svelte";
@@ -208,7 +209,7 @@
       <p role="status">
         ✓ {formatCount(result.matched)} rows matched to entries you typed, now cleared; {formatCount(result.added)} rows added to Review entries{result.in_review
           ? `; ${formatCount(result.in_review)} already there, left as they were`
-          : ""}{result.updated ? `; ${formatCount(result.updated)} entries changed to the bank's amount` : ""}{result.skipped ? `; ${formatCount(result.skipped)} decided before, skipped` : ""}.{#if result.added > 0}
+          : ""}{result.updated ? `; ${formatCount(result.updated)} entries changed to the bank's amount` : ""}{result.skipped ? `; ${formatCount(result.skipped)} decided before, skipped` : ""}{result.removed ? `; ${formatCount(result.removed)} repeats removed from Review entries` : ""}.{#if result.added > 0}
           Give each a category there, then approve it.{/if}
       </p>
     {/if}
@@ -245,7 +246,9 @@
     <p>
       <strong>{preview.file_name}</strong>: {formatCount(preview.matched)} matched, {formatCount(preview.new)} to review{preview.near
         ? ` (${formatCount(preview.near)} with a near match)`
-        : ""}, {formatCount(preview.in_review)} already in review, {formatCount(preview.seen)} decided before.
+        : ""}, {formatCount(preview.in_review)} already in review, {formatCount(preview.seen)} decided before{preview.repeats
+        ? `, ${formatCount(preview.repeats)} repeats to remove from Review entries`
+        : ""}.
     </p>
     {#if preview.statements.some((s) => s.lines.some(check))}
       <p class="bad">
@@ -363,6 +366,22 @@
         </table>
       </div>
     {/each}
+    {#each preview.statements.filter((s) => s.repeats.length > 0) as s (s.key)}
+      <h3>Repeats in Review entries: …{s.last4}</h3>
+      <p class="note">
+        These entries wait in Review entries, but an earlier download already brought the same charge (same date, amount and name).
+        Importing removes them; your register does not change.
+      </p>
+      <div class="rows">
+        <table aria-label={`Repeats in Review entries for …${s.last4}`}>
+          <tbody>
+            {#each s.repeats as r, i (i)}
+              <tr><td>{displayDate(r.date)}</td><td>{r.payee}</td><td class="num">{formatMoney(r.amount)}</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/each}
     {#each preview.statements.filter((s) => s.unmatched.length > 0) as s (s.key)}
       <h3>Not in the download: …{s.last4}</h3>
       <p class="note">
@@ -392,7 +411,9 @@
     <div class="buttons">
       {#if busy}<span>{busy}</span>{/if}
       <button type="button" onclick={() => void run()} disabled={busy !== null || !preview.ready}>
-        Import: {formatCount(preview.matched)} matched, {formatCount(preview.new)} to Review entries
+        Import: {formatCount(preview.matched)} matched, {formatCount(preview.new)} to Review entries{preview.repeats
+          ? `, ${formatCount(preview.repeats)} repeats removed`
+          : ""}
       </button>
       <button type="button" onclick={cancel}>Cancel</button>
     </div>

@@ -15,6 +15,24 @@ use crate::categories::{CategoryId, CategoryKind};
 use crate::error::{Error, Result};
 use crate::money::Money;
 
+/// The years through `last` with income or spending, latest first: the
+/// ones Create Budget… can copy (BUD-020).
+pub fn actual_years(conn: &Connection, last: i32) -> Result<Vec<i32>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT DISTINCT CAST(substr(t.txn_date, 1, 4) AS INTEGER) AS year
+               FROM txn t
+               JOIN posting p ON p.txn_id = t.id
+               JOIN category c ON c.id = p.category_id
+              WHERE t.status = 'normal' AND c.kind <> 'equity'
+                AND c.system_key IS NOT 'balance_adjustment'
+                AND year <= ?1
+              ORDER BY year DESC",
+        )?
+        .query_map([last], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 fn not_found(id: BudgetId) -> Error {
     Error::NotFound {
         entity: "budget",

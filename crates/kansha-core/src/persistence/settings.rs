@@ -6,6 +6,7 @@
 use rusqlite::{Connection, OptionalExtension};
 
 use super::Tx;
+use crate::categories::CategoryId;
 use crate::error::{Error, Result};
 
 /// A setting's value, or `None` if unset.
@@ -33,5 +34,35 @@ pub fn set(tx: &Tx<'_>, key: &str, value: &str) -> Result<()> {
 pub fn remove(tx: &Tx<'_>, key: &str) -> Result<()> {
     tx.conn()
         .execute("DELETE FROM setting WHERE key = ?1", [key])?;
+    Ok(())
+}
+
+/// The categories chosen on the Budget card (CARD-090), a JSON list.
+pub const CARD_BUDGET_CATEGORIES: &str = "card_budget_categories";
+
+/// Store a list as JSON; an empty one is unset.
+pub fn put_list(tx: &Tx<'_>, key: &str, list: &[CategoryId]) -> Result<()> {
+    if list.is_empty() {
+        return remove(tx, key);
+    }
+    let text = serde_json::to_string(list).map_err(|e| Error::Invalid(e.to_string()))?;
+    set(tx, key, &text)
+}
+
+/// A category was deleted (`to` = `None`) or merged: the Budget card's
+/// chosen ones follow, as spending cards do.
+pub(crate) fn replace_category(
+    tx: &Tx<'_>,
+    from: CategoryId,
+    to: Option<CategoryId>,
+) -> Result<()> {
+    let Some(mut list) = get(tx.conn(), CARD_BUDGET_CATEGORIES)?
+        .and_then(|v| serde_json::from_str::<Vec<CategoryId>>(&v).ok())
+    else {
+        return Ok(());
+    };
+    if super::spending::swap(&mut list, from, to) {
+        put_list(tx, CARD_BUDGET_CATEGORIES, &list)?;
+    }
     Ok(())
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { columnHeading, formatCell } from "../format/report";
 import type { Column, Row } from "../types/bindings";
-import { MENU_REPORTS, REPORTS, compareChoices, compareFor, compareGroups, presetGroups, toggleFilter } from "./meta";
+import { MENU_REPORTS, REPORTS, compareChoices, compareFor, compareGroups, intervalsFor, presetGroups, toggleFilter } from "./meta";
 import { fitColumns, MIN_CUT, paginate } from "./fit";
 import { closingLabel, flatten } from "./rows";
 
@@ -265,5 +265,15 @@ describe("Subtotal by tag (TAG-030)", () => {
       .filter((m) => m.byTag)
       .map((m) => m.kind);
     expect(kinds).toEqual(["itemized_categories", "itemized_payees"]);
+  });
+});
+
+describe("Budget vs. Actual (BUD-090)", () => {
+  it("offers whole months only, and columns no shorter than one", () => {
+    const presets = presetGroups("budget_actual", "yearly").flatMap((g) => g.map(([p]) => p));
+    expect(presets).not.toContain("last_30_days");
+    expect(presets).toContain("yearly");
+    expect(intervalsFor("budget_actual").map(([i]) => i)).toEqual(["none", "month", "quarter", "year"]);
+    expect(intervalsFor("income_expense")).toHaveLength(8);
   });
 });

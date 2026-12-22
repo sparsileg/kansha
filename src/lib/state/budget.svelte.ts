@@ -21,6 +21,13 @@ export interface BudgetWin {
   at: GraphAt | null;
 }
 
+/** The held year nearest `year`; `null` when none is held. */
+export function nearestHeld(year: number, years: number[]): number | null {
+  let best: number | null = null;
+  for (const y of years) if (best === null || Math.abs(y - year) < Math.abs(best - year)) best = y;
+  return best;
+}
+
 class BudgetState {
   /** Every budget, by name. */
   list = $state<Budget[]>([]);
@@ -52,25 +59,34 @@ class BudgetState {
     return this.list.find((b) => b.id === id)?.name ?? "Budget";
   }
 
+  /** The window's title: "2026" reads "2026 Budget"; a name that says
+   * budget already stays as it is. */
+  title(id: BudgetId): string {
+    const name = this.name(id);
+    return /\bbudget\b/i.test(name) ? name : `${name} Budget`;
+  }
+
   win(id: number): BudgetWin | undefined {
     return this.#wins[id];
   }
 
   #add(w: BudgetWin): number {
-    const id = windowState.add(BUDGET_WINDOW, () => this.name(w.budget));
+    const id = windowState.add(BUDGET_WINDOW, () => this.title(w.budget));
     this.#wins[id] = w;
     return id;
   }
 
-  /** Show a budget: its open window, else a new one on this year. */
+  /** Show a budget: its open window, else a new one on `year`, or on
+   * the nearest year it holds (one made for a coming year). */
   open(budget: BudgetId, year: number): void {
     const open = Object.entries(this.#wins).find(([, w]) => w.budget === budget);
     if (open) {
       windowState.show(Number(open[0]));
       return;
     }
+    const held = this.list.find((b) => b.id === budget)?.years ?? [];
     windowState.show(
-      this.#add({ budget, view: "annual", year, show: "details", period: "monthly", at: null }),
+      this.#add({ budget, view: "annual", year: nearestHeld(year, held) ?? year, show: "details", period: "monthly", at: null }),
     );
   }
 

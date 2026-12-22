@@ -225,6 +225,12 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0033_import_fitid.sql"),
         foreign_keys_off: false,
     },
+    Migration {
+        version: 34,
+        description: "card download rows known by date, amount and name",
+        sql: include_str!("migrations/0034_bank_row_facts.sql"),
+        foreign_keys_off: false,
+    },
 ];
 
 /// The newest schema version this build understands.

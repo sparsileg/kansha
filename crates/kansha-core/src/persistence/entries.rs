@@ -72,7 +72,8 @@ pub struct NewPending {
 pub struct BankRow {
     /// The bank and the account id, as the download names them.
     pub key: String,
-    /// The bank's id of the row (`FITID`).
+    /// The bank's id of the row (`FITID`), kept to look a row up; it
+    /// does not tell whether a row was received before (#118).
     pub fitid: String,
     /// The row's name as the bank spelled it, kept when a renaming rule
     /// changed the payee (#110). `None` for rows received before rules.
@@ -221,19 +222,49 @@ pub fn uid_seen(conn: &Connection, uid: &str) -> Result<bool> {
         .query_row([uid], |r| r.get(0))?)
 }
 
-/// The entry a download's row became before (MIG-207), if any: its id
-/// and status. Pending means it still waits in review.
-pub fn bank_row_entry(
-    conn: &Connection,
-    key: &str,
-    fitid: &str,
-) -> Result<Option<(i64, PendingStatus, Option<TxnId>)>> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT id, status, txn_id FROM pending_entry WHERE ofx_key = ?1 AND fitid = ?2",
-        )?
-        .query_row([key, fitid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .optional()?)
+/// A download's row received before, as its entry keeps it (MIG-207).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldRow {
+    pub id: i64,
+    /// The download it came in.
+    pub file_id: i64,
+    pub status: PendingStatus,
+    pub txn_id: Option<TxnId>,
+    /// The bank's date and `TRNAMT`, whatever was edited since.
+    pub date: Date,
+    pub amount: Money,
+    /// The bank's name for it; `None` when it was not kept (before
+    /// migration 0032).
+    pub name: Option<String>,
+    pub payee: String,
+}
+
+/// The rows received before for the statement account id `acct` dated
+/// `from` through `to` (MIG-207, #118), oldest entry first. The bank is
+/// not compared: one card's OFX and QFX may name it by different ids
+/// (`BANKID`, `FID`), or not at all.
+pub fn held_rows(conn: &Connection, acct: &str, from: Date, to: Date) -> Result<Vec<HeldRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, file_id, status, txn_id, bank_date, bank_amount, bank_name, payee
+         FROM pending_entry
+         WHERE bank_date BETWEEN ?2 AND ?3 AND bank_amount IS NOT NULL
+           AND fitid IS NOT NULL
+           AND substr(ofx_key, instr(ofx_key, '|') + 1) = ?1
+         ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![acct, from, to], |r| {
+        Ok(HeldRow {
+            id: r.get(0)?,
+            file_id: r.get(1)?,
+            status: r.get(2)?,
+            txn_id: r.get(3)?,
+            date: r.get(4)?,
+            amount: r.get(5)?,
+            name: r.get(6)?,
+            payee: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// An approved entry whose transaction was since deleted gives up its
@@ -349,9 +380,9 @@ pub fn insert_match(
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
              category_name, memo, ofx_key, fitid, status, txn_id, decided_at,
-             match_account_id, match_cleared, match_amount_was, bank_name)
+             match_account_id, match_cleared, match_amount_was, bank_name, bank_date, bank_amount)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'approved', ?12, ?13, ?14, ?15,
-                 ?16, ?17)",
+                 ?16, ?17, iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6))",
         params![
             file_id,
             e.line_no,
@@ -451,13 +482,15 @@ pub fn insert_file(tx: &Tx<'_>, f: &NewEntryFile) -> Result<i64> {
     Ok(tx.conn().last_insert_rowid())
 }
 
-/// Insert one received entry, audited.
+/// Insert one received entry, audited. A download's row is received
+/// with the bank's date and amount, kept apart from later edits (#118).
 pub fn insert(tx: &Tx<'_>, file_id: i64, e: &NewPending) -> Result<PendingEntry> {
     let conn = tx.conn();
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
-             category_name, memo, ofx_key, fitid, bank_name)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             category_name, memo, ofx_key, fitid, bank_name, bank_date, bank_amount)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                 iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6))",
         params![
             file_id,
             e.line_no,

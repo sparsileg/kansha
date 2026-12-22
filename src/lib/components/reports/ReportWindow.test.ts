@@ -58,6 +58,7 @@ vi.mock("../../state/register.svelte", () => ({
 }));
 
 import ReportWindow from "./ReportWindow.svelte";
+import { budgetState } from "../../state/budget.svelte";
 import { confirmState } from "../../state/confirm.svelte";
 import { listsState } from "../../state/lists.svelte";
 import { reportState, type ReportInstance } from "../../state/reports.svelte";
@@ -727,5 +728,59 @@ describe("Investing reports", () => {
       securities: [1, 2, 4],
       title: "Holdings: US equity",
     });
+  });
+});
+
+describe("Budget vs. Actual (BUD-090)", () => {
+  const cats = [4, 9];
+  const p = (id: string, label: string, kind = "money") => ({ id: `p0_${id}`, label, kind, from: "2026-10-01", to: "2026-10-31" });
+  const budgetReport = {
+    ...report,
+    kind: "budget_actual",
+    note: "Budget: Household.",
+    columns: [p("budget", "Oct 2026 so far: Budget"), p("actual", "Oct 2026 so far: Actual"), p("percent", "Oct 2026 so far: % of budget", "percent")],
+    rows: [{ kind: "detail", label: "Car", cells: ["100.00", "50.00", "50.00"], drill: { kind: "budget", categories: cats }, children: [] }],
+  };
+
+  beforeEach(async () => {
+    budgetState.list = [
+      { id: 1, name: "Household", categories: [], years: [2026] },
+      { id: 2, name: "Lean", categories: [], years: [2026] },
+    ];
+    run.mockImplementation(() => ok(budgetReport));
+    inst = await reportState.open("budget_actual");
+    show();
+    await screen.findByText("Budget: Household.");
+  });
+
+  it("chooses the budget, the columns, the order, and only what is over", async () => {
+    const pick = async (name: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+    const last = () => run.mock.calls.at(-1)![0];
+    const budget = screen.getByRole("combobox", { name: "Budget:" }) as HTMLSelectElement;
+    expect(budget.selectedOptions[0].textContent).toBe("Household");
+    await pick("Budget:", "2");
+    await waitFor(() => expect(last().budget).toBe(2));
+    const by = screen.getByRole("combobox", { name: "Columns by:" });
+    expect(within(by).getAllByRole("option").map((o) => o.textContent)).toEqual(["Total only", "Month", "Quarter", "Year"]);
+    await pick("Columns by:", "quarter");
+    await waitFor(() => expect(last().interval).toBe("quarter"));
+    await pick("Sort by:", "difference");
+    await waitFor(() => expect(last().by_difference).toBe(true));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Only over budget" }));
+    await waitFor(() => expect(last().only_over).toBe(true));
+  });
+
+  it("a figure lists what the budget counts in that period", async () => {
+    const opened = vi.spyOn(reportState, "openWith");
+    await fireEvent.click(screen.getByRole("button", { name: "100.00" }));
+    await waitFor(() =>
+      expect(opened.mock.lastCall?.[0]).toMatchObject({
+        kind: "itemized_categories",
+        range: { preset: "custom", from: "2026-10-01", to: "2026-10-31" },
+        categories: cats,
+        budget_lines: true,
+        transfers: false,
+      }),
+    );
   });
 });

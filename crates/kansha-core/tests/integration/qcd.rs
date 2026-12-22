@@ -254,7 +254,7 @@ fn budget_actuals(fx: &mut Fx, cats: &[CategoryId]) -> Vec<Money> {
     let today = fx.book.clock().today();
     let id = fx
         .book
-        .write(|tx| budget::create(tx, today, "Home"))
+        .write(|tx| budget::create(tx, today, "Home", today.year(), None))
         .unwrap()
         .id;
     fx.book

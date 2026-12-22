@@ -3,7 +3,8 @@
 use kansha_core::Clock;
 use kansha_core::Money;
 use kansha_core::budget::{
-    self, AnnualView, Budget, BudgetId, CopyScope, GraphAt, GraphPeriod, GraphView,
+    self, AnnualView, Budget, BudgetCard, BudgetId, CardOptions, CopyScope, GraphAt, GraphPeriod,
+    GraphView,
 };
 use kansha_core::categories::CategoryId;
 use kansha_core::persistence::budgets;
@@ -18,12 +19,26 @@ pub fn budget_list(state: State<'_, AppState>) -> CmdResult<Vec<Budget>> {
     state.read(|db, _| budgets::list(db.conn()))
 }
 
-/// Create Budget… (BUD-020): this year, from last year's actuals.
+/// The years Create Budget… can copy actuals from, latest first
+/// (BUD-020).
 #[tauri::command]
 #[specta::specta]
-pub fn budget_create(state: State<'_, AppState>, name: String) -> CmdResult<Budget> {
+pub fn budget_actual_years(state: State<'_, AppState>) -> CmdResult<Vec<i32>> {
+    state.read(|db, today| budgets::actual_years(db.conn(), today.year()))
+}
+
+/// Create Budget… (BUD-020) for `year`: from `actuals_of`'s actuals,
+/// month by month, or the last 12 months' average.
+#[tauri::command]
+#[specta::specta]
+pub fn budget_create(
+    state: State<'_, AppState>,
+    name: String,
+    year: i32,
+    actuals_of: Option<i32>,
+) -> CmdResult<Budget> {
     let today = state.clock().today();
-    state.write(|tx| budget::create(tx, today, &name))
+    state.write(|tx| budget::create(tx, today, &name, year, actuals_of))
 }
 
 /// Copy this budget… (BUD-040).
@@ -170,4 +185,15 @@ pub fn budget_graph(
 ) -> CmdResult<GraphView> {
     let today = state.clock().today();
     state.read(|db, _| budget::graph(db.conn(), today, id, period, at))
+}
+
+/// The Insights Budget card as `options` has it (CARD-090); `None` with
+/// no budgets.
+#[tauri::command]
+#[specta::specta]
+pub fn budget_card(
+    state: State<'_, AppState>,
+    options: CardOptions,
+) -> CmdResult<Option<BudgetCard>> {
+    state.read(|db, today| budget::card(db.conn(), today, &options))
 }

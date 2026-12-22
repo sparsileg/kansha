@@ -10,7 +10,7 @@
   // for later downloads (#110); it is saved only when accepted.
   import { onMount, tick } from "svelte";
   import { call, commands } from "../../api";
-  import { displayDate, parseDate } from "../../format/date";
+  import { completeDate, displayDate, parseDate } from "../../format/date";
   import { formatMoney, parseMoney } from "../../format/money";
   import { openAccount } from "../../shell/nav";
   import { confirmState } from "../../state/confirm.svelte";
@@ -20,6 +20,7 @@
   import { statusState } from "../../state/status.svelte";
   import type { NameCheck, PendingView, RuleMatch, RuleOffer } from "../../types/bindings";
   import NameCombo from "./NameCombo.svelte";
+  import PayeeBox from "./PayeeBox.svelte";
 
   let error = $state<string | null>(null);
   /** The entry being edited, and its fields as typed. */
@@ -208,7 +209,7 @@
         </select>
       </label>
       <input aria-label="Text" bind:value={offer.pattern} />
-      <label>use payee <input aria-label="Payee for the rule" bind:value={offer.payee} /></label>
+      <label>use payee <PayeeBox label="Payee for the rule" bind:value={offer.payee} /></label>
       <button type="submit">Save rule</button>
       <button type="button" onclick={skipRule}>No</button>
     </form>
@@ -230,8 +231,8 @@
           {/if}
           {#if editing === v.id}
             <tr class="edit">
-              <td><input aria-label="Date" bind:value={form.date} size="10" /></td>
-              <td><input aria-label="Payee" bind:value={form.payee} /></td>
+              <td><input aria-label="Date" bind:value={form.date} size="10" onblur={() => (form.date = completeDate(form.date, v.date))} /></td>
+              <td><PayeeBox label="Payee" bind:value={form.payee} /></td>
               <td class="num">
                 {#if v.category === null}
                   {formatMoney(v.amount)}

@@ -203,4 +203,20 @@ describe("Edit > Find/Replace (REG-170)", () => {
     await screen.findByText("Visa");
     expect(finds.at(-1)).toMatchObject({ sort: "amount", descending: false });
   });
+
+  it("writes a short date out in full on leaving the box, but not text to look for", async () => {
+    render(FindReplaceModal, { onclose: () => {} });
+    const type = async (label: string, value: string) => {
+      const box = screen.getByLabelText(label) as HTMLInputElement;
+      await fireEvent.input(box, { target: { value } });
+      await fireEvent.blur(box);
+      return box.value;
+    };
+    expect(await type("Replace with", "3/5")).toBe("3/5");
+    await fireEvent.change(screen.getByLabelText("Find field 1"), { target: { value: "date" } });
+    expect(await type("Find value 1", "3/5")).toBe("3/5");
+    await fireEvent.change(screen.getByLabelText("Comparison 1"), { target: { value: "greater" } });
+    expect(await type("Find value 1", "3/5")).toBe("03/05/2026");
+    expect(await type("Replace with", "3/5")).toBe("03/05/2026");
+  });
 });

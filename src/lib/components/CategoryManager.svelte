@@ -1,6 +1,7 @@
 <script lang="ts">
   import "./manager.css";
   import { call, commands } from "../api";
+  import { bookSettings } from "../state/booksettings.svelte";
   import { confirmState } from "../state/confirm.svelte";
   import { hiddenLast } from "../manage/order";
   import { UsageCounts } from "../manage/usage.svelte";
@@ -73,6 +74,8 @@
     const id = selected.id;
     await run(async () => {
       await call(commands.categoryDelete(id));
+      // The Budget card's chosen categories follow (CARD-090).
+      await bookSettings.load();
     });
   }
 
@@ -85,6 +88,7 @@
     const id = selected.id;
     await run(async () => {
       await call(commands.categoryMerge(id, target));
+      await bookSettings.load();
     });
   }
 

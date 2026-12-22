@@ -1692,3 +1692,42 @@ fn migration_0027_accepts_529_accounts_and_adds_education_distributions() {
         .unwrap();
     assert_eq!(name, "Education Distributions");
 }
+
+#[test]
+fn migration_0034_keeps_each_download_rows_bank_date_and_amount() {
+    let clock = clock();
+    let mut db = Db::open_in_memory_at(&clock, 33).unwrap();
+    db.conn()
+        .execute_batch(
+            "INSERT INTO import_batch (id, source_file, format, status, created_at, committed_at)
+                 VALUES (1, 'a.QFX', 'qfx', 'committed', '2026-01-01T00:00:00Z',
+                         '2026-01-01T00:00:00Z');
+             INSERT INTO entry_file (id, file_name, sha256, source, received_at, entry_count,
+                     import_batch_id)
+                 VALUES (1, 'a.QFX', printf('%064d', 0), 'ofx', '2026-01-01T00:00:00Z', 1, 1);
+             INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount,
+                     account_name, category_name, ofx_key, fitid)
+                 VALUES (1, 1, '1b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d21', '2026-01-02', 'Shop',
+                         4520, 'Card', '', 'B|1', 'F1');",
+        )
+        .unwrap();
+    assert_eq!(db.migrate(&clock).unwrap(), LATEST_VERSION);
+    let c = db.conn();
+    let kept: (String, i64) = c
+        .query_row(
+            "SELECT bank_date, bank_amount FROM pending_entry",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("2026-01-02".into(), -4520));
+    // One id may name two charges now.
+    c.execute(
+        "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount,
+                 account_name, category_name, ofx_key, fitid, bank_date, bank_amount)
+             VALUES (1, 2, '1b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d22', '2026-01-03', 'Other',
+                     100, 'Card', '', 'B|1', 'F1', '2026-01-03', -100)",
+        [],
+    )
+    .unwrap();
+}

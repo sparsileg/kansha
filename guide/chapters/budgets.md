@@ -11,10 +11,21 @@ month. A book can hold several budgets.
 
 Choose **Budget > Create Budget…** and give it a name.
 
-Kansha starts you off. It picks the categories you used in the last
-12 months, and sets each month to that category's average over the 12
-whole months before this one, in whole dollars. Change any of it
-afterward.
+**Budget for** is the year: this one, or either of the next two.
+
+**Start from** fills in the amounts, in whole dollars:
+
+- **Average of the last 12 months** picks the categories you used in
+  the last 12 months, and sets every month to that category's average
+  over the 12 whole months before this one.
+- **Actuals of** a year you choose picks the categories you used that
+  year, and sets each month to what you spent or received in the same
+  month. An insurance bill paid each March is budgeted in March only.
+  A 2027 budget starts on 2026's actuals; choose any earlier year
+  instead.
+
+You can copy this year before it ends, but its unfinished months copy
+only what is entered so far. Change any amount afterward.
 
 Open a budget again from the **Budget** menu, where each one is listed
 by name.
@@ -97,12 +108,22 @@ as 0. A year not held shows budgets of 0 and says so.
 | Item | What it does |
 |:---|:---|
 | Select categories to budget… | Choose the income and expense categories, at any level. Taking off one that holds amounts deletes them in every year: **OK** names those categories and asks first |
+| Budget reports: Current budget | The Budget vs. Actual report for this year |
+| Budget reports: Historical budgets | The same report with the budget's years side by side |
 | Copy this budget… | A new budget with the same categories and amounts |
 | Edit budget name… | Rename it |
 | Delete this budget… | Removes the budget; your transactions aren't touched |
 | Create new budget… | Starts another |
 
-Budget reports are planned for a later version.
+## Reports and the Budget Card
+
+**Reports > Budget > Budget vs. Actual** lists each category's budget,
+actual, difference, and percent of budget, by month, quarter, year, or
+in total. See [Reports in Detail](appendix-reports.md).
+
+The Budget card on [Insights](insights.md) shows how this month is
+going without opening the budget. Its gear can show the year to date
+instead, and other categories.
 
 ## Good to Know
 

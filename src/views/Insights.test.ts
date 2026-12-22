@@ -11,6 +11,7 @@ import {
 const ok = <T>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const openAcct = vi.hoisted(() => vi.fn());
 const trendCall = vi.hoisted(() => vi.fn());
+const budgetCard = vi.hoisted(() => vi.fn());
 const attentionCall = vi.hoisted(() => vi.fn());
 const autoCall = vi.hoisted(() => vi.fn());
 const sc = vi.hoisted(() => ({
@@ -119,6 +120,7 @@ vi.mock("../lib/api", async (orig) => {
         });
       },
       settingsSet: (s: unknown) => ok(s),
+      budgetCard: (o: unknown) => ok(budgetCard(o)),
       spendingCardData: (id: number) =>
         ok(
           autoCall(id) ?? {
@@ -212,6 +214,7 @@ vi.mock("../lib/shell/nav", async (orig) => {
 
 import Insights from "./Insights.svelte";
 import { CARDS } from "../lib/insights/cards";
+import { budgetState } from "../lib/state/budget.svelte";
 import { bookSettings } from "../lib/state/booksettings.svelte";
 import { attentionState } from "../lib/state/attention.svelte";
 import { confirmState } from "../lib/state/confirm.svelte";
@@ -559,6 +562,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
       "net_worth_trend",
       "upcoming",
       "attention",
+      "budget",
     ]) {
       await fireEvent.change(shown, { target: { value: id } });
       await fireEvent.click(
@@ -1082,5 +1086,110 @@ describe("Insights: spending cards (CARD-060)", () => {
     render(Insights);
     await screen.findAllByText("10,019,506.27");
     expect(autoCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("Insights: Budget (CARD-090)", () => {
+  const data = {
+    budget: 1,
+    name: "Household",
+    year: 2026,
+    held: true,
+    summary: { range: "Oct 2026", spending: "720.00", budget: "1000.00", amount: "280.00", over: false, bar: { fill: 720, split: null } },
+    percent: 72,
+    day: 22,
+    days: 31,
+    rows: [{ category: 4, prefix: "Car: ", name: "Gas", percent: 145, amount: "45.00", over: true }],
+  };
+  const show = async () => {
+    listsState.insights = [{ ...status, cards: ["budget"] }];
+    render(Insights);
+    return screen.findByRole("article", { name: "Budget" });
+  };
+
+  beforeEach(() => {
+    budgetState.list = [
+      { id: 1, name: "Household", categories: [], years: [2026] },
+      { id: 2, name: "Lean", categories: [], years: [2026] },
+    ];
+    budgetCard.mockReset().mockReturnValue(data);
+  });
+
+  it("shows the band, the pace, and what is most over, and opens the budget", async () => {
+    const card = await show();
+    expect(await within(card).findByText("72% spent, day 22 of 31")).toBeTruthy();
+    expect(within(card).getByText("$280 LEFT")).toBeTruthy();
+    expect(within(card).getByText("Car: Gas").closest("tr")!.textContent).toContain("$45 over");
+    const open = vi.spyOn(budgetState, "open").mockImplementation(() => {});
+    await fireEvent.click(within(card).getByRole("button", { name: "Open budget" }));
+    expect(open).toHaveBeenCalledWith(1, 2026);
+  });
+
+  it("keeps the budget chosen on the card", async () => {
+    const card = await show();
+    await fireEvent.change(await within(card).findByRole("combobox", { name: "Budget" }), { target: { value: "2" } });
+    await waitFor(() => expect(budgetCard).toHaveBeenLastCalledWith(expect.objectContaining({ budget: 2, list: "over" })));
+    expect(bookSettings.value.budget_card.budget).toBe(2);
+  });
+
+  const customize = async (card: HTMLElement) => {
+    await fireEvent.click(await within(card).findByRole("button", { name: "Budget options" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Customize…" }));
+    return screen.findByRole("dialog", { name: "Customize budget card" });
+  };
+  const pick = (dlg: HTMLElement, name: string, value: string) =>
+    fireEvent.change(within(dlg).getByRole("combobox", { name }), { target: { value } });
+
+  it("Customize sets the period, the list, and how many", async () => {
+    const card = await show();
+    const dlg = await customize(card);
+    await pick(dlg, "Period", "year_to_date");
+    await pick(dlg, "Categories listed", "near");
+    await pick(dlg, "How many", "5");
+    budgetCard.mockReturnValue({
+      ...data,
+      rows: [{ category: 4, prefix: "", name: "Dining", percent: 92, amount: "18.00", over: false }],
+    });
+    await fireEvent.click(within(dlg).getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(budgetCard.mock.lastCall![0]).toMatchObject({ period: "year_to_date", list: "near", rows: 5 }));
+    expect(await within(card).findByText("Closest to the limit")).toBeTruthy();
+    const row = (await within(card).findByText("Dining")).closest("tr")!;
+    expect(within(row).getByText("92%")).toBeTruthy();
+    expect(within(row).getByText("$18 left")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Customize lists the budget's expense categories, and needs one checked", async () => {
+    const before = listsState.categories;
+    const base = { parent_id: null, kind: "expense", hidden: false };
+    listsState.categories = [
+      { ...base, id: 901, name: "Zed" },
+      { ...base, id: 902, name: "Apple" },
+      { ...base, id: 903, name: "Not budgeted" },
+      { ...base, id: 904, name: "Pay", kind: "income" },
+    ] as never;
+    budgetState.list = [{ id: 1, name: "Household", categories: [901, 902, 904], years: [2026] }];
+    bookSettings.value.budget_card.categories = [903];
+    const dlg = await customize(await show());
+    await pick(dlg, "Categories listed", "chosen");
+    expect(within(dlg).getAllByRole("checkbox").map((c) => c.closest("label")!.textContent!.trim())).toEqual(["Apple", "Zed"]);
+    expect(within(dlg).queryByRole("combobox", { name: "How many" })).toBeNull();
+    const ok = within(dlg).getByRole("button", { name: "OK" }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    await fireEvent.click(within(dlg).getByRole("checkbox", { name: "Zed" }));
+    await fireEvent.click(ok);
+    // The one chosen for another budget stays.
+    await waitFor(() => expect(bookSettings.value.budget_card).toMatchObject({ list: "chosen", categories: [903, 901] }));
+    listsState.categories = before;
+  });
+
+  it("says so with no budgets, and for a year the budget lacks", async () => {
+    budgetCard.mockReturnValue(null);
+    const card = await show();
+    expect(await within(card).findByText(/No budgets/)).toBeTruthy();
+    cleanup();
+    budgetCard.mockReturnValue({ ...data, held: false, percent: null, rows: [] });
+    const again = await show();
+    expect(await within(again).findByText("This budget has no amounts for 2026.")).toBeTruthy();
   });
 });

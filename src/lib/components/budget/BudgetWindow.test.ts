@@ -53,6 +53,7 @@ const budgetAnnual = vi.fn(() => ok(view));
 const budgetSet = vi.fn(() => ok(null));
 const budgetCopyMonth = vi.fn(() => ok(null));
 const budgetYearCreate = vi.fn(() => ok(view.budget));
+const openWith = vi.fn();
 const budgetSetAverage = vi.fn(() => ok("110.00"));
 
 vi.mock("../../api", async (orig) => {
@@ -65,6 +66,7 @@ vi.mock("../../api", async (orig) => {
       budgetCopyMonth: (...a: unknown[]) => budgetCopyMonth(...(a as [])),
       budgetYearCreate: (...a: unknown[]) => budgetYearCreate(...(a as [])),
       budgetSetAverage: (...a: unknown[]) => budgetSetAverage(...(a as [])),
+      reportDefaults: (kind: string) => Promise.resolve({ kind, range: { preset: "yearly", from: null, to: null }, interval: "none" }),
       budgetList: () => ok([view.budget]),
     },
   };
@@ -73,6 +75,7 @@ vi.mock("../../api", async (orig) => {
 import BudgetWindow from "./BudgetWindow.svelte";
 import { budgetState } from "../../state/budget.svelte";
 import { confirmState } from "../../state/confirm.svelte";
+import { reportState } from "../../state/reports.svelte";
 import { windowState } from "../../state/windows.svelte";
 
 function open(): number {
@@ -170,6 +173,26 @@ describe("BudgetWindow, Annual View", () => {
     budgetState.win(id)!.show = "actual";
     await waitFor(() => expect(screen.getAllByRole("columnheader", { name: "Actual" }).length).toBe(12));
     budgetState.win(id)!.show = "details";
+  });
+
+  it("the gear opens the report on this budget: this year, or its years side by side (BUD-090)", async () => {
+    vi.spyOn(reportState, "openWith").mockImplementation((s) => openWith(s));
+    render(BudgetWindow, { id: open() });
+    await screen.findByText("Groceries");
+    await fireEvent.click(screen.getByRole("button", { name: "Budget actions" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Budget reports: Current budget" }));
+    await waitFor(() =>
+      expect(openWith).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "budget_actual", budget: 1, interval: "none", range: { preset: "yearly", from: null, to: null } }),
+      ),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Budget actions" }));
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Budget reports: Historical budgets" }));
+    await waitFor(() =>
+      expect(openWith).toHaveBeenLastCalledWith(
+        expect.objectContaining({ budget: 1, interval: "year", range: { preset: "all_dates", from: null, to: null } }),
+      ),
+    );
   });
 
   it("asks before moving to a year the budget lacks", async () => {

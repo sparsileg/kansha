@@ -79,7 +79,7 @@ fn distributions(fx: &mut Fx) -> Money {
     let today = fx.book.clock().today();
     let id = fx
         .book
-        .write(|tx| budget::create(tx, today, "Home"))
+        .write(|tx| budget::create(tx, today, "Home", today.year(), None))
         .unwrap()
         .id;
     let cats: [CategoryId; 1] = [dist];

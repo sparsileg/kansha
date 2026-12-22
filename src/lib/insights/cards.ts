@@ -1,4 +1,4 @@
-// The cards an insight can show (INS-020, CARD-010 … CARD-060). Each has a
+// The cards an insight can show (INS-020, CARD-010 … CARD-090). Each has a
 // stable ID; an insight stores the IDs of its cards, in order, in the
 // book (`insight` table). One card can be on several insights.
 //
@@ -11,7 +11,7 @@
 import type { SpendingCard, SpendingCardId } from "../types/bindings";
 
 export type CardId =
-  "net_worth" | "this_month" | "net_worth_trend" | "upcoming" | "attention";
+  "net_worth" | "this_month" | "net_worth_trend" | "upcoming" | "attention" | "budget";
 
 export interface CardDef {
   /** A `CardId`, or `spending:<id>`. */
@@ -33,6 +33,7 @@ export const CARDS: readonly CardDef[] = [
   { id: "net_worth_trend", label: "Net worth over time", wide: true },
   { id: "upcoming", label: "Due soon", double: true },
   { id: "attention", label: "Needs attention" },
+  { id: "budget", label: "Budget", double: true },
 ];
 
 /** The card ID an insight stores for a spending card. */

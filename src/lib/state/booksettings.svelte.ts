@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   capitalize_names: false,
   suggest_payees_months: 0,
   first_split_category: null,
+  budget_card: { budget: null, period: "month", list: "over", rows: 3, categories: [] },
   warn_out_of_date: true,
   warn_check_reuse: true,
   confirm_save_change: false,

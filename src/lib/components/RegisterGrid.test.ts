@@ -268,6 +268,20 @@ describe("RegisterGrid", () => {
         unmount();
       });
 
+      it("ignores the scroll made while the rows are still being sized", async () => {
+        registerState.forgetScroll();
+        const { unmount } = render(RegisterGrid, { account: 1 });
+        const grid = screen.getByRole("grid");
+        // The real row height has made the list longer than first guessed,
+        // and the browser reports the first placing, now short of the end.
+        size(grid, 24000);
+        await scrollTo(grid, 20000);
+        await new Promise((r) => setTimeout(r, 30));
+        expect(grid.scrollTop).toBe(24000);
+        expect(registerState.savedScroll()).toBeNull();
+        unmount();
+      });
+
       it("returns to where it was left", async () => {
         registerState.forgetScroll();
         const first = await mount();

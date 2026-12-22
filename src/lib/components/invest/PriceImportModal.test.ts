@@ -68,4 +68,12 @@ describe("Import prices (PRC-030)", () => {
     render(PriceImportModal, { onclose: () => {} });
     expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("writes a short date out in full even when it is the date already picked", async () => {
+    render(PriceImportModal, { onclose: () => {} });
+    const date = screen.getByLabelText("Price date") as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "6/30" } });
+    await fireEvent.change(date);
+    expect(date.value).toBe("06/30/2026");
+  });
 });

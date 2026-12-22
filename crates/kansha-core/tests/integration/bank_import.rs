@@ -1123,3 +1123,288 @@ fn a_row_whose_transaction_was_deleted_is_skipped_unless_added_again() {
     assert_eq!(pending(&f).len(), 3);
     clean(&f.book);
 }
+
+// --- Rows recognized by date, amount and name, not FITID (#118) --------
+
+/// One charge: day of November 2026, amount as spent, id, name.
+fn charge(day: &str, amount: &str, fitid: &str, name: &str) -> String {
+    format!(
+        "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>202611{day}<TRNAMT>-{amount}<FITID>{fitid}<NAME>{name}</STMTTRN>"
+    )
+}
+
+/// A card statement of these rows; `bank` as the QFX names it, empty as
+/// an OFX that does not.
+fn card_file(bank: &str, rows: &[String]) -> String {
+    format!(
+        "<OFX><SIGNONMSGSRSV1><SONRS>{bank}</SONRS></SIGNONMSGSRSV1><CREDITCARDMSGSRSV1>\
+<CCSTMTTRNRS><CCSTMTRS><CCACCTFROM><ACCTID>290421826-5063</CCACCTFROM><BANKTRANLIST>{}\
+</BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>",
+        rows.concat()
+    )
+}
+
+const BANK: &str = "<FI><ORG>B1<FID>10898</FI><INTU.BID>10898";
+
+/// (new, matched, in review, seen, repeats)
+fn counts(p: &kansha_core::import::bank::BankPreview) -> (i64, i64, i64, i64, i64) {
+    (p.new, p.matched, p.in_review, p.seen, p.repeats)
+}
+
+#[test]
+fn the_same_charges_with_other_ids_are_not_new() {
+    let mut f = fx();
+    typed(&mut f, "2026-11-04", "Grocer", "10.00");
+    let short = card_file(
+        BANK,
+        &[
+            charge("04", "10.00", "20261104000001", "GROCER"),
+            charge("05", "20.00", "20261105000002", "BOOKS"),
+            charge("06", "30.00", "20261106000003", "SHOES"),
+        ],
+    );
+    assert_eq!(import(&mut f, &short, &BankOptions::default()).unwrap(), 2);
+    let shoes = pending(&f)[1].id;
+    f.book.write(|tx| review::reject(tx, &[shoes])).unwrap();
+    // A longer download: every id moves on by one.
+    let long = card_file(
+        BANK,
+        &[
+            charge("02", "5.00", "20261102000001", "COFFEE"),
+            charge("04", "10.00", "20261104000002", "GROCER"),
+            charge("05", "20.00", "20261105000003", "BOOKS"),
+            charge("06", "30.00", "20261106000004", "SHOES"),
+        ],
+    );
+    let p = preview(&f, &long, &BankOptions::default());
+    assert_eq!(counts(&p), (1, 0, 1, 2, 0));
+    assert_eq!(import(&mut f, &long, &BankOptions::default()).unwrap(), 1);
+    let p = preview(&f, &short, &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 1, 2, 0));
+    clean(&f.book);
+}
+
+#[test]
+fn an_ofx_is_the_same_card_as_the_qfx_however_each_names_the_bank() {
+    let rows = [charge("05", "20.00", "A1", "BOOKS")];
+    for (first, then) in [("", BANK), (BANK, "")] {
+        let mut f = fx();
+        import(&mut f, &card_file(first, &rows), &BankOptions::default()).unwrap();
+        let p = preview(&f, &card_file(then, &rows), &BankOptions::default());
+        assert_eq!(counts(&p), (0, 0, 1, 0, 0));
+    }
+    // A credit line sent as a bank statement: the OFX is known by its
+    // BANKID, the QFX by its FID.
+    let mut f = fx();
+    let qfx = CREDITLINE.replace(
+        "<OFX>",
+        &format!("<OFX><SIGNONMSGSRSV1><SONRS>{BANK}</SONRS></SIGNONMSGSRSV1>"),
+    );
+    let mut o = BankOptions::default();
+    for text in [CREDITLINE, qfx.as_str()] {
+        let key = preview(&f, text, &o).statements[0].key.clone();
+        o.accounts.insert(key, Some(f.card));
+    }
+    assert_eq!(o.accounts.len(), 2);
+    assert_eq!(import(&mut f, CREDITLINE, &o).unwrap(), 1);
+    assert_eq!(counts(&preview(&f, &qfx, &o)), (0, 0, 1, 0, 0));
+}
+
+#[test]
+fn equal_charges_are_counted_one_handled_before_leaves_one_new() {
+    let mut f = fx();
+    let one = [charge("05", "2.50", "A1", "BUS FARE")];
+    import(&mut f, &card_file(BANK, &one), &BankOptions::default()).unwrap();
+    let id = pending(&f)[0].id;
+    f.book.write(|tx| review::reject(tx, &[id])).unwrap();
+    let two = [
+        charge("05", "2.50", "B1", "BUS FARE"),
+        charge("05", "2.50", "B2", "BUS FARE"),
+    ];
+    let text = card_file(BANK, &two);
+    let p = preview(&f, &text, &BankOptions::default());
+    assert_eq!(counts(&p), (1, 0, 0, 1, 0));
+    import(&mut f, &text, &BankOptions::default()).unwrap();
+    let p = preview(&f, &text, &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 1, 1, 0));
+}
+
+#[test]
+fn an_id_used_before_does_not_hide_a_new_charge() {
+    let mut f = fx();
+    let a = [charge("05", "20.00", "20261105000001", "BOOKS")];
+    import(&mut f, &card_file(BANK, &a), &BankOptions::default()).unwrap();
+    let id = pending(&f)[0].id;
+    f.book.write(|tx| review::reject(tx, &[id])).unwrap();
+    let b = [
+        charge("05", "7.00", "20261105000001", "KIOSK"),
+        charge("05", "20.00", "20261105000002", "BOOKS"),
+    ];
+    let text = card_file(BANK, &b);
+    assert_eq!(import(&mut f, &text, &BankOptions::default()).unwrap(), 1);
+    assert_eq!(pending(&f)[0].payee, "KIOSK");
+    // One id on two charges of one file: both arrive, told apart.
+    let c = [
+        charge("07", "1.00", "SAME", "ONE"),
+        charge("07", "2.00", "SAME", "TWO"),
+    ];
+    let p = preview(&f, &card_file(BANK, &c), &BankOptions::default());
+    assert_eq!(p.new, 2);
+    let l = &p.statements[0].lines;
+    assert_ne!(l[0].fitid, l[1].fitid);
+}
+
+#[test]
+fn of_two_payees_with_one_date_and_amount_the_one_not_seen_is_new() {
+    let mut f = fx();
+    let a = [charge("05", "20.00", "A1", "BOOKS")];
+    import(&mut f, &card_file(BANK, &a), &BankOptions::default()).unwrap();
+    let id = pending(&f)[0].id;
+    f.book.write(|tx| review::reject(tx, &[id])).unwrap();
+    let both = [
+        charge("05", "20.00", "B1", "SHOES"),
+        charge("05", "20.00", "B2", "BOOKS"),
+    ];
+    let p = preview(&f, &card_file(BANK, &both), &BankOptions::default());
+    let fates: Vec<RowFate> = p.statements[0].lines.iter().map(|l| l.fate).collect();
+    assert_eq!(fates, [RowFate::Review, RowFate::Seen]);
+    // Without the first, as when a bank leaves one out: still new.
+    let p = preview(&f, &card_file(BANK, &both[..1]), &BankOptions::default());
+    assert_eq!(counts(&p), (1, 0, 0, 0, 0));
+}
+
+#[test]
+fn a_row_edited_in_review_is_still_recognized() {
+    let mut f = fx();
+    let text = card_file(BANK, &[charge("05", "20.00", "A1", "BOOKS")]);
+    import(&mut f, &text, &BankOptions::default()).unwrap();
+    let v = pending(&f)[0].clone();
+    let edit = EntryEdit {
+        date: date("2026-11-03"),
+        payee: "Corner Books".into(),
+        amount: m("21.00"),
+        account: v.account.given.clone(),
+        category: Some("Groceries".into()),
+        memo: String::new(),
+        split_categories: Vec::new(),
+    };
+    f.book.write(|tx| review::edit(tx, v.id, &edit)).unwrap();
+    let p = preview(&f, &text, &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 1, 0, 0));
+}
+
+/// Put an entry in review as the old rule did: the row at `line` of
+/// `from`'s file once more, under an id of its own.
+fn repeat_in_review(f: &mut Fx, sha: char, day: &str, amount: i64, name: &str) {
+    let clock = *f.book.clock();
+    let new = imports::NewBatch {
+        source_file: "again.QFX".into(),
+        format: imports::ImportFormat::Qfx,
+        sha256: Some(sha.to_string().repeat(64)),
+        archive_path: None,
+    };
+    f.book
+        .db_mut()
+        .write_import(&clock, &new, |tx, batch| {
+            let file = repo::insert_file(
+                tx,
+                &repo::NewEntryFile {
+                    file_name: "again.QFX".into(),
+                    sha256: sha.to_string().repeat(64),
+                    sender: "again.QFX".into(),
+                    source: repo::EntrySource::Ofx,
+                    archive_path: None,
+                    entry_count: 1,
+                    import_batch_id: Some(batch),
+                },
+            )?;
+            repo::insert(
+                tx,
+                file,
+                &repo::NewPending {
+                    line_no: 1,
+                    uid: kansha_core::entries::format::new_id()?,
+                    date: date(day),
+                    payee: name.into(),
+                    amount: Money::from_cents(amount),
+                    account_name: "Sapphire".into(),
+                    category_name: Some(String::new()),
+                    memo: String::new(),
+                    splits: Vec::new(),
+                    bank_row: Some(repo::BankRow {
+                        key: "10898|290421826-5063".into(),
+                        fitid: format!("again-{sha}"),
+                        name: Some(name.into()),
+                    }),
+                },
+            )?;
+            imports::commit(tx, batch)
+        })
+        .unwrap();
+}
+
+#[test]
+fn repeats_left_waiting_by_the_old_rule_are_listed_and_removed() {
+    let mut f = fx();
+    let id = typed(&mut f, "2026-11-05", "Books", "20.00");
+    let rows = [
+        charge("03", "5.00", "A1", "COFFEE"),
+        charge("05", "20.00", "A2", "BOOKS"),
+    ];
+    let text = card_file(BANK, &rows);
+    import(&mut f, &text, &BankOptions::default()).unwrap();
+    assert_eq!(cleared(&f, id), Cleared::Cleared);
+    repeat_in_review(&mut f, 'a', "2026-11-05", 2000, "BOOKS");
+    repeat_in_review(&mut f, 'b', "2026-11-03", 500, "COFFEE");
+    assert_eq!(pending(&f).len(), 3);
+
+    // The file's first day may be incomplete: nothing of it is removed.
+    let p = preview(&f, &text, &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 1, 1, 1));
+    let r = &p.statements[0].repeats[0];
+    assert_eq!((r.payee.as_str(), r.amount), ("BOOKS", m("-20.00")));
+
+    let clock = *f.book.clock();
+    let r = file(&text)
+        .run(f.book.db_mut(), &clock, &BankOptions::default(), None)
+        .unwrap();
+    assert_eq!((r.added, r.matched, r.removed), (0, 0, 1));
+    let names: Vec<String> = pending(&f).into_iter().map(|e| e.payee).collect();
+    assert_eq!(names, ["COFFEE", "COFFEE"]);
+    // A file reaching back further takes the other.
+    let long = card_file(
+        BANK,
+        &[&[charge("01", "9.00", "Z", "FUEL")], &rows[..]].concat(),
+    );
+    let p = preview(&f, &long, &BankOptions::default());
+    assert_eq!(counts(&p), (1, 0, 1, 1, 1));
+    import(&mut f, &long, &BankOptions::default()).unwrap();
+    assert_eq!(pending(&f).len(), 2);
+    assert_eq!(cleared(&f, id), Cleared::Cleared);
+    clean(&f.book);
+}
+
+#[test]
+fn two_real_equal_charges_of_one_file_are_not_repeats() {
+    let mut f = fx();
+    let two = [
+        charge("01", "9.00", "Z", "FUEL"),
+        charge("05", "2.50", "A1", "BUS FARE"),
+        charge("05", "2.50", "A2", "BUS FARE"),
+    ];
+    import(&mut f, &card_file(BANK, &two), &BankOptions::default()).unwrap();
+    // A later file gives only one of them: both stay.
+    let p = preview(&f, &card_file(BANK, &two[..2]), &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 2, 0, 0));
+}
+
+#[test]
+fn an_ofx_and_a_qfx_of_one_card_roll_back_newer_first() {
+    let mut f = fx();
+    let a = [charge("05", "20.00", "A1", "BOOKS")];
+    import(&mut f, &card_file("", &a), &BankOptions::default()).unwrap();
+    let b = [charge("06", "7.00", "A2", "KIOSK")];
+    import(&mut f, &card_file(BANK, &b), &BankOptions::default()).unwrap();
+    let list = imports::list(f.book.conn()).unwrap();
+    assert!(list[0].can_roll_back && !list[1].can_roll_back);
+}

@@ -176,7 +176,8 @@ pub fn find_committed_by_sha(conn: &Connection, sha256: &str) -> Result<Option<I
 /// What each committed batch touches (MIG-080): `a:<id>` for an account
 /// it imported into, created, or changed an entry in (both sides of a
 /// transfer, an investment account's cash and holdings), `k:<key>` for a
-/// download's account id whose rows it recorded. A later import's
+/// download's account id whose rows it recorded (a card's without the
+/// bank, which an OFX may leave out, #118). A later import's
 /// duplicate checks rest on what an earlier one left in the same
 /// accounts, so only batches that share one depend on each other.
 fn touched(conn: &Connection) -> Result<HashMap<i64, BTreeSet<String>>> {
@@ -197,7 +198,8 @@ fn touched(conn: &Connection) -> Result<HashMap<i64, BTreeSet<String>>> {
              WHERE import_batch_id IN b AND entity = 'account' AND action = 'create'
          UNION SELECT import_batch_id, 'k:' || ofx_key FROM import_fitid
              WHERE import_batch_id IN b
-         UNION SELECT batch, 'k:' || ofx_key FROM cf WHERE ofx_key IS NOT NULL
+         UNION SELECT batch, 'k:' || substr(ofx_key, instr(ofx_key, '|') + 1) FROM cf
+             WHERE ofx_key IS NOT NULL
          UNION SELECT batch, 'a:' || match_account_id FROM cf
              WHERE match_account_id IS NOT NULL
          UNION SELECT cf.batch, 'a:' || a.id FROM cf JOIN account a ON a.name = cf.account_name

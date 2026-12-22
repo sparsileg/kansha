@@ -23,10 +23,12 @@
     compareChoices,
     compareFor,
     compareGroups,
+    intervalsFor,
     presetGroups,
   } from "../../reports/meta";
   import type { Line } from "../../reports/rows";
   import { openAccount } from "../../shell/nav";
+  import { budgetState } from "../../state/budget.svelte";
   import { investState } from "../../state/invest.svelte";
   import { listsState } from "../../state/lists.svelte";
   import { registerState } from "../../state/register.svelte";
@@ -265,6 +267,19 @@
         });
         break;
       }
+      case "budget": {
+        // What the budget line counts, as its window lists it (BUD-030).
+        const s = await commands.reportDefaults("itemized_categories");
+        await reportState.openWith({
+          ...s,
+          range: { preset: "custom", from, to },
+          categories: d.categories,
+          transfers: false,
+          budget_lines: true,
+          title: `Itemized Categories: ${line.label}`,
+        });
+        break;
+      }
     }
   }
 
@@ -339,6 +354,28 @@
           {#each INTERVALS as [v, label] (v)}<option value={v}>{label}</option>{/each}
         </select>
       </label>
+    {/if}
+    {#if REPORTS[st.kind].budget}
+      <label>
+        Budget:
+        <select value={(budgetState.list.find((b) => b.id === st.budget) ?? budgetState.list[0])?.id} onchange={(e) => change({ budget: Number(e.currentTarget.value) })}>
+          {#each budgetState.list as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+        </select>
+      </label>
+      <label>
+        Columns by:
+        <select value={st.interval} onchange={(e) => change({ interval: e.currentTarget.value as Interval })}>
+          {#each intervalsFor(st.kind) as [v, label] (v)}<option value={v}>{label}</option>{/each}
+        </select>
+      </label>
+      <label>
+        Sort by:
+        <select value={st.by_difference ? "difference" : "name"} onchange={(e) => change({ by_difference: e.currentTarget.value === "difference" })}>
+          <option value="name">Category</option>
+          <option value="difference">Difference</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" checked={st.only_over} onchange={(e) => change({ only_over: e.currentTarget.checked })} /> Only over budget</label>
     {/if}
     <button type="button" onclick={() => (customizing = true)}>Customize…</button>
     <button type="button" onclick={() => startSave("save")}>{inst.saved ? "Save" : "Save…"}</button>

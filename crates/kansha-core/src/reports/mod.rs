@@ -13,6 +13,7 @@
 //! negative (a category or transfer amount is minus its posting).
 
 mod budget;
+mod budget_actual;
 mod capital_gains;
 mod cards;
 mod chart;
@@ -45,6 +46,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountId;
+use crate::budget::BudgetId;
 use crate::categories::{CategoryId, PayeeId, TagId};
 use crate::date::Date;
 use crate::error::Result;
@@ -103,6 +105,9 @@ text_enum! {
         CompareCategory = "compare_category",
         /// The same by payee (RPT-210).
         ComparePayee = "compare_payee",
+        /// A budget's amounts against what was spent and received, by
+        /// month, quarter, year, or in total (BUD-090).
+        BudgetActual = "budget_actual",
     }
 }
 
@@ -400,6 +405,16 @@ pub struct ReportSettings {
     /// budget figure's transactions.
     #[serde(default)]
     pub budget_lines: bool,
+    /// Budget vs. Actual: the budget; `None`, or one since deleted, is
+    /// the first by name.
+    #[serde(default)]
+    pub budget: Option<BudgetId>,
+    /// Budget vs. Actual: only expenses over their budget.
+    #[serde(default)]
+    pub only_over: bool,
+    /// Budget vs. Actual: worst difference first, not by name.
+    #[serde(default)]
+    pub by_difference: bool,
     /// `None` is every account, except Capital Gains, where it is every
     /// taxable investment account.
     #[serde(default)]
@@ -462,6 +477,7 @@ impl ReportSettings {
                 "Current Spending vs. Average by Payee",
                 DatePreset::MonthToDate,
             ),
+            K::BudgetActual => ("Budget vs. Actual", DatePreset::Yearly),
         };
         ReportSettings {
             kind,
@@ -507,6 +523,9 @@ impl ReportSettings {
             amount_max: None,
             cash_flow: false,
             budget_lines: false,
+            budget: None,
+            only_over: false,
+            by_difference: false,
             accounts: None,
             categories: None,
             payees: None,
@@ -516,9 +535,11 @@ impl ReportSettings {
     }
 
     /// Whether a group's totals go on its heading line: as set, else on
-    /// for the compact reports (RPT-020).
+    /// for the compact reports (RPT-020) and Budget vs. Actual, which
+    /// reads as the Annual View does.
     pub fn totals_on_heading(&self) -> bool {
-        self.totals_on_heading.unwrap_or(self.kind.compact())
+        self.totals_on_heading
+            .unwrap_or(self.kind.compact() || self.kind == ReportKind::BudgetActual)
     }
 
     fn includes<T: PartialEq>(filter: &Option<Vec<T>>, value: &T) -> bool {
@@ -661,6 +682,9 @@ pub enum Drill {
     /// A payee's transactions for the column's period (an Itemized Payees
     /// report); `None` is transactions with no payee.
     Payee { payee: Option<PayeeId> },
+    /// What a budget line counts in the column's period (an Itemized
+    /// Categories report with `budget_lines`).
+    Budget { categories: Vec<CategoryId> },
 }
 
 /// One row. `cells` line up with the report's columns; empty text is an
@@ -728,6 +752,7 @@ pub fn run(conn: &Connection, settings: &ReportSettings, today: Date) -> Result<
         ReportKind::ComparePayee => {
             compare::build(conn, settings, range, today, compare::By::Payee)?
         }
+        ReportKind::BudgetActual => budget_actual::build(conn, settings, range, today)?,
     };
     tree::hide_columns(&mut report, &settings.hidden_columns);
     report.totals_on_heading = settings.totals_on_heading();
@@ -752,6 +777,7 @@ pub fn columns(kind: ReportKind) -> Vec<Column> {
         ReportKind::InvestmentIncome => investing::income_columns(),
         ReportKind::Holdings => investing::holdings_columns(),
         ReportKind::AssetAllocation => investing::allocation_columns(),
+        ReportKind::BudgetActual => budget_actual::columns(),
         ReportKind::NetWorth
         | ReportKind::IncomeExpense
         | ReportKind::IncomeExpensePayee

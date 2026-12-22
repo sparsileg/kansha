@@ -18,7 +18,7 @@ describe("menu definitions", () => {
       "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Reconcile",
     ]);
     expect(MENUS[1].items.map((i) => i.label)).toEqual(["Undo (Ctrl+Z)", "Find (Ctrl+F)", "Find/Replace…", "Data Cleanup…", "Settings…", "Navigation Bar…", "Renaming…"]);
-    expect(MENUS[3].items.map((i) => i.label)).toEqual(["Saved Reports", "Investing", "Net Worth", "Spending", "Comparison", "Tax"]);
+    expect(MENUS[3].items.map((i) => i.label)).toEqual(["Saved Reports", "Investing", "Net Worth", "Spending", "Comparison", "Budget", "Tax"]);
     const sub = (label: string) => MENUS[3].items.find((i) => i.label === label)?.items?.map((i) => i.label);
     expect(sub("Saved Reports")).toEqual(["Manage Saved Reports…"]);
     expect(sub("Investing")).toEqual([
@@ -35,6 +35,7 @@ describe("menu definitions", () => {
       "Income/Expense by Category",
       "Income/Expense by Payee",
     ]);
+    expect(sub("Budget")).toEqual(["Budget vs. Actual"]);
     expect(sub("Tax")).toEqual(["Capital Gains", "Tax Schedule", "Tax Summary"]);
     expect(MENUS[4].items.map((i) => i.label)).toEqual(["Create Budget…"]);
     expect(MENUS[5].items.map((i) => i.label)).toEqual(["Help for this screen (F1)", "User's Guide", "User's Guide (PDF)", "About Kansha"]);

@@ -83,4 +83,15 @@ describe("TrueUpModal (MIG-115)", () => {
       expect(trueUpButton().disabled).toBe(false);
     });
   }
+
+  it("completing a short date on leaving the field keeps the comparison", async () => {
+    await compared();
+    const date = screen.getByLabelText(/True-up date/) as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "3/5" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    await screen.findByRole("cell", { name: "Close" });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("03/05/2026");
+    expect(trueUpButton().disabled).toBe(false);
+  });
 });

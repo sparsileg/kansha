@@ -1,5 +1,5 @@
-//! Budget writes (BUD-020 … BUD-080): creating one from the last 12
-//! months' spending, copying, years, and the amount edits of both views.
+//! Budget writes (BUD-020 … BUD-080): creating one from past
+//! actuals, copying, years, and the amount edits of both views.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,48 +60,84 @@ fn totals(
     Ok(out)
 }
 
-/// Create Budget… (BUD-020): the current year, with every income and
-/// expense category used in the last 12 months, each month at the
-/// category's monthly average over the 12 whole months before this one
-/// (0 with none). Balance Adjustment is left out; it can be added by
-/// hand.
-pub fn create(tx: &Tx<'_>, today: Date, name: &str) -> Result<Budget> {
+/// How far ahead Create Budget… goes: this year and the next two.
+const YEARS_AHEAD: i32 = 2;
+
+/// Create Budget… (BUD-020) for `year`: this one or either of the next
+/// two. With `actuals_of`, each month at that year's actual for the
+/// same month, whole dollars, with the categories used in that year.
+/// Without, every month at the category's monthly average over the 12
+/// whole months before this one (0 with none), with the categories used
+/// in the last 12 months. Balance Adjustment is left out; it can be
+/// added by hand.
+pub fn create(
+    tx: &Tx<'_>,
+    today: Date,
+    name: &str,
+    year: i32,
+    actuals_of: Option<i32>,
+) -> Result<Budget> {
+    if !(today.year()..=today.year() + YEARS_AHEAD).contains(&year) {
+        return Err(Error::Invalid(format!(
+            "a new budget is for {} through {}",
+            today.year(),
+            today.year() + YEARS_AHEAD
+        )));
+    }
     let conn = tx.conn();
-    let year = today.year();
-    let (avg_from, avg_to) = average_window(year, today.month(), today)?;
-    let recent_from = today
-        .naive()
-        .checked_sub_months(Months::new(12))
-        .and_then(|d| d.checked_add_days(Days::new(1)))
-        .map(Date::from_naive)
-        .ok_or(Error::Overflow("budget dates"))?;
     let all = categories::list(conn)?;
     let kinds: BTreeMap<CategoryId, CategoryKind> =
         all.iter().map(|c| (c.id, c.fields.kind)).collect();
+    let kind = |c: &CategoryId| kinds.get(c).copied().unwrap_or(CategoryKind::Expense);
     // Balance Adjustment fixes the books, not spending: never picked.
     let adjust: BTreeSet<CategoryId> = all
         .iter()
         .filter(|c| c.system == Some(SystemCategory::BalanceAdjustment))
         .map(|c| c.id)
         .collect();
-    let used: BTreeSet<CategoryId> = budget_actuals(conn, recent_from, today)?
-        .into_keys()
-        .map(|(c, ..)| c)
-        .filter(|c| !adjust.contains(c))
-        .collect();
-    let past = totals(conn, avg_from, avg_to)?;
+    let mut used: BTreeSet<CategoryId> = BTreeSet::new();
     let mut cells = Vec::new();
-    for c in &used {
-        let kind = kinds.get(c).copied().unwrap_or(CategoryKind::Expense);
-        let total = usual(kind, past.get(c).copied().unwrap_or(Money::ZERO))?;
-        let amount = monthly_average(total)?;
-        for month in 1..=12 {
+    if let Some(from) = actuals_of {
+        if from > today.year() {
+            return Err(Error::Invalid(format!("{from} has no actuals yet")));
+        }
+        let (first, last) = (Date::from_ymd(from, 1, 1)?, Date::from_ymd(from, 12, 31)?);
+        for ((category, _, month), total) in budget_actuals(conn, first, last)? {
+            if adjust.contains(&category) {
+                continue;
+            }
+            used.insert(category);
             cells.push(BudgetCell {
+                year,
+                month,
+                category,
+                amount: usual(kind(&category), total)?.round_to_dollars()?,
+            });
+        }
+    } else {
+        let (avg_from, avg_to) = average_window(today.year(), today.month(), today)?;
+        let recent_from = today
+            .naive()
+            .checked_sub_months(Months::new(12))
+            .and_then(|d| d.checked_add_days(Days::new(1)))
+            .map(Date::from_naive)
+            .ok_or(Error::Overflow("budget dates"))?;
+        used.extend(
+            budget_actuals(conn, recent_from, today)?
+                .into_keys()
+                .map(|(c, ..)| c)
+                .filter(|c| !adjust.contains(c)),
+        );
+        let past = totals(conn, avg_from, avg_to)?;
+        for c in &used {
+            let total = usual(kind(c), past.get(c).copied().unwrap_or(Money::ZERO))?;
+            let amount = monthly_average(total)?;
+            cells.extend((1..=12).map(|month| BudgetCell {
                 year,
                 month,
                 category: *c,
                 amount,
-            });
+            }));
         }
     }
     let categories: Vec<CategoryId> = used.into_iter().collect();

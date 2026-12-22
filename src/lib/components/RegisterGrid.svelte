@@ -120,6 +120,10 @@
   // new each time the view is shown, so a return with no open() lands
   // here too. A row to reveal wins.
   let placed = false;
+  /** The rows are placed at their real height. Until then the browser
+   * reports scrolls the user did not make, short of the end; saving one
+   * would make it the place to return to. */
+  let settled = false;
   function place() {
     if (!rowsEl) return;
     rowsEl.scrollTop = registerState.savedScroll() ?? rowsEl.scrollHeight;
@@ -130,6 +134,7 @@
       placed = true;
       if (registerState.reveal !== null) {
         registerState.scrollToEnd = false;
+        settled = true;
         return;
       }
       place();
@@ -137,6 +142,7 @@
       void tick().then(() =>
         requestAnimationFrame(() => {
           place();
+          settled = true;
           registerState.scrollToEnd = false;
         }),
       );
@@ -146,7 +152,7 @@
   function onRowsScroll() {
     if (!rowsEl) return;
     scrollTop = rowsEl.scrollTop;
-    if (!placed) return;
+    if (!settled) return;
     const atEnd = scrollTop + rowsEl.clientHeight >= rowsEl.scrollHeight - rowH;
     registerState.saveScroll(atEnd ? null : scrollTop);
   }

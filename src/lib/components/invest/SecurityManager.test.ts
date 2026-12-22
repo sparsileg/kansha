@@ -61,4 +61,13 @@ describe("Securities: class mix (SEC-050)", () => {
       { asset_class: "us_small_mid", percent: "30" },
     ]);
   });
+
+  it("writes a short date out in full on leaving the field", async () => {
+    render(SecurityManager);
+    await fireEvent.click(await screen.findByText("Stock Fund"));
+    const date = await screen.findByRole("textbox", { name: "Date" }) as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "3/5" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("03/05/2026");
+  });
 });

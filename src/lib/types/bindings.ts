@@ -351,8 +351,16 @@ export const commands = {
 	sampleDataLoad: (seed: number) => typedError<SampleSummary, IpcError>(__TAURI_INVOKE("sample_data_load", { seed })),
 	/**  Every budget, by name (the Budget menu, BUD-020). */
 	budgetList: () => typedError<Budget[], IpcError>(__TAURI_INVOKE("budget_list")),
-	/**  Create Budget… (BUD-020): this year, from last year's actuals. */
-	budgetCreate: (name: string) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name })),
+	/**
+	 *  The years Create Budget… can copy actuals from, latest first
+	 *  (BUD-020).
+	 */
+	budgetActualYears: () => typedError<number[], IpcError>(__TAURI_INVOKE("budget_actual_years")),
+	/**
+	 *  Create Budget… (BUD-020) for `year`: from `actuals_of`'s actuals,
+	 *  month by month, or the last 12 months' average.
+	 */
+	budgetCreate: (name: string, year: number, actualsOf: number | null) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name, year, actualsOf })),
 	/**  Copy this budget… (BUD-040). */
 	budgetCopy: (id: BudgetId, name: string) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_copy", { id, name })),
 	/**  Edit budget name… (BUD-040). */
@@ -394,6 +402,24 @@ export const commands = {
 	year: number,
 	index: number,
 } | null) => typedError<GraphView, IpcError>(__TAURI_INVOKE("budget_graph", { id, period, at })),
+	/**
+	 *  The Insights Budget card as `options` has it (CARD-090); `None` with
+	 *  no budgets.
+	 */
+	budgetCard: (options: CardOptions) => typedError<{
+	budget: BudgetId,
+	name: string,
+	year: number,
+	/**  The budget holds this year. */
+	held: boolean,
+	summary: Summary,
+	/**  Spending as a percent of the budget; `None` with nothing budgeted. */
+	percent: number | null,
+	/**  The pace: today is day `day` of the period's `days`. */
+	day: number,
+	days: number,
+	rows: CardRow[],
+} | null, IpcError>(__TAURI_INVOKE("budget_card", { options })),
 	/**
 	 *  The loan on `account` and where it stands; `None` before its terms
 	 *  are saved.
@@ -1287,7 +1313,7 @@ export type BankMatch =
 export type BankOptions = {
 	accounts: { [key in string]: AccountId | null },
 	/**
-	 *  By statement key, then the row's `FITID`: a match or review
+	 *  By statement key, then the row's [`BankRowPreview::fitid`]: a match or review
 	 *  chosen in place of what matching found (#107).
 	 */
 	rows?: { [key in string]: { [key in string]: RowChoice } },
@@ -1308,6 +1334,8 @@ export type BankPreview = {
 	near: number,
 	in_review: number,
 	seen: number,
+	/**  Entries in review removed as repeats, in all statements. */
+	repeats: number,
 	/**  The match window used, in days. */
 	days: number,
 	/**  Rows that could not be read; the rest is imported. */
@@ -1332,6 +1360,8 @@ export type BankResult = {
 	in_review: number,
 	/**  Rows received before and decided, skipped. */
 	skipped: number,
+	/**  Entries taken out of review as repeats (#118). */
+	removed: number,
 	/**
 	 *  Statements whose balance can start Reconcile (#107), whether or
 	 *  not anything was new.
@@ -1341,6 +1371,10 @@ export type BankResult = {
 
 /**  One row of a statement. */
 export type BankRowPreview = {
+	/**
+	 *  The bank's id of the row, made different when the file gives one
+	 *  id to two charges: names the row within this file only.
+	 */
 	fitid: string,
 	date: string,
 	name: string,
@@ -1397,8 +1431,13 @@ export type BankStatementPreview = {
 	several: number,
 	/**  Rows still waiting in review from before, left there. */
 	in_review: number,
-	/**  Rows received before (by `FITID`) and decided, skipped. */
+	/**  Rows received before and decided, skipped. */
 	seen: number,
+	/**
+	 *  Entries in review that repeat a row of the file received before:
+	 *  importing removes them (#118).
+	 */
+	repeats: RepeatEntry[],
 	first_date: string | null,
 	last_date: string | null,
 	/**  The statement's balance (`LEDGERBAL`): owed is negative. */
@@ -1464,6 +1503,25 @@ export type Budget = {
 	years: number[],
 };
 
+/**
+ *  The Insights Budget card: this month, or the year to date, against
+ *  its budget (CARD-090).
+ */
+export type BudgetCard = {
+	budget: BudgetId,
+	name: string,
+	year: number,
+	/**  The budget holds this year. */
+	held: boolean,
+	summary: Summary,
+	/**  Spending as a percent of the budget; `None` with nothing budgeted. */
+	percent: number | null,
+	/**  The pace: today is day `day` of the period's `days`. */
+	day: number,
+	days: number,
+	rows: CardRow[],
+};
+
 /**  Budget, actual, and Budget − Actual, in whole dollars. */
 export type BudgetFigures = {
 	budget: string,
@@ -1522,6 +1580,47 @@ export type CardData = {
 	/**  Overdue and upcoming scheduled transactions (CARD-020). */
 	upcoming: OccurrenceView[],
 	upcoming_days: number,
+};
+
+/**  Which categories the card lists (CARD-090). */
+export type CardList = 
+/**  Those over budget, the furthest over first. */
+"over" | 
+/**  Those with spending, the highest percent of budget first. */
+"near" | 
+/**  The ones the user checked, in the budget's order. */
+"chosen";
+
+/**
+ *  What the Budget card shows, set by its list and its Customize…
+ *  (CARD-090); a book setting.
+ */
+export type CardOptions = {
+	/**  `None`, or one since deleted, is the first by name. */
+	budget: BudgetId | null,
+	period: CardPeriod,
+	list: CardList,
+	/**  How many categories to list; every one with [`CardList::Chosen`]. */
+	rows: number,
+	/**  For [`CardList::Chosen`]; one not in the budget is not listed. */
+	categories: CategoryId[],
+};
+
+/**  The months the card counts (CARD-090). */
+export type CardPeriod = "month" | 
+/**  January through this month, as [`GraphPeriod::YearToDate`]. */
+"year_to_date";
+
+/**  A budgeted expense category listed on the card. */
+export type CardRow = {
+	category: CategoryId,
+	prefix: string,
+	name: string,
+	/**  Spending as a percent of the budget; `None` with nothing budgeted. */
+	percent: number | null,
+	/**  What is left, or how far over; positive, in whole dollars. */
+	amount: string,
+	over: boolean,
 };
 
 /**  Where an investment account's cash lives (INV-300). */
@@ -1897,7 +1996,12 @@ export type Drill =
  *  A payee's transactions for the column's period (an Itemized Payees
  *  report); `None` is transactions with no payee.
  */
-{ kind: "payee"; payee: PayeeId | null };
+{ kind: "payee"; payee: PayeeId | null } | 
+/**
+ *  What a budget line counts in the column's period (an Itemized
+ *  Categories report with `budget_lines`).
+ */
+{ kind: "budget"; categories: CategoryId[] };
 
 /**
  *  A file dropped on the window: its name, without folders, and
@@ -3592,6 +3696,17 @@ export type RegisterSummary = {
 	available_credit: string | null,
 };
 
+/**
+ *  An entry waiting in Review entries that repeats a row handled or
+ *  waiting already (#118): the bank had given the charge another id.
+ */
+export type RepeatEntry = {
+	date: string,
+	payee: string,
+	/**  The bank's `TRNAMT` (a charge is negative). */
+	amount: string,
+};
+
 /**  What Replace All did, counted by transaction. */
 export type ReplaceResult = {
 	changed: number,
@@ -3692,7 +3807,12 @@ export type ReportKind =
  */
 "compare_category" | 
 /**  The same by payee (RPT-210). */
-"compare_payee";
+"compare_payee" | 
+/**
+ *  A budget's amounts against what was spent and received, by
+ *  month, quarter, year, or in total (BUD-090).
+ */
+"budget_actual";
 
 /**
  *  Everything the Customize dialog sets (RPT-020). Filters are `None` for
@@ -3767,6 +3887,15 @@ export type ReportSettings = {
 	 *  budget figure's transactions.
 	 */
 	budget_lines?: boolean,
+	/**
+	 *  Budget vs. Actual: the budget; `None`, or one since deleted, is
+	 *  the first by name.
+	 */
+	budget?: BudgetId | null,
+	/**  Budget vs. Actual: only expenses over their budget. */
+	only_over?: boolean,
+	/**  Budget vs. Actual: worst difference first, not by name. */
+	by_difference?: boolean,
 	/**
 	 *  `None` is every account, except Capital Gains, where it is every
 	 *  taxable investment account.
@@ -3885,7 +4014,7 @@ export type RowChoice =
 /**  What importing does with a row. */
 export type RowFate = 
 /**
- *  Received before (by `FITID`) and approved, rejected, or matched:
+ *  Received before and approved, rejected, or matched:
  *  skipped.
  */
 "seen" | 
@@ -4330,6 +4459,8 @@ export type Settings = {
 	 *  `None` = none.
 	 */
 	first_split_category: CategoryId | null,
+	/**  What the Insights Budget card shows (CARD-090). */
+	budget_card: CardOptions,
 	/**
 	 *  Warn about a transaction dated over 30 days past or ahead
 	 *  (REG-130).

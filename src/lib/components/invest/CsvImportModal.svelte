@@ -4,7 +4,7 @@
   // their own dialog (PriceImportModal, PRC-030).
   import Modal from "../Modal.svelte";
   import { call, commands } from "../../api";
-  import { dateExample, datePattern, displayDate, parseDate } from "../../format/date";
+  import { completeDate, dateExample, datePattern, displayDate, parseDate } from "../../format/date";
   import { formatMoney } from "../../format/money";
   import { formatQuantity } from "../../format/quantity";
   import { investState } from "../../state/invest.svelte";
@@ -77,7 +77,7 @@
     </p>
     <label>File <input type="file" accept=".csv,text/csv,text/plain" onchange={pick} /></label>
     <label>Or paste the CSV <textarea rows="6" bind:value={text}></textarea></label>
-    <label>Seeding date <input bind:value={date} placeholder={datePattern()} /></label>
+    <label>Seeding date <input bind:value={date} placeholder={datePattern()} onblur={() => (date = completeDate(date, listsState.today))} /></label>
     <div class="row">
       <button type="button" onclick={preview} disabled={!text.trim()}>Preview</button>
       <button type="button" onclick={commit} disabled={busy || !previewed || errors > 0}>Import</button>

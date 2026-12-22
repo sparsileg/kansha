@@ -4,7 +4,7 @@
   // band, and the Annual View grid or the Graph View. Every figure comes from Rust
   // (`budget_annual`), in whole dollars; this file only lays them out.
   import { call, commands } from "../../api";
-  import { budgetState, type BudgetShow } from "../../state/budget.svelte";
+  import { budgetState, nearestHeld, type BudgetShow } from "../../state/budget.svelte";
   import { confirmState } from "../../state/confirm.svelte";
   import { reportState } from "../../state/reports.svelte";
   import { statusState } from "../../state/status.svelte";
@@ -55,12 +55,6 @@
   const neg = (m: string) => m.startsWith("-") && !isZeroMoney(m);
 
   // ---- Years (BUD-050) ----
-  /** The held year nearest `year`, to copy from. */
-  function nearestHeld(year: number, years: number[]): number | null {
-    let best: number | null = null;
-    for (const y of years) if (best === null || Math.abs(y - year) < Math.abs(best - year)) best = y;
-    return best;
-  }
   /** Whether `year` is held, after asking to create it. */
   async function ensureYear(year: number, held: number[]): Promise<boolean> {
     if (held.includes(year)) return true;
@@ -220,14 +214,30 @@
           y: r.bottom,
           items: [
             { label: "Select categories to budget…", action: () => (budgetState.choosing = w.budget) },
-            { label: "Budget reports: Current budget (later)", action: () => {}, disabled: true },
-            { label: "Budget reports: Historical budgets (later)", action: () => {}, disabled: true },
+            { label: "Budget reports: Current budget", action: () => void openReport("current") },
+            { label: "Budget reports: Historical budgets", action: () => void openReport("historical") },
             { label: "Copy this budget…", action: () => (budgetState.naming = { mode: "copy", id: w.budget, name: `${name} copy` }) },
             { label: "Edit budget name…", action: () => (budgetState.naming = { mode: "rename", id: w.budget, name }) },
             { label: "Delete this budget…", action: () => void remove(name) },
             { label: "Create new budget…", action: () => (budgetState.naming = { mode: "create", id: null, name: "" }) },
           ],
         };
+  }
+  /** Budget vs. Actual (BUD-090) for this budget: this year in total, or
+   * every year it holds side by side. */
+  async function openReport(which: "current" | "historical") {
+    const s = await commands.reportDefaults("budget_actual");
+    await reportState.openWith(
+      which === "current"
+        ? { ...s, budget: w.budget, title: "Current Budget" }
+        : {
+            ...s,
+            budget: w.budget,
+            title: "Historical Budgets",
+            range: { preset: "all_dates", from: null, to: null },
+            interval: "year",
+          },
+    );
   }
   async function remove(name: string) {
     if (!(await confirmState.ask(`Delete the budget “${name}”? Its amounts go; transactions are not touched.`))) return;

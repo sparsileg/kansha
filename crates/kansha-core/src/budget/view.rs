@@ -1,11 +1,13 @@
 //! What the budget view shows (BUD-030 … BUD-070): the Annual grid,
 //! the Graph rows, and the summary band, every figure worked out here
-//! in cents and shown in whole dollars, half-even.
+//! in cents and shown in whole dollars, half-even. Also the Insights
+//! card (CARD-090), from the same lines.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use chrono::Datelike;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::period::{self, GraphAt, GraphPeriod, Ym, add_months, range_label};
 use super::service::usual;
@@ -193,11 +195,11 @@ pub struct GraphView {
     pub total: GraphRow,
 }
 
-fn plus(a: i64, b: i64) -> Result<i64> {
+pub(crate) fn plus(a: i64, b: i64) -> Result<i64> {
     a.checked_add(b).ok_or(Error::Overflow("budget"))
 }
 
-fn minus(a: i64, b: i64) -> Result<i64> {
+pub(crate) fn minus(a: i64, b: i64) -> Result<i64> {
     a.checked_sub(b).ok_or(Error::Overflow("budget"))
 }
 
@@ -238,18 +240,23 @@ fn bar(budget: i64, actual: i64) -> Result<Option<Bar>> {
 
 /// Budgets and actuals by month for one line of the view, in cents.
 #[derive(Debug, Clone)]
-struct Line {
-    category: Option<CategoryId>,
-    prefix: String,
-    name: String,
-    budget: Vec<i64>,
-    actual: Vec<i64>,
-    counted: Vec<CategoryId>,
-    children: Vec<Line>,
+pub(crate) struct Line {
+    pub(crate) category: Option<CategoryId>,
+    pub(crate) prefix: String,
+    pub(crate) name: String,
+    pub(crate) budget: Vec<i64>,
+    pub(crate) actual: Vec<i64>,
+    pub(crate) counted: Vec<CategoryId>,
+    pub(crate) children: Vec<Line>,
 }
 
 impl Line {
-    fn new(category: Option<CategoryId>, prefix: String, name: String, n: usize) -> Line {
+    pub(crate) fn new(
+        category: Option<CategoryId>,
+        prefix: String,
+        name: String,
+        n: usize,
+    ) -> Line {
         Line {
             category,
             prefix,
@@ -261,7 +268,7 @@ impl Line {
         }
     }
 
-    fn add(&mut self, other: &Line) -> Result<()> {
+    pub(crate) fn add(&mut self, other: &Line) -> Result<()> {
         for (a, b) in self.budget.iter_mut().zip(&other.budget) {
             *a = plus(*a, *b)?;
         }
@@ -293,11 +300,11 @@ impl Line {
     }
 }
 
-struct Group {
-    kind: CategoryKind,
-    rows: Vec<Line>,
-    other: Option<Line>,
-    total: Line,
+pub(crate) struct Group {
+    pub(crate) kind: CategoryKind,
+    pub(crate) rows: Vec<Line>,
+    pub(crate) other: Option<Line>,
+    pub(crate) total: Line,
 }
 
 /// The category's path, parent first.
@@ -321,11 +328,11 @@ fn split_path(mut p: Vec<String>) -> (String, String) {
     (prefix, name)
 }
 
-fn first_day((y, m): Ym) -> Result<Date> {
+pub(crate) fn first_day((y, m): Ym) -> Result<Date> {
     Date::from_ymd(y, m, 1)
 }
 
-fn last_day(ym: Ym) -> Result<Date> {
+pub(crate) fn last_day(ym: Ym) -> Result<Date> {
     first_day(add_months(ym, 1))?
         .naive()
         .pred_opt()
@@ -335,7 +342,11 @@ fn last_day(ym: Ym) -> Result<Date> {
 
 /// The budget's lines over `months`: Expenses, then Income, and the
 /// total (Income − Expenses). Months in years it lacks budget 0.
-fn build(conn: &Connection, budget: &Budget, months: &[Ym]) -> Result<(Vec<Group>, Line)> {
+pub(crate) fn build(
+    conn: &Connection,
+    budget: &Budget,
+    months: &[Ym],
+) -> Result<(Vec<Group>, Line)> {
     let n = months.len();
     let index: HashMap<Ym, usize> = months.iter().enumerate().map(|(i, m)| (*m, i)).collect();
     let all = categories::list(conn)?;
@@ -624,6 +635,185 @@ pub fn graph(
         total: graph_row(&total)?,
         budget,
     })
+}
+
+/// The budget named by `id`, or the first by name when it is gone or
+/// none is named.
+pub(crate) fn chosen(conn: &Connection, id: Option<BudgetId>) -> Result<Option<Budget>> {
+    let mut all = repo::list(conn)?;
+    let at = all.iter().position(|b| Some(b.id) == id).unwrap_or(0);
+    Ok((at < all.len()).then(|| all.swap_remove(at)))
+}
+
+text_enum! {
+    /// The months the card counts (CARD-090).
+    pub enum CardPeriod {
+        Month = "month",
+        /// January through this month, as [`GraphPeriod::YearToDate`].
+        YearToDate = "year_to_date",
+    }
+}
+
+text_enum! {
+    /// Which categories the card lists (CARD-090).
+    pub enum CardList {
+        /// Those over budget, the furthest over first.
+        Over = "over",
+        /// Those with spending, the highest percent of budget first.
+        Near = "near",
+        /// The ones the user checked, in the budget's order.
+        Chosen = "chosen",
+    }
+}
+
+/// What the Budget card shows, set by its list and its Customize…
+/// (CARD-090); a book setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct CardOptions {
+    /// `None`, or one since deleted, is the first by name.
+    pub budget: Option<BudgetId>,
+    pub period: CardPeriod,
+    pub list: CardList,
+    /// How many categories to list; every one with [`CardList::Chosen`].
+    pub rows: i64,
+    /// For [`CardList::Chosen`]; one not in the budget is not listed.
+    pub categories: Vec<CategoryId>,
+}
+
+impl Default for CardOptions {
+    fn default() -> Self {
+        CardOptions {
+            budget: None,
+            period: CardPeriod::Month,
+            list: CardList::Over,
+            rows: 3,
+            categories: Vec::new(),
+        }
+    }
+}
+
+/// A budgeted expense category listed on the card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct CardRow {
+    pub category: CategoryId,
+    pub prefix: String,
+    pub name: String,
+    /// Spending as a percent of the budget; `None` with nothing budgeted.
+    pub percent: Option<i64>,
+    /// What is left, or how far over; positive, in whole dollars.
+    pub amount: Money,
+    pub over: bool,
+}
+
+/// The Insights Budget card: this month, or the year to date, against
+/// its budget (CARD-090).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BudgetCard {
+    pub budget: BudgetId,
+    pub name: String,
+    pub year: i32,
+    /// The budget holds this year.
+    pub held: bool,
+    pub summary: Summary,
+    /// Spending as a percent of the budget; `None` with nothing budgeted.
+    pub percent: Option<i64>,
+    /// The pace: today is day `day` of the period's `days`.
+    pub day: u32,
+    pub days: u32,
+    pub rows: Vec<CardRow>,
+}
+
+/// `actual` as a percent of `budget`; `None` with nothing budgeted.
+fn card_percent(budget: i64, actual: i64) -> Result<Option<i64>> {
+    (budget > 0)
+        .then(|| mul_div(actual, 100, budget))
+        .transpose()
+}
+
+/// Highest percent of budget first; spending with no budget before all.
+fn nearest(a: (i64, i64), b: (i64, i64)) -> std::cmp::Ordering {
+    let cross = |actual: i64, budget: i64| i128::from(actual) * i128::from(budget);
+    match (a.0 > 0, b.0 > 0) {
+        (true, true) => cross(b.1, a.0).cmp(&cross(a.1, b.0)),
+        (x, y) => x.cmp(&y),
+    }
+}
+
+/// The Budget card as `options` has it; `None` with no budgets.
+pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Option<BudgetCard>> {
+    let Some(budget) = chosen(conn, options.budget)? else {
+        return Ok(None);
+    };
+    let month = (today.year(), today.month());
+    let end = last_day(month)?;
+    let (months, day, days) = match options.period {
+        CardPeriod::Month => (vec![month], today.day(), end.day()),
+        CardPeriod::YearToDate => (
+            period::resolve(GraphPeriod::YearToDate, None, today)?.months,
+            today.naive().ordinal(),
+            end.naive().ordinal(),
+        ),
+    };
+    let (groups, _) = build(conn, &budget, &months)?;
+    let held = budget.years.contains(&today.year());
+    let mut percent = None;
+    let mut rows: Vec<(CategoryId, &Line, i64, i64)> = Vec::new();
+    if let Some(g) = groups.iter().find(|g| g.kind == CategoryKind::Expense) {
+        let (b, a) = g.total.through(months.len())?;
+        percent = card_percent(b, a)?;
+        if held {
+            for r in &g.rows {
+                let Some(c) = r.category else { continue };
+                let (b, a) = r.through(months.len())?;
+                let listed = match options.list {
+                    CardList::Over => a > b,
+                    CardList::Near => a > 0,
+                    CardList::Chosen => options.categories.contains(&c),
+                };
+                if listed {
+                    rows.push((c, r, b, a));
+                }
+            }
+        }
+    }
+    // Stable: equal ones stay in the budget's order.
+    match options.list {
+        CardList::Over => {
+            rows.sort_by_key(|(_, _, b, a)| std::cmp::Reverse(i128::from(*a) - i128::from(*b)));
+        }
+        CardList::Near => rows.sort_by(|x, y| nearest((x.2, x.3), (y.2, y.3))),
+        CardList::Chosen => {}
+    }
+    if options.list != CardList::Chosen {
+        rows.truncate(usize::try_from(options.rows).unwrap_or(0));
+    }
+    Ok(Some(BudgetCard {
+        budget: budget.id,
+        name: budget.name.clone(),
+        year: today.year(),
+        held,
+        summary: summary(&groups, &months)?,
+        percent,
+        day,
+        days,
+        rows: rows
+            .into_iter()
+            .map(|(category, r, b, a)| {
+                let left = minus(b, a)?;
+                Ok(CardRow {
+                    category,
+                    prefix: r.prefix.clone(),
+                    name: r.name.clone(),
+                    percent: card_percent(b, a)?,
+                    amount: dollars(left.checked_abs().ok_or(Error::Overflow("budget"))?)?,
+                    over: left < 0,
+                })
+            })
+            .collect::<Result<_>>()?,
+    }))
 }
 
 #[cfg(test)]

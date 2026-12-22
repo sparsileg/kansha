@@ -14,6 +14,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::LotMethod;
+use crate::budget::{BudgetId, CardOptions};
 use crate::categories::CategoryId;
 use crate::date::{Date, Timestamp};
 use crate::error::{Error, Result};
@@ -113,6 +114,8 @@ pub struct Settings {
     /// The category a new split's first line starts with (REG-085, #75);
     /// `None` = none.
     pub first_split_category: Option<CategoryId>,
+    /// What the Insights Budget card shows (CARD-090).
+    pub budget_card: CardOptions,
     /// Warn about a transaction dated over 30 days past or ahead
     /// (REG-130).
     pub warn_out_of_date: bool,
@@ -161,6 +164,7 @@ impl Default for Settings {
             capitalize_names: false,
             suggest_payees_months: 0,
             first_split_category: None,
+            budget_card: CardOptions::default(),
             warn_out_of_date: true,
             warn_check_reuse: true,
             confirm_save_change: false,
@@ -175,6 +179,7 @@ pub const STALE_PRICE_DAYS: std::ops::RangeInclusive<i64> = 1..=365;
 pub const UPCOMING_DAYS: std::ops::RangeInclusive<i64> = 1..=366;
 pub const TREND_YEARS: std::ops::RangeInclusive<i64> = 1..=5;
 pub const SPENDING_ROWS: std::ops::RangeInclusive<i64> = 3..=50;
+pub const CARD_ROWS: std::ops::RangeInclusive<i64> = 1..=10;
 pub const KEEP_LAST: std::ops::RangeInclusive<i64> = 1..=1000;
 pub const KEEP_MONTHS: std::ops::RangeInclusive<i64> = 0..=120;
 pub const TIMEOUT_MINUTES: std::ops::RangeInclusive<i64> = 0..=1440;
@@ -266,6 +271,17 @@ pub fn load(conn: &Connection) -> Result<Settings> {
             SUGGEST_MONTHS,
             d.suggest_payees_months,
         )?,
+        budget_card: CardOptions {
+            budget: get_text(conn, "card_budget")?
+                .and_then(|v| v.parse().ok())
+                .map(BudgetId),
+            period: get(conn, "card_budget_period", d.budget_card.period)?,
+            list: get(conn, "card_budget_list", d.budget_card.list)?,
+            rows: get_in(conn, "card_budget_rows", CARD_ROWS, d.budget_card.rows)?,
+            categories: get_text(conn, repo::CARD_BUDGET_CATEGORIES)?
+                .and_then(|v| serde_json::from_str(&v).ok())
+                .unwrap_or_default(),
+        },
         first_split_category: get_text(conn, "first_split_category")?
             .and_then(|v| v.parse().ok())
             .map(CategoryId),
@@ -306,6 +322,11 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
         "Rows shown on spending cards",
         s.spending_rows,
         SPENDING_ROWS,
+    )?;
+    check_range(
+        "Categories on the Budget card",
+        s.budget_card.rows,
+        CARD_ROWS,
     )?;
     check_range("Backups to keep", s.backup_keep_last, KEEP_LAST)?;
     check_range("Months to keep", s.backup_keep_months, KEEP_MONTHS)?;
@@ -390,6 +411,15 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
         "first_split_category",
         s.first_split_category.map(|c| c.0.to_string()).as_deref(),
     )?;
+    put_text(
+        tx,
+        "card_budget",
+        s.budget_card.budget.map(|b| b.0.to_string()).as_deref(),
+    )?;
+    repo::set(tx, "card_budget_period", s.budget_card.period.as_str())?;
+    repo::set(tx, "card_budget_list", s.budget_card.list.as_str())?;
+    repo::set(tx, "card_budget_rows", &s.budget_card.rows.to_string())?;
+    repo::put_list(tx, repo::CARD_BUDGET_CATEGORIES, &s.budget_card.categories)?;
     Ok(())
 }
 

@@ -9,14 +9,17 @@ mod service;
 mod view;
 
 pub use period::{GraphAt, GraphPeriod};
+pub(crate) use period::{Ym, add_months};
 pub use service::{
     copy, copy_month, create, create_year, delete, losing_amounts, rename, set, set_average,
     set_categories, set_period, with_undo,
 };
 pub use view::{
-    AnnualGroup, AnnualRow, AnnualView, Bar, BudgetFigures, GraphGroup, GraphRow, GraphView,
-    MonthColumn, Standing, Summary, annual, graph,
+    AnnualGroup, AnnualRow, AnnualView, Bar, BudgetCard, BudgetFigures, CardList, CardOptions,
+    CardPeriod, CardRow, GraphGroup, GraphRow, GraphView, MonthColumn, Standing, Summary, annual,
+    card, graph,
 };
+pub(crate) use view::{Group, Line, build, chosen, first_day, last_day, minus, plus};
 
 use serde::{Deserialize, Serialize};
 

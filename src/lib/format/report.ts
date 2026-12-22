@@ -37,6 +37,8 @@ export function columnHeading(c: Column): string[] {
       ? [displayDate(c.from), `– ${displayDate(c.to)}`]
       : [displayDate(c.to)];
   }
+  // Budget vs. Actual by period: "Oct 2026 so far: Budget".
+  if (/^p\d+_/.test(c.id)) return c.label.split(": ");
   return [c.label];
 }
 

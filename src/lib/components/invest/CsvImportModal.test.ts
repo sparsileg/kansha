@@ -79,4 +79,12 @@ describe("Seed lots from CSV (MIG-120)", () => {
     await screen.findByRole("alert");
     expect(button.disabled).toBe(false);
   });
+
+  it("writes a short date out in full on leaving the field", async () => {
+    render(CsvImportModal, { onclose: () => {} });
+    const date = screen.getByLabelText(/Seeding date/) as HTMLInputElement;
+    await fireEvent.input(date, { target: { value: "3/5" } });
+    await fireEvent.blur(date);
+    expect(date.value).toBe("03/05/2026");
+  });
 });

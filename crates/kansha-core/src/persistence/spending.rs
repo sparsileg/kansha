@@ -227,7 +227,7 @@ pub fn update(
 
 /// `from` becomes `to`, kept once, or goes when `to` is `None`. Whether
 /// the list held it.
-fn swap<T: Copy + PartialEq>(list: &mut Vec<T>, from: T, to: Option<T>) -> bool {
+pub(super) fn swap<T: Copy + PartialEq>(list: &mut Vec<T>, from: T, to: Option<T>) -> bool {
     if !list.contains(&from) {
         return false;
     }

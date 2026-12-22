@@ -2,7 +2,7 @@
 // query, row keys for the checkboxes, and what Replace All says. Matching
 // and replacing happen in Rust.
 
-import { datePattern, parseDate } from "../format/date";
+import { completeDate, datePattern, parseDate } from "../format/date";
 import type {
   FindComparison,
   FindCondition,
@@ -70,6 +70,12 @@ export function buildQuery(
     return { ...r, value: iso };
   });
   return { conditions, join, within_splits: withinSplits, sort, descending };
+}
+
+/** A Find row's value on leaving its box: a date compared as a date is
+ * written out in full; text and partial dates stay as typed. */
+export function completeFindValue(r: FindRow, today: string): string {
+  return r.field === "date" && !TEXT_COMPARISONS.includes(r.comparison) ? completeDate(r.value, today) : r.value;
 }
 
 /** What Replace All sends for a typed value: a date as ISO. */

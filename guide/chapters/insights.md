@@ -28,6 +28,7 @@ its check mark.
 | Net worth over time | A graph over 1, 2, or 5 years; **Fit graph to data** zooms in on the line |
 | Due soon | Scheduled transactions due in the next 14 days |
 | Needs attention | Problems in the book, each with where to fix it |
+| Budget | This month against a budget: what is left or over, how far through the month you are, and the three categories most over. Choose the budget on the card; click the card to open it. Its gear changes the rest: see Budget Card, below |
 | Spending cards | Spending in the categories you choose; see below |
 
 **Due soon** looks ahead 14 days unless Settings says otherwise.
@@ -86,6 +87,21 @@ categories to count every spending category.
 A spending card has its own gear with **Customize…** and **Delete
 card…**. **Settings > Interface** sets how many rows a spending card
 shows before it scrolls (10 to start with).
+
+## Budget Card
+
+The Budget card's gear has **Customize…**:
+
+- **Period**: **This month**, or **Year to date**, January through this
+  month. Year to date evens out bills that come once or twice a year.
+- **Categories listed**: **Most over budget**; **Closest to the
+  limit**, which also lists categories not over yet, with the percent
+  spent and what is left; or **Ones I choose**, always listed, over or
+  not.
+- **How many**: 3, 5, or 10. **Ones I choose** lists all you check.
+
+A bill already paid in full counts as 100% spent, so it can be listed
+as closest to the limit.
 
 ## Arrange Insights
 

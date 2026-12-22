@@ -271,6 +271,7 @@ pub fn delete(tx: &Tx<'_>, id: CategoryId) -> Result<()> {
         .map_err(|e| in_use_or(e.into(), "category", id.0))?;
     reports::saved_replace_id(tx, FilterList::Categories, id.0, None)?;
     super::spending::replace_id(tx, FilterList::Categories, id.0, None)?;
+    super::settings::replace_category(tx, id, None)?;
     audit::record::<_, ()>(
         tx,
         AuditEntity::Category,
@@ -371,6 +372,7 @@ pub fn merge(tx: &Tx<'_>, source: CategoryId, target: CategoryId) -> Result<Merg
     conn.execute("DELETE FROM category WHERE id = ?1", [source])?;
     reports::saved_replace_id(tx, FilterList::Categories, source.0, Some(target.0))?;
     super::spending::replace_id(tx, FilterList::Categories, source.0, Some(target.0))?;
+    super::settings::replace_category(tx, source, Some(target))?;
     audit::record(
         tx,
         AuditEntity::Category,
