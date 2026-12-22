@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Rewrite bank and card downloads (OFX, QFX) so they bear no relation to
-the originals (#107, #108).
+"""Rewrite bank, card and investment downloads (OFX, QFX) so they bear
+no relation to the originals (#107, #108, #109).
 
     just ofx-anonymize OUTDIR IN.QFX [IN2.OFX ...]
 
@@ -17,6 +17,11 @@ else does. Never commit the output: ratios between amounts survive.
   random digits and letters of the same shape, the same original
   always the same fake. Masking characters (X, *) stay.
 - Check numbers move by one random offset.
+- Investment files: tickers become FND1X, FND2X, ... and fund names
+  "Fund 1", ..., except the settlement funds (VMFXX, SPAXX, ...),
+  which the import needs; CUSIPs get random characters. Share counts
+  are scaled by the amounts' factor, keeping their decimal places;
+  prices stay, so shares times price still comes near the total.
 - Amounts are scaled by one random factor, in integer cents, rounded
   half-even. Each statement's ledger balance is put right so that it
   still equals its opening balance (scaled) plus its rows as written;
@@ -51,11 +56,19 @@ KEPT = {
     "CODE", "SEVERITY", "LANGUAGE", "CURDEF", "CURSYM", "CURRATE",
     "TRNTYPE", "ACCTTYPE", "ORG", "FID", "INTU.BID", "SIC",
     "CORRECTACTION", "SUBACCTFUND", "INV401KSOURCE",
+    # Investment statements (#109).
+    "BROKERID", "UNIQUEIDTYPE", "INCOMETYPE", "TFERACTION", "SUBACCTSEC",
+    "SUBACCTTO", "SUBACCTFROM", "POSTYPE", "HELDINACCT", "BUYTYPE",
+    "SELLTYPE", "UNITPRICE", "REINVDIV", "REINVCG",
 }
 # Identifiers: same shape, random characters.
 IDS = {"ACCTID", "BANKID", "BRANCHID", "FITID", "CORRECTFITID", "REFNUM",
-       "SRVRTID", "TRNUID", "PAYEEID"}
-AMOUNTS = {"TRNAMT", "BALAMT"}
+       "SRVRTID", "TRNUID", "PAYEEID", "UNIQUEID"}
+AMOUNTS = {"TRNAMT", "BALAMT", "TOTAL", "COMMISSION", "FEES", "LOAD",
+           "WITHHOLDING", "TAXES", "MKTVAL", "AVAILCASH", "AVGCOSTBASIS",
+           "MARGINBALANCE", "SHORTBALANCE", "BUYPOWER"}
+SHARES = {"UNITS"}
+SETTLEMENT = {"VMFXX", "SPAXX", "FDRXX", "FZFXX", "SPRXX"}
 MASK = set("Xx*#")
 
 TAG = re.compile(r"<([A-Za-z0-9._]+)>([^<]*?)(\s*)(?:(</\1>)(\s*))?(?=<|$)", re.S)
@@ -69,6 +82,8 @@ class Fuzz:
         self.days = RNG.randint(120, 1500)
         self.check_offset = RNG.randint(1000, 8000)
         self.payees = {}
+        self.tickers = {}
+        self.funds = {}
         self.ids = {}
         self.taken = set()
         self.originals = set()
@@ -89,6 +104,33 @@ class Fuzz:
             self.payees[key] = f"Payee {len(self.payees) + 1}"
             self.remember(name)
         return self.payees[key]
+
+    def ticker(self, value):
+        key = value.strip().upper()
+        if key in SETTLEMENT:
+            return value
+        if key not in self.tickers:
+            self.tickers[key] = f"FND{len(self.tickers) + 1}X"
+            self.remember(value)
+        return self.tickers[key]
+
+    def fund(self, name):
+        key = name.strip().casefold()
+        if key not in self.funds:
+            self.funds[key] = f"Fund {len(self.funds) + 1}"
+            self.remember(name)
+        return self.funds[key]
+
+    def shares(self, text):
+        s = text.strip()
+        try:
+            d = Decimal(s)
+        except InvalidOperation:
+            self.dropped["UNITS (not a number)"] += 1
+            return None
+        places = -d.as_tuple().exponent if d.as_tuple().exponent < 0 else 0
+        out = (d * self.k).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_EVEN)
+        return f"{out:f}"
 
     def ident(self, value):
         key = value.strip()
@@ -166,7 +208,7 @@ def rewrite(fz, tag, value):
     """The new value of a tag, or None to drop it."""
     t = tag.upper()
     v = value.strip()
-    if t in ("STMTRS", "CCSTMTRS"):
+    if t in ("STMTRS", "CCSTMTRS", "INVSTMTRS"):
         fz.sum_in = fz.sum_out = 0
         fz.ledger = None
     if t in ("LEDGERBAL", "AVAILBAL"):
@@ -179,8 +221,14 @@ def rewrite(fz, tag, value):
         return fz.date(value)
     if t in AMOUNTS:
         return fz.amount(t, value)
+    if t in SHARES:
+        return fz.shares(value)
     if t in IDS:
         return fz.ident(value)
+    if t == "TICKER":
+        return fz.ticker(value)
+    if t == "SECNAME":
+        return fz.fund(value)
     if t == "NAME":
         return fz.payee(value)
     if t == "MEMO":
@@ -216,7 +264,9 @@ def values(text):
     return [
         m[2].strip().casefold()
         for m in TAG.finditer(text)
-        if m[2].strip() and not m[1].upper().startswith("DT") and m[1].upper() not in AMOUNTS
+        if m[2].strip()
+        and not m[1].upper().startswith("DT")
+        and m[1].upper() not in AMOUNTS | SHARES | {"UNITPRICE"}
     ]
 
 
@@ -251,7 +301,7 @@ def main():
         if mark:
             bad = True
         err(f"wrote {dst} ({encoding}): {rows_out} rows, {ids_out} distinct FITIDs{mark}\n")
-    err(f"made up: {len(fz.payees)} payees, {len(fz.ids)} numbers\n")
+    err(f"made up: {len(fz.payees)} payees, {len(fz.funds)} funds, {len(fz.ids)} numbers\n")
     if fz.dropped:
         err("dropped: " + ", ".join(f"{n} {k}" for k, n in sorted(fz.dropped.items())) + "\n")
 

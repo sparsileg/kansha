@@ -25,6 +25,7 @@ pub mod loan;
 pub mod local_config;
 pub mod money;
 pub mod newbook;
+pub mod payee_rules;
 pub mod persistence;
 pub mod reconcile;
 pub mod reports;

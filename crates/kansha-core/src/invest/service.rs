@@ -594,6 +594,21 @@ fn plan_with(
     check_fields(input)?;
     let action = input.action;
     let a = input.account;
+    // A dividend reinvested in the cash is the settlement fund's (INV-010):
+    // an account holding money market funds as securities names the fund.
+    // An entry already so is left as it is (#112).
+    let was_so = editing.is_some_and(|t| t.action.in_cash(t.security));
+    if action.in_cash(input.security)
+        && settings.mmf_mode == MmfMode::Security
+        && !carried
+        && !was_so
+    {
+        return Err(Error::Invalid(format!(
+            "{:?} holds money market funds as securities: name the fund the \
+             dividend was reinvested in (e.g. VMFXX)",
+            acct.fields.name
+        )));
+    }
 
     let security: Option<Security> = input
         .security

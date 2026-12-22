@@ -45,6 +45,10 @@ payments.
 
 **Holding.** The shares of one security in one account.
 
+**Holdings file.** `kansha-holdings.csv`, the shares and prices of
+every holding, written for a spreadsheet to link to. See
+[Investments](investments.md#holdings-for-a-spreadsheet).
+
 **Inbox.** The folder beside the book, `<book>-inbox`, where entries
 from the command line wait for Kansha to read them.
 
@@ -72,6 +76,10 @@ book.
 transaction, its starting balance.
 
 **Payee.** Who money went to or came from.
+
+**Payee rule.** Renames a card download's payee, such as `AMZN MKTP`
+to `Amazon`, before its row waits in Review entries. See
+[Categories, Payees, and Tags](categories.md#payee-rules).
 
 **Reconcile.** Check an account against its statement; the matched
 transactions become `R`. See [Reconciling](reconciling.md).

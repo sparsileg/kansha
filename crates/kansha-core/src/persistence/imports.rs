@@ -56,6 +56,9 @@ pub struct ImportBatch {
     /// A card download's rows matched to register entries typed by hand
     /// (#107).
     pub matched: i64,
+    /// A card download (MIG-207), its rows sent to the review list; a
+    /// Vanguard QFX (MIG-208) shares its format but not this.
+    pub card: bool,
     /// Committed, and no import committed after it is still in place:
     /// only the newest can be rolled back (MIG-080).
     pub can_roll_back: bool,
@@ -81,7 +84,8 @@ const SELECT: &str = "SELECT b.id, b.source_file, b.format, b.status, b.created_
         (SELECT count(*) FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
          WHERE f.import_batch_id = b.id AND e.status = 'pending'),
         (SELECT count(*) FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
-         WHERE f.import_batch_id = b.id AND e.match_cleared IS NOT NULL)
+         WHERE f.import_batch_id = b.id AND e.match_cleared IS NOT NULL),
+        EXISTS (SELECT 1 FROM entry_file f WHERE f.import_batch_id = b.id)
      FROM import_batch b";
 
 fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatch> {
@@ -99,6 +103,7 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ImportBatch> {
         can_roll_back: r.get(10)?,
         in_review: r.get(11)?,
         matched: r.get(12)?,
+        card: r.get(13)?,
     })
 }
 

@@ -106,7 +106,8 @@ asks whether this is its next one (see [The Register](register.md)).
 
 Choose **Tools > Payees** to see the list. **Show hidden payees**
 adds the hidden ones. **Used** says how many transactions, scheduled
-transactions, and loans use each payee, right beside its name. A
+transactions, loans, and payee rules use each payee, right beside its
+name. A
 row shown in reverse, with **0 unused**, is used by nothing and can
 be deleted.
 
@@ -115,13 +116,22 @@ Click a payee to:
 - change its **Name**, which renames it on every transaction;
 - tick **Hidden**, so it's no longer offered as you type;
 - **Merge** it into another payee, so a misspelling such as
-  `Kroger's` joins `Kroger`;
-- **Delete** it, if no transaction uses it.
+  `Kroger's` joins `Kroger` (its payee rules move too);
+- **Delete** it, if nothing uses it.
 
 A payee no transaction, schedule, or loan uses isn't offered as you
 type. After Find/Replace changes every `Walmrt` to `Walmart`,
 `Walmrt` stops coming up; it stays in the list until you delete it,
 or until Data Cleanup does.
+
+### Payee rules
+
+Below the list, **Payee rules for card downloads** lists the rules
+that rename a card download's rows as they arrive (see [The
+Register](register.md)). Each says what the bank's name contains or
+starts with, and the payee to use. **Add rule** makes one; **Edit**
+changes one; **Delete** removes it. Rows a rule already renamed keep
+their payee. Two rules can't have the same text and kind.
 
 ### Cleaning up unused payees
 
@@ -129,8 +139,8 @@ or until Data Cleanup does.
 unused payees**; the number beside it says how many there are,
 hidden ones included. **Show…** lists them. **Clean up** deletes them
 all and the dialog says how many went. This can't be undone, though
-Kansha makes a backup first. A payee a transaction, schedule, or loan
-uses is never touched.
+Kansha makes a backup first. A payee a transaction, schedule, loan,
+or payee rule uses is never touched.
 
 Settings decides whether names are capitalized, and whether only
 payees used in the last few months are offered (see [Settings and

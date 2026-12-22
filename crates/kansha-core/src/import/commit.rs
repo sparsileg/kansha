@@ -25,7 +25,7 @@ use crate::ledger::{self, Cleared, Entry, EntryLine, Target, TxnId};
 use crate::money::Money;
 use crate::persistence::audit::AuditEntity;
 use crate::persistence::{
-    Db, Origin, Tx, accounts, categories, entries, imports, invest as invest_repo,
+    Db, Origin, Tx, accounts, categories, entries, import_fitids, imports, invest as invest_repo,
     ledger as ledger_repo, payees, reports, securities, tags,
 };
 use crate::securities::{PricePoint, PriceSource, SecurityFields, SecurityId};
@@ -607,6 +607,8 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
                  it cannot be rolled back"
             )));
         }
+        // FITIDs of an investment download it took (MIG-208).
+        import_fitids::delete_of_batch(tx, batch)?;
         let mut out = RollbackResult {
             batch,
             transactions: 0,

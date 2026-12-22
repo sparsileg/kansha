@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: Settings = {
   default_lot_method: "fifo",
   price_download: false,
   currency_lookup: false,
+  holdings_export_folder: null,
+  holdings_export_auto: false,
   upcoming_days: 14,
   spending_rows: 10,
   trend_years: 1,

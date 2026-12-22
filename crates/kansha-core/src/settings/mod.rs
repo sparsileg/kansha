@@ -79,6 +79,12 @@ pub struct Settings {
     /// Exchange rates may be fetched for a foreign amount typed in the
     /// register (REG-036, SECU-070); off until the user turns it on.
     pub currency_lookup: bool,
+    /// Folder the holdings file is written to (INV-085);
+    /// `None` = the Downloads folder.
+    pub holdings_export_folder: Option<String>,
+    /// Rewrite that file after each saved change (INV-085); off until
+    /// the user turns it on, since the file is not encrypted.
+    pub holdings_export_auto: bool,
     /// Days ahead the Due soon card lists scheduled items (CARD-020).
     pub upcoming_days: i64,
     /// Years the Net worth over time card shows (CARD-050).
@@ -141,6 +147,8 @@ impl Default for Settings {
             default_lot_method: LotMethod::Fifo,
             price_download: false,
             currency_lookup: false,
+            holdings_export_folder: None,
+            holdings_export_auto: false,
             upcoming_days: 14,
             trend_years: 1,
             spending_rows: 10,
@@ -230,6 +238,8 @@ pub fn load(conn: &Connection) -> Result<Settings> {
         default_lot_method: get(conn, "default_lot_method", d.default_lot_method)?,
         price_download: get(conn, "price_download", d.price_download)?,
         currency_lookup: get(conn, "currency_lookup", d.currency_lookup)?,
+        holdings_export_folder: get_text(conn, "holdings_export_folder")?,
+        holdings_export_auto: get(conn, "holdings_export_auto", d.holdings_export_auto)?,
         upcoming_days: get_in(conn, "upcoming_days", UPCOMING_DAYS, d.upcoming_days)?,
         trend_years: get_in(conn, "trend_years", TREND_YEARS, d.trend_years)?,
         spending_rows: get_in(conn, "spending_rows", SPENDING_ROWS, d.spending_rows)?,
@@ -336,6 +346,16 @@ pub fn save(tx: &Tx<'_>, s: &Settings) -> Result<()> {
     repo::set(tx, "default_lot_method", s.default_lot_method.as_str())?;
     repo::set(tx, "price_download", &s.price_download.to_string())?;
     repo::set(tx, "currency_lookup", &s.currency_lookup.to_string())?;
+    put_text(
+        tx,
+        "holdings_export_folder",
+        s.holdings_export_folder.as_deref(),
+    )?;
+    repo::set(
+        tx,
+        "holdings_export_auto",
+        &s.holdings_export_auto.to_string(),
+    )?;
     repo::set(tx, "upcoming_days", &s.upcoming_days.to_string())?;
     repo::set(tx, "trend_years", &s.trend_years.to_string())?;
     repo::set(tx, "spending_rows", &s.spending_rows.to_string())?;

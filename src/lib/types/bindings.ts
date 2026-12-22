@@ -213,6 +213,34 @@ export const commands = {
 	 *  (PAY-030).
 	 */
 	payeeMerge: (source: PayeeId, target: PayeeId) => typedError<Merged, IpcError>(__TAURI_INVOKE("payee_merge", { source, target })),
+	/**
+	 *  The payee renaming rules for card download rows, oldest first: the
+	 *  first that matches wins (#110, MIG-207).
+	 */
+	payeeRules: () => typedError<PayeeRule[], IpcError>(__TAURI_INVOKE("payee_rules")),
+	/**
+	 *  Add a rule (`id` none) or change one; the payee is named, and made if
+	 *  new (#110).
+	 */
+	payeeRuleSave: (id: number | null, kind: RuleMatch, pattern: string, payee: string) => typedError<PayeeRule, IpcError>(__TAURI_INVOKE("payee_rule_save", { id, kind, pattern, payee })),
+	/**  Delete a rule; rows it renamed keep their payee (#110). */
+	payeeRuleDelete: (id: number) => typedError<null, IpcError>(__TAURI_INVOKE("payee_rule_delete", { id })),
+	/**
+	 *  After the payee of a card download row is changed in review, the rule
+	 *  to offer for it, or none (#110): nothing is saved here.
+	 */
+	payeeRuleOffer: (bank: string, payee: string) => typedError<{
+	/**
+	 *  The rule that renames `bank` now, to change to the new payee;
+	 *  `None` for a new rule.
+	 */
+	rule: number | null,
+	kind: RuleMatch,
+	/**  Pre-filled, to edit before saving. */
+	pattern: string,
+	/**  The payee as typed. */
+	payee: string,
+} | null, IpcError>(__TAURI_INVOKE("payee_rule_offer", { bank, payee })),
 	tagList: () => typedError<Tag[], IpcError>(__TAURI_INVOKE("tag_list")),
 	/**
 	 *  How many times each tag is used, for the Used column of its Tools
@@ -259,6 +287,11 @@ export const commands = {
 	 *  transaction being edited, `None` for a new one.
 	 */
 	entryWarnings: (entry: Entry, txn: number | null) => typedError<EntryWarning[], IpcError>(__TAURI_INVOKE("entry_warnings", { entry, txn })),
+	/**
+	 *  The next check number in `account` (#111), for `n` typed in Num;
+	 *  `None` when the account has no check number yet.
+	 */
+	nextCheckNumber: (account: AccountId) => typedError<string | null, IpcError>(__TAURI_INVOKE("next_check_number", { account })),
 	txnVoid: (txn: TxnId, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("txn_void", { txn, confirmed })),
 	txnDelete: (txn: TxnId, confirmed: boolean) => typedError<null, IpcError>(__TAURI_INVOKE("txn_delete", { txn, confirmed })),
 	/**  Mark the posting to `account` unmarked or cleared (the Clr column). */
@@ -594,6 +627,12 @@ export const commands = {
 	 *  overwritten.
 	 */
 	invExportCsv: (account: AccountId, range: DateRange) => typedError<string, IpcError>(__TAURI_INVOKE("inv_export_csv", { account, range })),
+	/**
+	 *  File > Export > Holdings (INV-085): write `kansha-holdings.csv` to
+	 *  the folder the settings name (else Downloads) now, if it changed;
+	 *  returns its path.
+	 */
+	holdingsExport: () => typedError<string, IpcError>(__TAURI_INVOKE("holdings_export")),
 	/**
 	 *  Open lots on `as_of` (today when left out), one security or all
 	 *  (LOT-150; the lot picker for specific identification).
@@ -1096,7 +1135,7 @@ export type AttentionCheck = {
 export type AuditAction = "create" | "update" | "void" | "delete" | "merge" | "close" | "reopen" | "rollback";
 
 /**  What kind of record an audit entry describes. */
-export type AuditEntity = "account" | "category" | "payee" | "tag" | "txn" | "security" | "price" | "lot" | "schedule" | "reconciliation" | "import_batch" | "saved_report" | "report_folder" | "insight" | "spending_card" | "pending_entry" | "loan" | "budget";
+export type AuditEntity = "account" | "category" | "payee" | "tag" | "txn" | "security" | "price" | "lot" | "schedule" | "reconciliation" | "import_batch" | "saved_report" | "report_folder" | "insight" | "spending_card" | "pending_entry" | "loan" | "budget" | "payee_rule";
 
 /**  An audit entry with its changes spelled out. */
 export type AuditEntry = {
@@ -2331,6 +2370,11 @@ export type ImportBatch = {
 	 */
 	matched: number,
 	/**
+	 *  A card download (MIG-207), its rows sent to the review list; a
+	 *  Vanguard QFX (MIG-208) shares its format but not this.
+	 */
+	card: boolean,
+	/**
 	 *  Committed, and no import committed after it is still in place:
 	 *  only the newest can be rolled back (MIG-080).
 	 */
@@ -3075,6 +3119,20 @@ export type PayeeFields = {
 /**  Row ID of a payee. */
 export type PayeeId = number;
 
+/**  A stored rule. */
+export type PayeeRule = {
+	id: number,
+	created_at: string,
+} & PayeeRuleFields;
+
+/**  Editable attributes of a rule. */
+export type PayeeRuleFields = {
+	kind: RuleMatch,
+	/**  The bank text to look for, trimmed. */
+	pattern: string,
+	payee: PayeeId,
+};
+
 /**  How often payments are due (LOAN-010). */
 export type PaymentFrequency = "twice_per_year" | "quarterly" | "every_other_month" | "monthly" | "twice_per_month" | "every_other_week" | "weekly";
 
@@ -3113,6 +3171,12 @@ export type PendingView = {
 	ready: boolean,
 	/**  The bank's id of a download's row (MIG-207). */
 	fitid: string | null,
+	/**
+	 *  A download row's name as the bank spelled it (#110): shown when a
+	 *  renaming rule changed the payee, and the start of a rule when the
+	 *  payee is changed here.
+	 */
+	bank_name: string | null,
 };
 
 /**
@@ -3792,6 +3856,26 @@ export type RowSource = {
 	source: Target,
 };
 
+/**  How a rule's pattern matches the bank's name. */
+export type RuleMatch = "contains" | "starts_with";
+
+/**
+ *  What to offer after the payee of a download row was changed in review
+ *  from the bank's `bank` to `payee`.
+ */
+export type RuleOffer = {
+	/**
+	 *  The rule that renames `bank` now, to change to the new payee;
+	 *  `None` for a new rule.
+	 */
+	rule: number | null,
+	kind: RuleMatch,
+	/**  Pre-filled, to edit before saving. */
+	pattern: string,
+	/**  The payee as typed. */
+	payee: string,
+};
+
 /**  What was generated. */
 export type SampleSummary = {
 	accounts: number,
@@ -4132,6 +4216,16 @@ export type Settings = {
 	 *  register (REG-036, SECU-070); off until the user turns it on.
 	 */
 	currency_lookup: boolean,
+	/**
+	 *  Folder the holdings file is written to (INV-085);
+	 *  `None` = the Downloads folder.
+	 */
+	holdings_export_folder: string | null,
+	/**
+	 *  Rewrite that file after each saved change (INV-085); off until
+	 *  the user turns it on, since the file is not encrypted.
+	 */
+	holdings_export_auto: boolean,
 	/**  Days ahead the Due soon card lists scheduled items (CARD-020). */
 	upcoming_days: number,
 	/**  Years the Net worth over time card shows (CARD-050). */

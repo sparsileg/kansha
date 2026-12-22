@@ -10,8 +10,10 @@ use kansha_core::entries::review::{self, EntryEdit};
 use kansha_core::import::bank::{BankFile, BankMatch, BankOptions};
 use kansha_core::import::rollback;
 use kansha_core::ledger::{Cleared, Target};
+use kansha_core::payee_rules::{self, PayeeRuleFields, RuleMatch};
 use kansha_core::persistence::entries::{self as repo, PendingStatus};
 use kansha_core::persistence::imports;
+use kansha_core::persistence::payee_rules as payee_rules_repo;
 use kansha_core::reconcile::{self, StartInput};
 use kansha_core::testkit::Book;
 use kansha_core::{Error, Money};
@@ -834,4 +836,151 @@ fn entries_with_no_row_in_the_download_are_listed() {
     let ids: Vec<TxnId> = s.unmatched.iter().map(|t| t.txn).collect();
     assert_eq!(ids, vec![missing]);
     assert_eq!(s.unmatched[0].amount, m("-30.00"));
+}
+
+// --- Payee renaming rules (#110) ---
+
+fn add_rule(f: &mut Fx, kind: RuleMatch, pattern: &str, payee: &str) -> i64 {
+    let payee = f.book.payee(payee).unwrap();
+    f.book
+        .write(|tx| {
+            payee_rules_repo::insert(
+                tx,
+                &PayeeRuleFields {
+                    kind,
+                    pattern: pattern.into(),
+                    payee,
+                },
+            )
+        })
+        .unwrap()
+        .id
+}
+
+fn payees_of(f: &Fx) -> Vec<(String, Option<String>)> {
+    let mut v: Vec<_> = pending(f)
+        .into_iter()
+        .map(|v| (v.payee, v.bank_name))
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_rule_renames_a_row_as_it_arrives_and_the_banks_name_is_kept() {
+    let mut f = fx();
+    add_rule(&mut f, RuleMatch::Contains, "grocery", "Corner Grocery");
+    add_rule(&mut f, RuleMatch::StartsWith, "STREAM", "Streamio");
+    // An older rule wins over a later one that also matches.
+    add_rule(&mut f, RuleMatch::Contains, "CORNER", "Not this one");
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    let s = |x: &str| x.to_string();
+    assert_eq!(
+        payees_of(&f),
+        vec![
+            (s("Corner Grocery"), Some(s("CORNER GROCERY"))),
+            (s("Payment Thank You"), Some(s("Payment Thank You"))),
+            (s("Streamio"), Some(s("STREAMING"))),
+        ]
+    );
+    // The category stays blank: nothing is approved or suggested.
+    assert!(pending(&f).iter().all(|v| !v.ready));
+    assert!(
+        pending(&f)
+            .iter()
+            .all(|v| v.category.as_ref().is_some_and(|c| c.given.is_empty()))
+    );
+    clean(&f.book);
+}
+
+#[test]
+fn a_new_rule_leaves_rows_already_in_review_as_they_are() {
+    let mut f = fx();
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    add_rule(&mut f, RuleMatch::Contains, "GROCERY", "Corner Grocery");
+    // The same download again: its rows still wait, untouched.
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    assert!(payees_of(&f).iter().any(|(p, _)| p == "CORNER GROCERY"));
+    // A new row is renamed.
+    let extra = "<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261105120000[0:GMT]<TRNAMT>-3.50\
+<FITID>F4<NAME>CORNER GROCERY #22</STMTTRN>";
+    import(&mut f, &card_qfx(extra), &BankOptions::default()).unwrap();
+    let got = payees_of(&f);
+    assert!(got.contains(&("Corner Grocery".into(), Some("CORNER GROCERY #22".into()))));
+    assert!(got.contains(&("CORNER GROCERY".into(), Some("CORNER GROCERY".into()))));
+}
+
+#[test]
+fn a_matched_row_is_not_renamed() {
+    let mut f = fx();
+    add_rule(&mut f, RuleMatch::Contains, "GROCERY", "Corner Grocery");
+    typed(&mut f, "2026-11-02", "Grocer", "42.17");
+    import(&mut f, &card_qfx(""), &BankOptions::default()).unwrap();
+    assert_eq!(pending(&f).len(), 2);
+    let batch = imports::list(f.book.conn()).unwrap()[0].id;
+    let row = repo::of_batch(f.book.conn(), batch)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.bank_row.as_ref().is_some_and(|b| b.fitid == "F1"))
+        .unwrap();
+    assert_eq!(row.status, PendingStatus::Approved);
+    assert_eq!(row.payee, "CORNER GROCERY");
+}
+
+#[test]
+fn a_rule_is_offered_after_a_payee_edit_unless_one_already_gives_it() {
+    let mut f = fx();
+    let offer =
+        |f: &Fx, bank: &str, payee: &str| payee_rules::offer(f.book.conn(), bank, payee).unwrap();
+    let o = offer(&f, "COSTCO WHSE #1234", "Costco").unwrap();
+    assert_eq!(
+        (o.rule, o.kind, o.pattern.as_str()),
+        (None, RuleMatch::Contains, "COSTCO WHSE")
+    );
+    // Unchanged (in any case), or empty: nothing to remember.
+    assert_eq!(offer(&f, "COSTCO WHSE #1234", " costco whse #1234 "), None);
+    assert_eq!(offer(&f, "COSTCO WHSE #1234", " "), None);
+    let id = add_rule(&mut f, RuleMatch::Contains, "COSTCO", "Costco");
+    assert_eq!(offer(&f, "COSTCO WHSE #0567", "costco"), None);
+    // Another payee for a name a rule gives: change that rule.
+    let o = offer(&f, "COSTCO GAS #0567", "Costco Gas").unwrap();
+    assert_eq!(
+        (o.rule, o.pattern.as_str(), o.payee.as_str()),
+        (Some(id), "COSTCO", "Costco Gas")
+    );
+}
+
+#[test]
+fn a_payee_with_a_rule_is_in_use_and_a_merge_moves_the_rule() {
+    use kansha_core::persistence::payees;
+    let mut f = fx();
+    let id = add_rule(&mut f, RuleMatch::Contains, "COSTCO", "Costco Wholesale");
+    let src = f.book.payee("Costco Wholesale").unwrap();
+    assert!(
+        payees::unused(f.book.conn())
+            .unwrap()
+            .iter()
+            .all(|p| p.id != src)
+    );
+    assert!(f.book.write(|tx| payees::delete(tx, src)).is_err());
+    let dst = f.book.payee("Costco").unwrap();
+    f.book.write(|tx| payees::merge(tx, src, dst)).unwrap();
+    let r = payee_rules_repo::get(f.book.conn(), id).unwrap();
+    assert_eq!(r.fields.payee, dst);
+    // Same text and kind twice is refused, in any case; other kind is fine.
+    let again = f.book.write(|tx| {
+        payee_rules_repo::insert(
+            tx,
+            &PayeeRuleFields {
+                kind: RuleMatch::Contains,
+                pattern: " costco ".into(),
+                payee: dst,
+            },
+        )
+    });
+    assert!(matches!(again, Err(Error::Invalid(_))), "{again:?}");
+    add_rule(&mut f, RuleMatch::StartsWith, "COSTCO", "Costco");
+    f.book.write(|tx| payee_rules_repo::delete(tx, id)).unwrap();
+    assert!(payee_rules_repo::get(f.book.conn(), id).is_err());
+    clean(&f.book);
 }

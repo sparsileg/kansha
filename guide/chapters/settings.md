@@ -43,6 +43,8 @@ bar balances, and Rows shown on spending cards.
 | Price is stale after (days) | When Needs attention flags an old price |
 | Lot method for new investment accounts | Their default lot method |
 | Allow price download (internet) | Lets **Download prices** go online |
+| Holdings file folder | Where it goes ([Holdings for a Spreadsheet](investments.md#holdings-for-a-spreadsheet)) |
+| Write the holdings file after each change | Keeps it up to date; off at first, as it isn't encrypted |
 
 ### Register
 

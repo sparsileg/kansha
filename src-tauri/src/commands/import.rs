@@ -163,7 +163,7 @@ pub async fn pick_vanguard_files(app: tauri::AppHandle, start: Option<String>) -
         .dialog()
         .file()
         .set_title("Import Vanguard or Fidelity transaction downloads")
-        .add_filter("CSV", &["csv", "CSV"]);
+        .add_filter("CSV, QFX, OFX", &["csv", "CSV", "qfx", "QFX", "ofx", "OFX"]);
     if let Some(dir) = super::book::import_start(&app, start) {
         d = d.set_directory(dir);
     }

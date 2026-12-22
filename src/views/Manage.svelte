@@ -1,6 +1,7 @@
 <script lang="ts">
   import CategoryManager from "../lib/components/CategoryManager.svelte";
   import PayeeManager from "../lib/components/PayeeManager.svelte";
+  import PayeeRules from "../lib/components/PayeeRules.svelte";
   import TagManager from "../lib/components/TagManager.svelte";
   import SecurityManager from "../lib/components/invest/SecurityManager.svelte";
   import { viewState } from "../lib/state/view.svelte";
@@ -18,7 +19,7 @@
   </div>
   <!-- The manager on a sheet (base.css), the window's color around it. -->
   <div class="pane sheet">
-    {#if tab === "payees"}<PayeeManager />{:else if tab === "categories"}<CategoryManager />{:else if tab === "securities"}<SecurityManager />{:else}<TagManager />{/if}
+    {#if tab === "payees"}<PayeeManager /><PayeeRules />{:else if tab === "categories"}<CategoryManager />{:else if tab === "securities"}<SecurityManager />{:else}<TagManager />{/if}
   </div>
 </section>
 

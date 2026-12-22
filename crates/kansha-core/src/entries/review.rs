@@ -302,6 +302,10 @@ pub struct PendingView {
     pub ready: bool,
     /// The bank's id of a download's row (MIG-207).
     pub fitid: Option<String>,
+    /// A download row's name as the bank spelled it (#110): shown when a
+    /// renaming rule changed the payee, and the start of a rule when the
+    /// payee is changed here.
+    pub bank_name: Option<String>,
 }
 
 fn view(names: &Names, e: &PendingEntry) -> PendingView {
@@ -337,6 +341,7 @@ fn view(names: &Names, e: &PendingEntry) -> PendingView {
         memo: e.memo.clone(),
         ready,
         fitid: e.bank_row.as_ref().map(|b| b.fitid.clone()),
+        bank_name: e.bank_row.as_ref().and_then(|b| b.name.clone()),
     }
 }
 

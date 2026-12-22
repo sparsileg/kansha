@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use super::Tx;
 use super::accounts::in_use_or;
 use super::audit::{self, AuditAction, AuditEntity};
-use super::{ledger, reports};
+use super::{ledger, payee_rules, reports};
 use crate::categories::{CategoryId, Merged, Payee, PayeeFields, PayeeId, TagId, Usage};
 use crate::date::Date;
 use crate::error::{Error, Result};
@@ -185,8 +185,9 @@ pub fn delete(tx: &Tx<'_>, id: PayeeId) -> Result<()> {
     Ok(())
 }
 
-/// Each payee's uses: transactions, schedules, and loans it lends
-/// (PAY-025). Payees nothing uses are left out.
+/// Each payee's uses: transactions, schedules, loans it lends (PAY-025),
+/// and renaming rules that give it (#110). Payees nothing uses are left
+/// out.
 pub fn usage(conn: &Connection) -> Result<Vec<Usage>> {
     usage_counts(
         conn,
@@ -198,7 +199,9 @@ pub fn usage(conn: &Connection) -> Result<Vec<Usage>> {
               WHERE payee_id IS NOT NULL GROUP BY payee_id
              UNION ALL
              SELECT lender_id, COUNT(*) FROM loan
-              WHERE lender_id IS NOT NULL GROUP BY lender_id)
+              WHERE lender_id IS NOT NULL GROUP BY lender_id
+             UNION ALL
+             SELECT payee_id, COUNT(*) FROM payee_rule GROUP BY payee_id)
          GROUP BY id ORDER BY id",
     )
 }
@@ -215,14 +218,15 @@ pub(super) fn usage_counts(conn: &Connection, sql: &str) -> Result<Vec<Usage>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// Payees no transaction, schedule, or loan uses, hidden ones too, by
-/// name (Edit > Data Cleanup, PAY-035).
+/// Payees no transaction, schedule, loan, or renaming rule uses, hidden
+/// ones too, by name (Edit > Data Cleanup, PAY-035).
 pub fn unused(conn: &Connection) -> Result<Vec<Payee>> {
     let sql = format!(
         "SELECT {COLUMNS} FROM payee
          WHERE NOT EXISTS (SELECT 1 FROM txn t WHERE t.payee_id = payee.id)
            AND NOT EXISTS (SELECT 1 FROM schedule s WHERE s.payee_id = payee.id)
            AND NOT EXISTS (SELECT 1 FROM loan l WHERE l.lender_id = payee.id)
+           AND NOT EXISTS (SELECT 1 FROM payee_rule r WHERE r.payee_id = payee.id)
          ORDER BY name COLLATE NOCASE, id"
     );
     let mut stmt = conn.prepare_cached(&sql)?;
@@ -279,8 +283,9 @@ pub fn find_or_insert(tx: &Tx<'_>, name: &str) -> Result<Payee> {
     }
 }
 
-/// Merge `source` into `target` (PAY-030): transactions, schedules, and
-/// saved report filters move to `target`; `source` is deleted.
+/// Merge `source` into `target` (PAY-030): transactions, schedules,
+/// renaming rules (#110), and saved report filters move to `target`;
+/// `source` is deleted.
 pub fn merge(tx: &Tx<'_>, source: PayeeId, target: PayeeId) -> Result<Merged> {
     let conn = tx.conn();
     if source == target {
@@ -312,6 +317,7 @@ pub fn merge(tx: &Tx<'_>, source: PayeeId, target: PayeeId) -> Result<Merged> {
             })
         },
     )?;
+    payee_rules::move_payee(tx, source, target)?;
     conn.execute("DELETE FROM payee WHERE id = ?1", [source])?;
     reports::saved_replace_id(tx, FilterList::Payees, source.0, Some(target.0))?;
     audit::record(

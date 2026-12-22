@@ -6,6 +6,8 @@ use kansha_core::categories::{
     Category, CategoryFields, CategoryId, CategoryKind, Merged, Payee, PayeeFields, PayeeId, Tag,
     TagFields, TagId, Usage,
 };
+use kansha_core::payee_rules::{self, PayeeRule, PayeeRuleFields, RuleMatch, RuleOffer};
+use kansha_core::persistence::payee_rules as payee_rules_repo;
 use kansha_core::persistence::{categories, payees, tags};
 use kansha_core::settings;
 use tauri::State;
@@ -213,4 +215,59 @@ pub fn tag_delete(state: State<'_, AppState>, id: TagId) -> CmdResult<()> {
 pub fn tag_merge(state: State<'_, AppState>, source: TagId, target: TagId) -> CmdResult<Merged> {
     state.backup(BackupKind::Bulk)?;
     state.write(|tx| tags::merge(tx, source, target))
+}
+
+/// The payee renaming rules for card download rows, oldest first: the
+/// first that matches wins (#110, MIG-207).
+#[tauri::command]
+#[specta::specta]
+pub fn payee_rules(state: State<'_, AppState>) -> CmdResult<Vec<PayeeRule>> {
+    state.read(|db, _| payee_rules_repo::list(db.conn()))
+}
+
+/// Add a rule (`id` none) or change one; the payee is named, and made if
+/// new (#110).
+#[tauri::command]
+#[specta::specta]
+pub fn payee_rule_save(
+    state: State<'_, AppState>,
+    id: Option<i64>,
+    kind: RuleMatch,
+    pattern: String,
+    payee: String,
+) -> CmdResult<PayeeRule> {
+    state.write(|tx| {
+        if payee.trim().is_empty() {
+            return Err(kansha_core::Error::Invalid("a rule needs a payee".into()));
+        }
+        let name = settings::tidy_name(tx.conn(), &payee)?;
+        let fields = PayeeRuleFields {
+            kind,
+            pattern,
+            payee: payees::find_or_insert(tx, &name)?.id,
+        };
+        match id {
+            Some(id) => payee_rules_repo::update(tx, id, &fields),
+            None => payee_rules_repo::insert(tx, &fields),
+        }
+    })
+}
+
+/// Delete a rule; rows it renamed keep their payee (#110).
+#[tauri::command]
+#[specta::specta]
+pub fn payee_rule_delete(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    state.write(|tx| payee_rules_repo::delete(tx, id))
+}
+
+/// After the payee of a card download row is changed in review, the rule
+/// to offer for it, or none (#110): nothing is saved here.
+#[tauri::command]
+#[specta::specta]
+pub fn payee_rule_offer(
+    state: State<'_, AppState>,
+    bank: String,
+    payee: String,
+) -> CmdResult<Option<RuleOffer>> {
+    state.read(|db, _| payee_rules::offer(db.conn(), &bank, &payee))
 }

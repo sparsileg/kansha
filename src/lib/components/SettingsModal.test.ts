@@ -160,3 +160,15 @@ describe("SettingsModal interface", () => {
     expect(sent.spending_rows).toBe(15);
   });
 });
+
+describe("SettingsModal investments", () => {
+  it("offers the holdings file folder and auto-write, off, with the unencrypted note", async () => {
+    render(SettingsModal);
+    await show("investments");
+    const field = screen.getByText("Holdings file folder").closest(".folder")!;
+    expect(within(field as HTMLElement).getByText("Downloads (default)")).toBeTruthy();
+    const auto = screen.getByLabelText("Write the holdings file after each change") as HTMLInputElement;
+    expect(auto.checked).toBe(false);
+    expect(screen.getByText(/It is not encrypted/)).toBeTruthy();
+  });
+});

@@ -146,6 +146,17 @@ pub fn entry_warnings(
     state.read(|db, today| ledger::entry_warnings(db.conn(), today, &entry, txn))
 }
 
+/// The next check number in `account` (#111), for `n` typed in Num;
+/// `None` when the account has no check number yet.
+#[tauri::command]
+#[specta::specta]
+pub fn next_check_number(
+    state: State<'_, AppState>,
+    account: AccountId,
+) -> CmdResult<Option<String>> {
+    state.read(|db, _| ledger::next_check_number(db.conn(), account))
+}
+
 fn resolve_payee(tx: &Tx<'_>, entry: &mut Entry, name: Option<&str>) -> kansha_core::Result<()> {
     name_payee(tx, &mut entry.payee, name)
 }

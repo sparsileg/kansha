@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
-import type { EntryEdit, InboxReport, PendingList, PendingView } from "../../types/bindings";
+import type { EntryEdit, InboxReport, PendingList, PendingView, RuleMatch, RuleOffer } from "../../types/bindings";
 
 const ok = (n: string) => ({ given: n.toLowerCase(), resolved: n, error: null });
 
@@ -18,6 +18,7 @@ const plain: PendingView = {
   splits: [],
   memo: "week",
   fitid: null,
+  bank_name: null,
   ready: false,
 };
 
@@ -42,6 +43,9 @@ let inboxReads = 0;
 const approved: number[][] = [];
 const rejected: number[][] = [];
 const edits: { id: number; edit: EntryEdit }[] = [];
+let offer: RuleOffer | null = null;
+const offersAsked: [string, string][] = [];
+const rulesSaved: [number | null, RuleMatch, string, string][] = [];
 
 vi.mock("../../api", async (orig) => {
   const real = await orig<typeof import("../../api")>();
@@ -63,6 +67,14 @@ vi.mock("../../api", async (orig) => {
       entriesEdit: (id: number, edit: EntryEdit) => {
         edits.push({ id, edit });
         return Promise.resolve({ status: "ok", data: plain });
+      },
+      payeeRuleOffer: (bank: string, payee: string) => {
+        offersAsked.push([bank, payee]);
+        return Promise.resolve({ status: "ok", data: offer });
+      },
+      payeeRuleSave: (id: number | null, kind: RuleMatch, pattern: string, payee: string) => {
+        rulesSaved.push([id, kind, pattern, payee]);
+        return Promise.resolve({ status: "ok", data: { id: 1, kind, pattern, payee: 9, created_at: "" } });
       },
       entriesInboxRead: () => {
         inboxReads++;
@@ -97,6 +109,9 @@ beforeEach(() => {
   approved.length = 0;
   rejected.length = 0;
   edits.length = 0;
+  offer = null;
+  offersAsked.length = 0;
+  rulesSaved.length = 0;
   windowState.reset();
   viewState.reset();
   entriesState.open();
@@ -335,6 +350,67 @@ describe("ReviewEntries", () => {
     await tick();
     expect(ask).toHaveBeenCalled();
     expect(rejected).toEqual([[1]]);
+  });
+});
+
+describe("ReviewEntries payee rules (#110)", () => {
+  const card: PendingView = {
+    ...plain,
+    id: 3,
+    sender: "Activity.QFX",
+    payee: "COSTCO WHSE #1234",
+    account: ok("Sapphire"),
+    category: { given: "", resolved: null, error: "no category yet: Edit to choose one" },
+    fitid: "F1",
+    bank_name: "COSTCO WHSE #1234",
+  };
+
+  async function renamePayee(v: PendingView, to: string) {
+    list = { ...list, entries: [v] };
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await fireEvent.input(screen.getByLabelText("Payee"), { target: { value: to } });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    await tick();
+  }
+
+  it("shows the bank's name under a payee a rule changed", async () => {
+    list = { ...list, entries: [{ ...card, payee: "Costco" }] };
+    render(ReviewEntries);
+    await tick();
+    expect(screen.getByText("Bank: COSTCO WHSE #1234")).toBeTruthy();
+  });
+
+  it("offers a rule after a payee edit and saves it only when accepted", async () => {
+    offer = { rule: null, kind: "contains", pattern: "COSTCO WHSE", payee: "Costco" };
+    await renamePayee(card, "Costco");
+    expect(offersAsked).toEqual([["COSTCO WHSE #1234", "Costco"]]);
+    const form = screen.getByRole("form", { name: "Payee rule" });
+    const text = within(form).getByLabelText("Text") as HTMLInputElement;
+    expect(text.value).toBe("COSTCO WHSE");
+    await fireEvent.input(text, { target: { value: "COSTCO" } });
+    await fireEvent.change(within(form).getByLabelText("Match"), { target: { value: "starts_with" } });
+    await fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
+    await tick();
+    expect(rulesSaved).toEqual([[null, "starts_with", "COSTCO", "Costco"]]);
+    expect(screen.queryByRole("form", { name: "Payee rule" })).toBeNull();
+  });
+
+  it("No saves nothing", async () => {
+    offer = { rule: null, kind: "contains", pattern: "COSTCO WHSE", payee: "Costco" };
+    await renamePayee(card, "Costco");
+    await fireEvent.click(screen.getByRole("button", { name: "No" }));
+    expect(screen.queryByRole("form", { name: "Payee rule" })).toBeNull();
+    expect(rulesSaved).toEqual([]);
+  });
+
+  it("asks nothing when the payee is unchanged or the row is not a download", async () => {
+    await renamePayee(card, "COSTCO WHSE #1234");
+    cleanup();
+    await renamePayee({ ...plain, category: ok("Food:Groceries") }, "Kroger 2");
+    expect(offersAsked).toEqual([]);
   });
 });
 

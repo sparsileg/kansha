@@ -6,6 +6,8 @@
   // Rows come grouped by account (Rust sorts them); a card download's
   // rows arrive with no category, to fill in here (MIG-207). It is a
   // window (a panel), so it waits in the dock while a register is used.
+  // When a download row's payee is changed, a renaming rule is offered
+  // for later downloads (#110); it is saved only when accepted.
   import { onMount, tick } from "svelte";
   import { call, commands } from "../../api";
   import { displayDate, parseDate } from "../../format/date";
@@ -16,13 +18,16 @@
   import { listsState } from "../../state/lists.svelte";
   import { registerState } from "../../state/register.svelte";
   import { statusState } from "../../state/status.svelte";
-  import type { NameCheck, PendingView } from "../../types/bindings";
+  import type { NameCheck, PendingView, RuleMatch, RuleOffer } from "../../types/bindings";
   import NameCombo from "./NameCombo.svelte";
 
   let error = $state<string | null>(null);
   /** The entry being edited, and its fields as typed. */
   let editing = $state<number | null>(null);
   let form = $state({ date: "", payee: "", amount: "", account: "", category: "", memo: "", splits: [] as string[] });
+
+  /** The renaming rule offered after a payee edit, as typed (#110). */
+  let offer = $state<(RuleOffer & { bank: string }) | null>(null);
 
   let table = $state<HTMLTableElement>();
   let closeButton = $state<HTMLButtonElement>();
@@ -138,11 +143,43 @@
       editing = null;
       error = null;
       await entriesState.load();
+      await offerRule(v, form.payee);
+      if (offer === null) await focusNext();
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  /** After a download row's payee was changed, offer a rule (#110). */
+  async function offerRule(v: PendingView, payee: string): Promise<void> {
+    offer = null;
+    if (v.bank_name === null || payee.trim() === v.payee.trim()) return;
+    const o = await call(commands.payeeRuleOffer(v.bank_name, payee));
+    if (o !== null) offer = { ...o, bank: v.bank_name };
+  }
+
+  async function saveRule(): Promise<void> {
+    if (offer === null) return;
+    try {
+      await call(commands.payeeRuleSave(offer.rule, offer.kind, offer.pattern, offer.payee));
+      statusState.show("Rule saved: later card downloads use it.");
+      offer = null;
+      error = null;
       await focusNext();
     } catch (e) {
       fail(e);
     }
   }
+
+  function skipRule(): void {
+    offer = null;
+    void focusNext();
+  }
+
+  const kinds: { value: RuleMatch; label: string }[] = [
+    { value: "contains", label: "contains" },
+    { value: "starts_with", label: "starts with" },
+  ];
 </script>
 
 {#snippet name(n: NameCheck)}
@@ -158,6 +195,23 @@
 <div class="review">
   {#if error}<p class="err" role="alert">{error}</p>{/if}
   {#if entriesState.error}<p class="err" role="alert">{entriesState.error}</p>{/if}
+  {#if offer}
+    <form class="offer" aria-label="Payee rule" onsubmit={(e) => { e.preventDefault(); void saveRule(); }}>
+      <p>
+        {offer.rule === null ? "Use this payee next time?" : "Change the rule for this name?"}
+        The bank sent “{offer.bank}”.
+      </p>
+      <label>When the bank's name
+        <select aria-label="Match" bind:value={offer.kind}>
+          {#each kinds as k (k.value)}<option value={k.value}>{k.label}</option>{/each}
+        </select>
+      </label>
+      <input aria-label="Text" bind:value={offer.pattern} />
+      <label>use payee <input aria-label="Payee for the rule" bind:value={offer.payee} /></label>
+      <button type="submit">Save rule</button>
+      <button type="button" onclick={skipRule}>No</button>
+    </form>
+  {/if}
   {#if entries.length === 0}
     <p>No entries are waiting.</p>
   {:else}
@@ -207,7 +261,9 @@
           {:else}
             <tr class:notready={!v.ready} data-entry={v.id}>
               <td>{displayDate(v.date)}</td>
-              <td>{v.payee}</td>
+              <td>
+                {v.payee}{#if v.bank_name !== null && v.bank_name !== v.payee}<span class="why">Bank: {v.bank_name}</span>{/if}
+              </td>
               <td class="num">{formatMoney(v.amount)}</td>
               <td>{@render name(v.account)}</td>
               <td>
@@ -295,6 +351,19 @@
   }
   .err {
     color: var(--bad);
+  }
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--line-soft);
+  }
+  .offer p {
+    flex-basis: 100%;
+    margin: 0;
   }
   footer {
     display: flex;

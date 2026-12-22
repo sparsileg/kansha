@@ -21,6 +21,7 @@ vi.mock("../api", async (orig) => {
       registerSummary: vi.fn(),
       accountBar: vi.fn(),
       tagCreate: vi.fn(),
+      nextCheckNumber: vi.fn(),
     },
   };
 });
@@ -1129,5 +1130,58 @@ describe("first split line category (#75)", () => {
     await pick("Category", "split");
     await screen.findByLabelText("Split 2 amount");
     expect(field("Split 1 category").value).toBe("");
+  });
+});
+
+describe("EntryEditor n in Num (#111)", () => {
+  it("n and N become the next check number as soon as typed", async () => {
+    c.nextCheckNumber.mockImplementation(() => ok("1043"));
+    render(EntryEditor, { account: 2 });
+    for (const key of ["n", "N"]) {
+      await fireEvent.input(field("Num"), { target: { value: key } });
+      await waitFor(() => expect(field("Num").value).toBe("1043"));
+    }
+    expect(c.nextCheckNumber).toHaveBeenCalledWith(2);
+  });
+
+  it("n inside other text is left as typed", async () => {
+    render(EntryEditor, { account: 2 });
+    for (const text of ["n12", "none"]) {
+      await fireEvent.input(field("Num"), { target: { value: text } });
+      await fireEvent.blur(field("Num"));
+      expect(field("Num").value).toBe(text);
+    }
+    expect(c.nextCheckNumber).not.toHaveBeenCalled();
+  });
+
+  it("no number yet empties the cell with a note", async () => {
+    c.nextCheckNumber.mockImplementation(() => ok(null));
+    render(EntryEditor, { account: 2 });
+    await fireEvent.input(field("Num"), { target: { value: "n" } });
+    await waitFor(() => expect(field("Num").value).toBe(""));
+    expect(screen.getByRole("status").textContent).toMatch(/No check number yet: type the first one/);
+  });
+
+  it("saving with n still in the cell saves the number", async () => {
+    // The lookup on typing failed; the save looks again.
+    c.nextCheckNumber.mockImplementationOnce(() => Promise.reject(new Error("busy")));
+    c.nextCheckNumber.mockImplementation(() => ok("0107"));
+    render(EntryEditor, { account: 2 });
+    await fireEvent.input(field("Num"), { target: { value: "n" } });
+    expect(field("Num").value).toBe("n");
+    await fireEvent.input(field("Payee"), { target: { value: "Shell" } });
+    await fireEvent.input(field("Payment"), { target: { value: "12.5" } });
+    await pick("Category", "fuel");
+    await fireEvent.submit(field("Date").closest("form")!);
+    await waitFor(() => expect(c.entryCreate).toHaveBeenCalledTimes(1));
+    expect(c.entryCreate.mock.calls[0][0].check_num).toBe("0107");
+  });
+
+  it("is not applied outside a checking register", async () => {
+    render(EntryEditor, { account: 1 });
+    await fireEvent.input(field("Num"), { target: { value: "n" } });
+    await fireEvent.blur(field("Num"));
+    expect(field("Num").value).toBe("n");
+    expect(c.nextCheckNumber).not.toHaveBeenCalled();
   });
 });

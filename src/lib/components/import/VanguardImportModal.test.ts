@@ -44,8 +44,8 @@ function preview(o?: VanguardOptions): VgPreview {
         vanguard: "Dividend + Reinvestment",
         action: "Reinvest div",
         security: "VTI",
-        quantity: "1",
-        price: "250",
+        quantity: "1050.5",
+        price: "1250",
         commission: "0.00",
         amount: "250.00",
         status: "new",
@@ -268,6 +268,12 @@ describe("Import from Vanguard (MIG-205)", () => {
     await test();
     expect(calls.runs.at(-1)!.options.adjust).toEqual([]);
     expect(box("Shares added 0.004 @ 250").checked).toBe(false);
+  });
+
+  it("groups shares and prices in the rows", async () => {
+    await open();
+    screen.getByText("1,050.5");
+    screen.getByText("1,250.00");
   });
 
   it("a near match can update the register entry to Vanguard's figures (#101)", async () => {

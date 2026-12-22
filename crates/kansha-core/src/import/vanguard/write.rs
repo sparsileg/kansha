@@ -11,6 +11,7 @@ use super::parse::Parsed;
 use super::plan::{self, Event, Kind, Plan};
 use super::{
     ShareOutChoice, VanguardOptions, VgCashCheck, VgHoldingCheck, VgLotsToChoose, VgResult,
+    VgStatus,
 };
 use crate::accounts::LotMethod;
 use crate::date::Clock;
@@ -20,7 +21,8 @@ use crate::invest::{self, InvAction, InvInput};
 use crate::ledger::{Cleared, Target};
 use crate::money::{Money, Price, Quantity, extended_value};
 use crate::persistence::{
-    Db, Tx, imports, invest as invest_repo, ledger as ledger_repo, securities, settings,
+    Db, Tx, import_fitids, imports, invest as invest_repo, ledger as ledger_repo, securities,
+    settings,
 };
 use crate::securities::{SecurityFields, SecurityId};
 
@@ -133,6 +135,26 @@ fn write(tx: &Tx<'_>, plan: &Plan) -> Result<VgResult> {
         .filter(|e| e.writes() || e.update)
         .collect();
     order.sort_by_key(|e| (e.date, rank(e.kind), e.id));
+    // FITIDs of the rows taken (MIG-208): entered, used to update an
+    // entry, or found in the register. A near match left undecided is
+    // not taken.
+    let mut taken: Vec<import_fitids::Taken> = Vec::new();
+    let mut take = |e: &Event, txn: Option<crate::ledger::TxnId>| {
+        for f in &e.fitids {
+            taken.push(import_fitids::Taken {
+                ofx_key: f.key.clone(),
+                fitid: f.id.clone(),
+                txn,
+            });
+        }
+    };
+    for e in plan
+        .events
+        .iter()
+        .filter(|e| e.status == VgStatus::Duplicate && !e.fitid_seen)
+    {
+        take(e, e.matched);
+    }
     for e in order {
         let a = &plan.accounts[e.acct];
         let done = tx.savepoint(|| {
@@ -143,9 +165,13 @@ fn write(tx: &Tx<'_>, plan: &Plan) -> Result<VgResult> {
             }
         });
         match done {
-            Ok(_) if e.update => r.updated += 1,
+            Ok(txn) if e.update => {
+                r.updated += 1;
+                take(e, Some(txn));
+            }
             Ok(txn) => {
                 r.transactions += 1;
+                take(e, Some(txn));
                 if e.choose_lots
                     && let Some(id) = a.id
                 {
@@ -170,6 +196,9 @@ fn write(tx: &Tx<'_>, plan: &Plan) -> Result<VgResult> {
                 message: err.to_string(),
             }),
         }
+    }
+    if let Some(batch) = tx.origin().import_batch_id() {
+        import_fitids::record(tx, batch, &taken)?;
     }
     Ok(r)
 }

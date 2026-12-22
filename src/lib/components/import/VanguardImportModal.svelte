@@ -17,6 +17,7 @@
   import { call, commands } from "../../api";
   import { displayDate } from "../../format/date";
   import { formatMoney } from "../../format/money";
+  import { formatPrice, formatQuantity } from "../../format/quantity";
   import { confirmState } from "../../state/confirm.svelte";
   import { investState } from "../../state/invest.svelte";
   import { listsState } from "../../state/lists.svelte";
@@ -294,7 +295,7 @@
     <!-- Done: only the result below. -->
   {:else if !preview}
     <p>
-      Choose one or more transaction downloads from Vanguard or Fidelity (CSV). Each account in them goes to the investment
+      Choose one or more transaction downloads from Vanguard or Fidelity (CSV, or QFX/OFX). Each account in them goes to the investment
       account with the same account number. Rows already in a register are left out. Nothing is imported until you check and
       confirm.
     </p>
@@ -451,8 +452,8 @@
               <td>{r.vanguard}</td>
               <td>{r.action}</td>
               <td>{r.security ?? ""}</td>
-              <td class="num">{r.quantity ?? ""}</td>
-              <td class="num">{r.price ?? ""}{r.price_from_list ? " ⚠" : ""}</td>
+              <td class="num">{r.quantity !== null ? formatQuantity(r.quantity) : ""}</td>
+              <td class="num">{r.price !== null ? formatPrice(r.price) : ""}{r.price_from_list ? " ⚠" : ""}</td>
               <td class="num">{r.amount !== null ? formatMoney(r.amount) : ""}</td>
               <td>
                 {#if r.status === "near"}

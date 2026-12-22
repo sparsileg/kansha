@@ -14,6 +14,7 @@
 
 mod parse;
 mod plan;
+mod qfx;
 mod write;
 
 use std::collections::BTreeMap;
@@ -418,7 +419,15 @@ impl VanguardFiles {
             .collect();
         let new = imports::NewBatch {
             source_file: self.names().join("; "),
-            format: imports::ImportFormat::Csv,
+            format: if self
+                .files
+                .iter()
+                .all(|f| crate::import::ofx_invest::is_ofx(&f.text))
+            {
+                imports::ImportFormat::Qfx
+            } else {
+                imports::ImportFormat::Csv
+            },
             sha256: Some(self.sha256()),
             archive_path: (!names.is_empty()).then(|| names.join("; ")),
         };

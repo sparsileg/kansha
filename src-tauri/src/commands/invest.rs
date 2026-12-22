@@ -367,6 +367,18 @@ pub fn inv_export_csv(
     Ok(path.display().to_string())
 }
 
+/// File > Export > Holdings (INV-085): write `kansha-holdings.csv` to
+/// the folder the settings name (else Downloads) now, if it changed;
+/// returns its path.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn holdings_export(state: State<'_, AppState>) -> CmdResult<String> {
+    let path = state
+        .write_holdings_file(false)?
+        .ok_or_else(crate::state::locked)?;
+    Ok(path.display().to_string())
+}
+
 /// Open lots on `as_of` (today when left out), one security or all
 /// (LOT-150; the lot picker for specific identification).
 #[tauri::command]

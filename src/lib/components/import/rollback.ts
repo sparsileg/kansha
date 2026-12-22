@@ -6,7 +6,7 @@ import type { ImportBatch, RollbackResult } from "../../types/bindings";
 
 /** The question before rolling `b` back. A CSV import may have updated register entries (#101). */
 export function rollbackQuestion(b: ImportBatch): string {
-  if (b.format === "ofx" || b.format === "qfx") {
+  if (b.card) {
     // A download's rows went to Review entries (MIG-207).
     // Matched rows (#107) leave the entries they matched, cleared as before.
     const matched = b.matched ? ` The ${formatCount(b.matched)} entries its rows matched stay, their cleared mark as it was before.` : "";

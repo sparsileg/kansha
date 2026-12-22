@@ -74,6 +74,9 @@ pub struct BankRow {
     pub key: String,
     /// The bank's id of the row (`FITID`).
     pub fitid: String,
+    /// The row's name as the bank spelled it, kept when a renaming rule
+    /// changed the payee (#110). `None` for rows received before rules.
+    pub name: Option<String>,
 }
 
 /// A split line of a pending entry.
@@ -121,7 +124,7 @@ pub struct PendingEntry {
 const SELECT: &str = "SELECT e.id, e.file_id, f.file_name, f.sender, f.source, f.received_at,
         e.line_no, e.uid, e.txn_date, e.payee, e.amount, e.account_name, e.category_name,
         e.memo, e.status, e.txn_id, e.decided_at, e.ofx_key, e.fitid,
-        e.match_account_id, e.match_cleared, e.match_amount_was
+        e.match_account_id, e.match_cleared, e.match_amount_was, e.bank_name
      FROM pending_entry e JOIN entry_file f ON f.id = e.file_id";
 
 fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingEntry> {
@@ -145,7 +148,11 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingEntry> {
         decided_at: r.get(16)?,
         splits: Vec::new(),
         bank_row: match (r.get(17)?, r.get(18)?) {
-            (Some(key), Some(fitid)) => Some(BankRow { key, fitid }),
+            (Some(key), Some(fitid)) => Some(BankRow {
+                key,
+                fitid,
+                name: r.get(22)?,
+            }),
             _ => None,
         },
         matched: match (r.get(19)?, r.get(20)?) {
@@ -316,9 +323,9 @@ pub fn insert_match(
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
              category_name, memo, ofx_key, fitid, status, txn_id, decided_at,
-             match_account_id, match_cleared, match_amount_was)
+             match_account_id, match_cleared, match_amount_was, bank_name)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'approved', ?12, ?13, ?14, ?15,
-                 ?16)",
+                 ?16, ?17)",
         params![
             file_id,
             e.line_no,
@@ -335,7 +342,8 @@ pub fn insert_match(
             tx.now(),
             account,
             before,
-            amount_was
+            amount_was,
+            e.bank_row.as_ref().and_then(|b| b.name.as_ref())
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -422,8 +430,8 @@ pub fn insert(tx: &Tx<'_>, file_id: i64, e: &NewPending) -> Result<PendingEntry>
     let conn = tx.conn();
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
-             category_name, memo, ofx_key, fitid)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             category_name, memo, ofx_key, fitid, bank_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             file_id,
             e.line_no,
@@ -435,7 +443,8 @@ pub fn insert(tx: &Tx<'_>, file_id: i64, e: &NewPending) -> Result<PendingEntry>
             e.category_name,
             e.memo,
             e.bank_row.as_ref().map(|b| &b.key),
-            e.bank_row.as_ref().map(|b| &b.fitid)
+            e.bank_row.as_ref().map(|b| &b.fitid),
+            e.bank_row.as_ref().and_then(|b| b.name.as_ref())
         ],
     )?;
     let id = conn.last_insert_rowid();

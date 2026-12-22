@@ -77,7 +77,12 @@ completed: `3/5` is March 5 of this year. In the date field, **+**
 and **-** move the date a day forward or back, and **t** sets it to
 today.
 
-**Num.** Optional.
+**Num.** Optional. In a checking account, type `n` for the next
+check number: as soon as you type it, Kansha fills in the highest
+check number in the account plus one, so after `1041` comes `1042`.
+Leading zeros stay (`0099` becomes `0100`), and words like `ATM` or
+`EFT` don't count. If the account has no numbered check yet, Num is
+emptied: type the first number yourself.
 
 **Payee.** As you type, Kansha offers the payees that start with what
 you've typed, in any case, and finishes the name, the rest selected:
@@ -366,6 +371,28 @@ Review entries, **Edit** each one and choose its category. A payment
 to the card is a transfer: type the paying account in brackets, such
 as `[Checking]`. **Approve** enters it in the card's register,
 already cleared.
+
+### Payee Rules
+
+The bank's names are often long and full of store numbers, like
+`COSTCO WHSE #1234 SEATTLE WA`. When you change such a row's payee in
+Review entries and save, Kansha offers a rule above the list: **When
+the bank's name contains `COSTCO WHSE`, use payee `Costco`.** Change
+the text, pick **starts with** instead of **contains**, or change the
+payee, then **Save rule**. **No** saves nothing; Kansha never makes a
+rule you didn't accept.
+
+From the next download on, a row whose name matches a rule arrives
+with that payee, case ignored. The first rule made wins when several
+match. The bank's own name shows under the payee. A rule sets only
+the payee: the category stays blank for you to choose. Rows already
+waiting in Review entries, rows matched to what you typed, and
+entries from your phone are left as they are.
+
+The rules are listed in **Tools > Payees** (see [Categories, Payees,
+and Tags](categories.md)).
+
+### Duplicates
 
 Kansha keeps each row's bank ID, so a download that overlaps the last
 one adds only the new rows. A row still waiting in Review entries is

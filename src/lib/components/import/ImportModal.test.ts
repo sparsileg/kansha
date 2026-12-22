@@ -200,7 +200,7 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
     calls.batches = Array.from({ length: 12 }, (_, i) => ({
       id: 12 - i, source_file: `f${12 - i}.qif`, format: "qif" as const, status: "committed" as const,
       created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null,
-      txns: 1, in_review: 0, matched: 0, can_roll_back: i === 0,
+      txns: 1, in_review: 0, matched: 0, card: false, can_roll_back: i === 0,
     }));
     render(ImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "All imports…" }));
@@ -213,7 +213,7 @@ describe("Import from Quicken (MIG-040 … MIG-100)", () => {
 
   it("rolling back a Vanguard or Fidelity import from All imports says which register entries got their old figures back (#101)", async () => {
     calls.batches = [
-      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 30947, in_review: 0, matched: 0, can_roll_back: true },
+      { id: 7, source_file: "vanguard.csv", format: "csv", status: "committed", created_at: "2026-12-01", committed_at: "2026-12-01", rolled_back_at: null, source_sha256: null, archive_path: null, txns: 30947, in_review: 0, matched: 0, card: false, can_roll_back: true },
     ];
     render(ImportModal, { onclose: vi.fn() });
     await fireEvent.click(screen.getByRole("button", { name: "All imports…" }));

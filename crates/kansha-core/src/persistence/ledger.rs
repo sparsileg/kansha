@@ -58,6 +58,17 @@ pub fn check_num_in_use(
         .query_row(params![account, check_num, exclude], |r| r.get(0))?)
 }
 
+/// Every check number used in `account`, void transactions included
+/// (deleted ones are gone), each once.
+pub fn check_nums(conn: &Connection, account: AccountId) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT t.check_num FROM txn t JOIN posting p ON p.txn_id = t.id
+         WHERE p.account_id = ?1 AND t.check_num <> ''",
+    )?;
+    let rows = stmt.query_map([account], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// One transaction by ID, or `None`.
 pub fn find(conn: &Connection, id: TxnId) -> Result<Option<Txn>> {
     let header = conn

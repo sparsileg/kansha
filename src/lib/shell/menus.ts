@@ -56,6 +56,8 @@ export const MENUS: Menu[] = [
         label: "Export",
         items: [
           { id: "file.export_names", label: "Names for Phones…" },
+          // Written at once to the folder in Settings (INV-085).
+          { id: "file.export_holdings", label: "Holdings" },
           { id: "file.export", label: "QIF…", disabled: later("export") },
         ],
       },

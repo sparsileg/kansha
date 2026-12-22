@@ -11,6 +11,7 @@
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
   import HelpPopup from "./lib/components/HelpPopup.svelte";
   import { helpPopup } from "./lib/state/helpPopup.svelte";
+  import { statusState } from "./lib/state/status.svelte";
   import DueDialog from "./lib/components/DueDialog.svelte";
   import ReviewEntries from "./lib/components/entries/ReviewEntries.svelte";
   import EntriesImportModal from "./lib/components/entries/EntriesImportModal.svelte";
@@ -92,6 +93,7 @@
   onMount(() => {
     let stop: (() => void) | undefined;
     let unlisten: (() => void) | undefined;
+    let unlistenSheet: (() => void) | undefined;
     void import("@tauri-apps/api/window")
       .then(({ getCurrentWindow }) =>
         getCurrentWindow().onFocusChanged(({ payload: focused }) => {
@@ -112,9 +114,21 @@
       .catch(() => {
         /* not running inside Tauri */
       });
+    // The holdings file written after a change (INV-085).
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<string>("holdings-export-failed", ({ payload }) =>
+          statusState.show(`The holdings file was not written: ${payload}`, "alert"),
+        ),
+      )
+      .then((un) => (unlistenSheet = un))
+      .catch(() => {
+        /* not running inside Tauri */
+      });
     return () => {
       stop?.();
       unlisten?.();
+      unlistenSheet?.();
     };
   });
   // The close box asks to save changed reports, like File > Exit.

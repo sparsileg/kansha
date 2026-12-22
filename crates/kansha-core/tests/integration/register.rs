@@ -1021,6 +1021,49 @@ fn atm_and_dep_are_not_check_numbers() {
 }
 
 #[test]
+fn next_check_number_is_the_highest_number_plus_one() {
+    let mut f = fixture();
+    let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();
+    let next = |f: &Fixture, a| ledger::next_check_number(f.book.conn(), a).unwrap();
+    // The fixture's only number is 1001; savings has none.
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1002"));
+    assert_eq!(next(&f, f.sav), None);
+    let add = |f: &mut Fixture, num: &str| {
+        f.book
+            .entry(f.chk, date("2026-03-01"))
+            .check_num(num)
+            .amount(m("-5.00"))
+            .category(groceries)
+            .save()
+            .unwrap()
+            .id
+    };
+    // Text is skipped, however large it looks.
+    for word in ["ATM", "DEP", "EFT", "9999X", "n"] {
+        add(&mut f, word);
+    }
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1002"));
+    // A void check counts; a deleted one does not.
+    let void = add(&mut f, "1010");
+    f.book.write(|tx| ledger::void(tx, void, true)).unwrap();
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1011"));
+    let gone = add(&mut f, "1500");
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1501"));
+    f.book.write(|tx| ledger::delete(tx, gone, true)).unwrap();
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1011"));
+    // Compared by value, so 999 is below 1010; leading zeros keep their
+    // width, and carrying past it widens the number.
+    add(&mut f, "0999");
+    assert_eq!(next(&f, f.chk).as_deref(), Some("1011"));
+    add(&mut f, "00009999");
+    assert_eq!(next(&f, f.chk).as_deref(), Some("00010000"));
+    add(&mut f, "99999999");
+    assert_eq!(next(&f, f.chk).as_deref(), Some("100000000"));
+    // Other accounts are not looked at.
+    assert_eq!(next(&f, f.sav), None);
+}
+
+#[test]
 fn suggest_months_and_first_split_category_save() {
     let mut f = fixture();
     let groceries = f.book.find_category("Food:Groceries").unwrap().unwrap();

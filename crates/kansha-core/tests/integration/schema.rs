@@ -494,3 +494,33 @@ fn every_schedule_enum_value_is_accepted_by_the_schema() {
     })
     .unwrap();
 }
+
+#[test]
+fn every_payee_rule_kind_is_accepted_by_the_schema() {
+    use kansha_core::payee_rules::RuleMatch;
+    let db = db();
+    let c = db.conn();
+    c.execute(
+        "INSERT INTO payee (name, created_at) VALUES ('P', ?1)",
+        params![T],
+    )
+    .unwrap();
+    let payee = c.last_insert_rowid();
+    for k in RuleMatch::ALL {
+        c.execute(
+            "INSERT INTO payee_rule (match_kind, pattern, payee_id, created_at)
+             VALUES (?1, 'X', ?2, ?3)",
+            params![k, payee, T],
+        )
+        .unwrap_or_else(|err| panic!("{k}: {err}"));
+    }
+    // An untrimmed or blank pattern is refused.
+    for bad in [" X2", ""] {
+        let r = c.execute(
+            "INSERT INTO payee_rule (match_kind, pattern, payee_id, created_at)
+             VALUES ('contains', ?1, ?2, ?3)",
+            params![bad, payee, T],
+        );
+        assert!(is_constraint(r), "{bad:?}");
+    }
+}

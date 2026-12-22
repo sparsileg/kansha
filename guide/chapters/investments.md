@@ -145,6 +145,9 @@ The fields every action shares:
 - For a reinvestment, the amount is the dividend paid and stays.
   Changing **Shares** or the amount works out **Price per share**
   again; a price you type after that is kept.
+  With no security, a dividend is reinvested in the account's cash
+  (its money market held as cash). An account that holds its money
+  market as a security needs the fund chosen, such as VMFXX.
 - **Memo**.
 
 The buttons at the bottom:
@@ -305,11 +308,12 @@ acquired date. Use it for shares from before your records start.
 **File > Import > Vanguard or Fidelity…** reads Vanguard's transaction
 download or Fidelity's account history and adds what is not yet in
 your registers. On Vanguard's site, download your transactions as
-CSV, one file or one per account. On Fidelity's, download **Activity
-& Orders** history as CSV; one file holds all your accounts, and
-files for several date ranges can be chosen together. The steps
-below are the same for both; see **Fidelity's history** further on
-for what differs.
+CSV or as QFX (Quicken), one file or one per account. On Fidelity's,
+download **Activity & Orders** history as CSV; one file holds all
+your accounts, and files for several date ranges can be chosen
+together. The steps below are the same for all of them; see
+**Fidelity's history** and **QFX downloads** further on for what
+differs.
 
 1. Drop one or more downloads on the dashed box, or click **Choose
    files…** and pick them.
@@ -430,6 +434,26 @@ these differences:
 - The file has no holdings, so the result has no holdings check.
   Compare the shares with Fidelity's Positions page.
 
+**QFX downloads.** A QFX or OFX file (Vanguard's **Quicken**
+download) goes through the same window and steps as the CSV. What
+differs:
+
+- Each transaction carries the broker's own id. Once imported, a
+  later download leaves it out by that id, even if the broker
+  changed its date or amount, or you deleted the transaction (the
+  row then says **imported before, since deleted**; enter it by hand
+  if you want it back). A near match you did not choose is not
+  remembered, so it comes back next time.
+- Money moving through the settlement fund is paired with the buy,
+  sale or dividend it paid for. A settlement-fund purchase with
+  nothing to pair shows as **Funds received**; a sale with nothing to
+  pair, as **Withdrawal**. Each needs a money source, as in the CSV.
+- A transaction type the import does not know (a split, a return of
+  capital) is listed as an error with its type, not guessed. Enter
+  it by hand.
+- Rollback forgets the ids too, so the same file can be imported
+  again.
+
 **An account older than the file.** The file starts partway through
 the account's life, so enter what it held the day before the first
 row: **Seed lots…** (see Matching your broker) or **Shares added**,
@@ -466,6 +490,41 @@ Kansha values each holding at the latest price it has.
 A price older than 7 days counts as stale, and **Needs attention** on
 Insights says so. **Settings > Investments** changes the number of
 days.
+
+## Holdings for a Spreadsheet
+
+If you keep a spreadsheet of your holdings, for rebalancing say,
+Kansha can keep its shares and prices up to date. It writes one CSV
+file your spreadsheet links to, **kansha-holdings.csv**: one line per
+account and security you hold today, with account, account number,
+ticker, security, asset class, shares, price, and price date. An
+account's own cash is a **Cash** line, the amount as shares at a price
+of 1. Buys dated after today aren't counted yet.
+
+**File > Export > Holdings** writes it now. In **Settings >
+Investments**, choose its folder (Downloads unless you choose one)
+and tick **Write the holdings file after each change**: from then on
+Kansha rewrites it whenever shares or a price change (a buy, a sale,
+a price download), a moment after you save. If it can't write it,
+the status line says why.
+
+::: warning
+The file isn't encrypted. Anyone who can open the folder can read
+your account names and numbers, shares, and prices.
+:::
+
+To link it in LibreOffice Calc:
+
+1. **Sheet > Insert Sheet from File…**, choose `kansha-holdings.csv`,
+   and tick **Link**.
+2. **Tools > Options > LibreOffice Calc > General**, **Update links
+   when opening**: **Always**.
+3. On your own tabs, look the figures up, for instance shares of VTI
+   in one account:
+   `=SUMIFS($'kansha-holdings'.F:F; $'kansha-holdings'.A:A; "Brokerage"; $'kansha-holdings'.C:C; "VTI")`,
+   and its price: `=VLOOKUP("VTI"; $'kansha-holdings'.C:G; 5; 0)`.
+
+Any spreadsheet that can link to a CSV file works the same way.
 
 ## The Investments Screen
 

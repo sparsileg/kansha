@@ -12,7 +12,8 @@ use crate::invest::LotId;
 use crate::ledger::TxnId;
 
 /// Tables holding the book's history, children first.
-const HISTORY: [&str; 13] = [
+const HISTORY: [&str; 14] = [
+    "import_fitid",
     "pending_split",
     "pending_entry",
     "entry_file",
@@ -83,6 +84,13 @@ pub fn clear_history_through(tx: &Tx<'_>, as_of: Date) -> Result<()> {
     ] {
         conn.execute(&sql, named_params! {":d": as_of})?;
     }
+    // FITIDs of imports that stay keep later downloads from bringing
+    // their rows in again.
+    conn.execute(
+        "DELETE FROM import_fitid WHERE import_batch_id NOT IN
+             (SELECT import_batch_id FROM txn WHERE import_batch_id IS NOT NULL)",
+        [],
+    )?;
     conn.execute(
         "DELETE FROM import_batch WHERE id NOT IN
              (SELECT import_batch_id FROM txn WHERE import_batch_id IS NOT NULL)",

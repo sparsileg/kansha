@@ -79,6 +79,11 @@
     dialogState.settings = false;
   }
 
+  async function browseExport() {
+    const picked = await commands.pickFolder(s.holdings_export_folder ?? info?.folder ?? null);
+    if (picked !== null) s.holdings_export_folder = picked;
+  }
+
   async function browse() {
     const picked = await commands.pickFolder(s.backup_folder ?? info?.folder ?? null);
     if (picked !== null) s.backup_folder = picked;
@@ -160,6 +165,22 @@
           <span>Allow price download (internet)</span>
           <input type="checkbox" bind:checked={s.price_download} />
         </label>
+        <div class="folder">
+          <span class="head">Holdings file folder</span>
+          <span class="path">{s.holdings_export_folder ?? "Downloads (default)"}</span>
+          <div class="buttons">
+            <button type="button" onclick={browseExport}>Browse…</button>
+            {#if s.holdings_export_folder}<button type="button" onclick={() => (s.holdings_export_folder = null)}>Use Downloads</button>{/if}
+          </div>
+        </div>
+        <label>
+          <span>Write the holdings file after each change</span>
+          <input type="checkbox" bind:checked={s.holdings_export_auto} />
+        </label>
+        <p class="note">
+          kansha-holdings.csv, for a spreadsheet to link to (also File &gt; Export &gt; Holdings). It is not encrypted: account
+          names and numbers, shares, and prices are plain text.
+        </p>
       {:else if category === "register"}
         <label>
           <span>Allow currency rate lookup (internet)</span>

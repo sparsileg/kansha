@@ -213,6 +213,18 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0031_bank_match_amount.sql"),
         foreign_keys_off: false,
     },
+    Migration {
+        version: 32,
+        description: "payee renaming rules for card download rows",
+        sql: include_str!("migrations/0032_payee_rules.sql"),
+        foreign_keys_off: false,
+    },
+    Migration {
+        version: 33,
+        description: "transaction ids of investment downloads",
+        sql: include_str!("migrations/0033_import_fitid.sql"),
+        foreign_keys_off: false,
+    },
 ];
 
 /// The newest schema version this build understands.

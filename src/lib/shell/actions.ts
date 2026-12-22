@@ -72,6 +72,9 @@ export function runAction(id: string): void {
       case "file.export_names":
         void exportNames();
         break;
+      case "file.export_holdings":
+        void exportHoldings();
+        break;
       case "file.review_entries":
         entriesState.open();
         break;
@@ -187,6 +190,17 @@ export async function exportNames(): Promise<void> {
     if (path !== null) statusState.show(`Saved the names to ${path}.`);
   } catch (e) {
     statusState.show(`The names were not saved: ${e instanceof Error ? e.message : String(e)}`, "alert");
+  }
+}
+
+/** File > Export > Holdings (INV-085): the holdings file at once, to
+ * the folder in Settings > Investments. */
+export async function exportHoldings(): Promise<void> {
+  try {
+    const path = await call(commands.holdingsExport());
+    statusState.show(`Saved the holdings to ${path}.`);
+  } catch (e) {
+    statusState.show(`The holdings were not saved: ${e instanceof Error ? e.message : String(e)}`, "alert");
   }
 }
 

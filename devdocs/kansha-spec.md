@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.155 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.160 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-21                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -492,8 +492,10 @@ splits into principal and interest and drive the payment reminder
 - **TXN-050** [1.0][S] Deleting or editing a **Reconciled**
   transaction requires explicit confirmation and is recorded in the
   audit log with before/after values.
-- **TXN-060** [Later][S] Attachments (receipts, statements) linked to
-  transactions. Not in 1.0.0 (#53).
+- **TXN-060** **[Withdrawn]** (0.7.159) Attachments (receipts,
+  statements) linked to transactions. Scanned receipts kept in a
+  folder beside the book serve; the memo can name the file. Not
+  planned (#53).
 - **TXN-070** [1.0][S] Every transaction has an immutable internal ID
   and creation timestamp, and records its origin (manual entry, import
   batch ID, scheduled transaction ID).
@@ -616,6 +618,15 @@ splits into principal and interest and drive the payment reminder
   number is already on another live transaction in the same account
   (default on). `ATM` and `DEP`, in any case, repeat by design and are
   not check numbers (0.7.113).
+- **REG-145** [1.0][S] In a checking account's register, `n` or `N`
+  alone in Num becomes the next check number as soon as it is typed
+  (looked up again on save, if that failed) (#111): the highest all-digit check number
+  on any transaction in the account (void ones count, deleted ones do
+  not), plus one, keeping its leading zeros. `ATM`, `DEP`, `EFT` and
+  other words are not numbers. With no number yet, Num is emptied and
+  a note asks for the first one. So a Num of a lone `n`, or a word
+  starting with `n`, cannot be typed in a checking account. Not in
+  other account types.
 - **REG-150** [1.0][S] Ask "Save the changes to this transaction?"
   before saving a changed transaction (default off). Setting: "Ask
   before saving changes to an existing transaction".
@@ -1016,7 +1027,11 @@ common patterns.
   account's cash paid it (a settlement fund, 0.7.8), as interest may.
   A reinvested dividend with no security is reinvested in the cash:
   no shares or lot, cash in and Dividends out, as a cash dividend
-  (0.7.10). Reinvested capital gains still name the fund.
+  (0.7.10). Only where the account holds money market funds as cash
+  (INV-050): one holding them as securities names the fund, and a new
+  or changed reinvested dividend with no security is refused there;
+  one already entered so may still be edited (#112, 0.7.158).
+  Reinvested capital gains still name the fund.
 
 - **INV-020** [1.0][S] Each investment transaction records trade date
   and, optionally, settlement date.
@@ -1127,6 +1142,28 @@ common patterns.
   over an existing file, with the quoting and formula guard of
   RPT-050, and the app says where it went. Cash and bank registers
   have none.
+- **INV-085** [1.0][S] **Holdings file** (built, 0.7.160, #56) for a
+  spreadsheet to link to, so its shares and prices follow the book:
+  `kansha-holdings.csv`, a header line then one line per investment
+  account (account list order) and security with open shares today
+  (entries dated later left out; sold out and never held left out):
+  Account, Account number, Ticker, Security, Asset class, Shares,
+  Price, Price date. Price is the latest on or before today; a money
+  market fund valued at $1.00 without a price shows 1, no date. The
+  account's own cash (INV-300), when not zero, follows as a Cash row:
+  the amount as Shares, Price 1. Shares and prices as stored, cash a
+  plain decimal, dates ISO, the quoting and formula guard of
+  RPT-050. File > Export > Holdings writes it now. With **Write the
+  holdings file after each change** on (SET-040, default off), every
+  saved change (entries, imports, rollback, undo, schedules, price
+  downloads, settings) and opening the book wake a background
+  writer; after a quiet moment it rewrites the file if its text
+  changed (shares or a price), through a temporary file and a
+  rename, so a spreadsheet never reads half a file. Saving never
+  waits on it; a missing folder or a write that fails is shown on
+  the status line, once until a write works again. The folder is a
+  setting (default Downloads); a missing one is refused, not made.
+  The file is not encrypted, which the setting says.
 
 #### 10.4 Cash handling
 
@@ -1451,13 +1488,14 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   institutions, with duplicate detection and matching (shares the
   staging area of MIG-040). Matching also covers approved entries
   from the command line or a phone (CLI-040), so a purchase entered
-  on the road is not entered again from the statement. Includes
-  payee renaming rules for imported names (formerly PAY-040, #110).
+  on the road is not entered again from the statement. Payee
+  renaming rules for card downloads are in MIG-207 (formerly PAY-040,
+  #110).
   Not in 1.0.0 (#57, closed), except Vanguard's transaction CSV
   (MIG-205), Fidelity's account history CSV (MIG-206), and card
   downloads into the review list, matched first against card entries
-  typed by hand (MIG-207, #107). Investment OFX/QFX, Vanguard first,
-  is #109. Bank downloads (checking, savings; OFX, QFX or CSV) are
+  typed by hand (MIG-207, #107), and investment OFX/QFX (MIG-208,
+  #109). Bank downloads (checking, savings; OFX, QFX or CSV) are
   not currently planned.
 - **MIG-205** [1.0][S] **Vanguard transaction download** (#97, a
   first piece of MIG-200): File > Import Vanguard… takes Vanguard's
@@ -1754,6 +1792,23 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     received before, dates, and the statement balance (`LEDGERBAL`);
     then each row with what happens to it, several candidates or a
     near match flagged.
+  - *Payee rules* (#110). A row going to review gets the payee of the
+    first renaming rule, oldest first, whose text the row's payee
+    contains or starts with (as the rule says), case ignored. The
+    bank's own name is kept on the entry and shown under the payee.
+    Rules set the payee only; the category stays blank and nothing is
+    suggested. Matched rows, rows already in review, and entries from
+    the command line or a phone are not renamed; a new or changed rule
+    changes no row already waiting. After a download row's payee is
+    changed in Review entries, a rule is offered: the bank's name up to
+    its first word with a digit (or starting `#`), the new payee; the
+    user may change the text, the kind (contains, starts with) and
+    payee, or decline. When a rule already matches with another payee,
+    the offer is to change that rule; when one already gives that
+    payee, nothing is offered. Nothing is learned unasked. Tools >
+    Payees lists the rules: add, change, delete. A rule's text and
+    kind are unique (case ignored); a payee with a rule counts as used,
+    and a merge (PAY-030) moves its rules.
   - *Approval.* As CLI-040, once a category is chosen; the card
     posting is cleared.
   - *Rollback* (MIG-080, newest only): the batch's entries are
@@ -1763,6 +1818,47 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     An amount changed to the bank's is put back, unless the
     transaction was changed again or reconciled since.
     Refused once a transaction approved from the batch is reconciled.
+- **MIG-208** [1.0][S] **Investment downloads in QFX/OFX** (#109, a
+  piece of MIG-200): File > Import > Vanguard or Fidelity… also takes
+  investment OFX or QFX files (SGML 1.x or XML 2.x; an `INVSTMTRS`
+  statement). Each transaction becomes the MIG-205 row it stands
+  for, so accounts, start dates, money sources, sweeps, reinvestment
+  pairing, register matching, near matches, holdings check and
+  rollback are MIG-205's. The CSV stays.
+  - *Accounts.* By `ACCTID`, as the CSV's account number, so a
+    mapping made for the CSV carries over.
+  - *Funds.* By the `SECLIST` ticker; a security with no ticker is
+    an error row and its transaction left out.
+  - *Types.* `BUY*` Buy; `SELL*` Sell, with tax withheld `WITHHOLDING`
+    a Tax withheld row; `REINVEST` Dividend + Reinvestment; `INCOME`
+    Dividend (every `INCOMETYPE`), with tax withheld; `INVBANKTRAN`
+    Funds received or Withdrawal; `TRANSFER` with a security Shares
+    received (value `AVGCOSTBASIS`, else units × price) or an outgoing
+    share transfer, without one Funds received or Withdrawal. A sell
+    and buy of other funds on one date for the same cash is an
+    exchange. Other types (splits, return of capital, margin
+    interest…) are error rows naming the type.
+  - *Settlement fund.* A buy or sell of the settlement fund is a
+    sweep: matched to a row it pays for or takes in, within MIG-205's
+    window, one to one by amount, nearest first, else against one
+    day's total, else several sweeps in a row within the window
+    against one transaction they add up to. The settlement fund's own
+    dividend paid in cash is swept in like any. A sweep matched by
+    nothing stands for money moved in
+    or out: Funds received before it, or Withdrawal after it.
+  - *Holdings.* `INVPOSLIST` and `AVAILCASH` are the file's holdings
+    for the check after import. `AVAILCASH` is the money in the
+    settlement fund or bank sweep, which is also a position: the
+    position worth exactly `AVAILCASH` is counted once. A sweep with no
+    ticker (or its id as ticker, as Vanguard's cash deposit) is dropped for the cash line; a settlement fund stays and
+    the cash line becomes zero.
+  - *FITID.* Each row taken (written, updated, or found already in
+    the register) is kept with its statement account (`BROKERID|ACCTID`)
+    and `FITID`. A later download leaves out a row whose `FITID` an
+    import still in place took, even if its date or amount moved, or
+    its transaction was deleted since (noted so); a
+    near match not chosen keeps nothing. Rollback, and clearing history
+    (a new book from this one, UI-085), drop them. Batch format `qfx`.
 
 ### 12. Reports and Insights (RPT, CARD, INS)
 
@@ -2569,7 +2665,7 @@ platform has one.
   Card (OFX/QFX)… (MIG-207), Vanguard or Fidelity…
   (MIG-205, MIG-206), Prices… (PRC-030; was Tools > Import Prices…),
   QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸ Names for
-  Phones… (CLI-080), QIF… (greyed, planned). Review Entries… (CLI-040)
+  Phones… (CLI-080), Holdings (INV-085), QIF… (greyed, planned). Review Entries… (CLI-040)
   stays in File, below them. A register's own exports (INV-080) stay
   on its gear menu. Navigation bar buttons already chosen keep
   working (UI-020). Their file pickers open on the Downloads folder
@@ -2887,7 +2983,9 @@ platform has one.
 - **SET-040** [1.0][S] Default lot selection method, which a new
   investment account starts with (each account and security then
   keeps its own, LOT-100); stale-price threshold in days (default 7; a
-  security's own value wins). (Tithing percentage withdrawn, 0.3.22.)
+  security's own value wins). Holdings file (INV-085): its folder
+  (default Downloads) and Write the holdings file after each change
+  (default off). (Tithing percentage withdrawn, 0.3.22.)
 - **SET-050** [1.0][S] Backup folder (default: the system Downloads
   folder; BAK-030), retention (BAK-040), and the timed backup's delay
   in minutes (BAK-045; default 5, 0 = off). Change backup passphrase
@@ -4145,6 +4243,11 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.160 | 2026-12-22 | INV-085 (new, #56): a holdings CSV file for a linked spreadsheet (account, account number, ticker, security, asset class, shares, price, price date; cash as shares at 1); File > Export > Holdings writes it; with Write the holdings file after each change on (SET-040, default off), saved changes and opening the book rewrite it when shares or a price changed, in the background, atomically; failures on the status line; the file is not encrypted. UI-015: the Export submenu lists it. No schema change (settings). **API change:** new command `holdings_export`; Settings gains `holdings_export_folder`, `holdings_export_auto`. |
+| 0.7.159 | 2026-12-22 | TXN-060 withdrawn: attachments are not planned; scanned receipts kept in a folder serve, the memo naming the file (#53). No schema change. No API change. |
+| 0.7.158 | 2026-12-22 | INV-010: a dividend is reinvested in the cash (no security) only where the account holds money market funds as cash; an account holding them as securities refuses a new one, naming the fund to choose; one already entered so may still be edited (#112). Guide: Investments (entering a reinvestment). No schema change. No API change. |
+| 0.7.157 | 2026-12-21 | MIG-208 (new, #109): investment OFX/QFX through File > Import > Vanguard or Fidelity…; each transaction mapped to a MIG-205 row (types, settlement-fund sweeps, exchanges, holdings from `INVPOSLIST`/`AVAILCASH`); accounts by `ACCTID`, funds by `SECLIST` ticker; unknown types are error rows; rows taken kept by statement account and `FITID`, so a later download leaves them out even when re-dated; rollback and clearing history drop them. MIG-200: #109 in. A card download dropped on the Vanguard window, or an investment download on the card window, is refused naming the other window. Rollback asks the card question (Review entries) only for a card download, not by format. MIG-208: several sweeps may pay one transaction; the settlement fund's cash dividend pairs with its sweep in. A row whose transaction was deleted since is noted "imported before, since deleted". The holdings check counts the settlement fund or sweep once (it is also `AVAILCASH`). MIG-205: the preview lists rows by account (as listed), then date, file order within a day (was file order); shares and prices grouped by thousands. Guide: Investments (Import from Vanguard or Fidelity). **Schema change:** migration 0033 (`import_fitid`). **API change:** `ImportBatch.card`. |
+| 0.7.156 | 2026-12-21 | REG-145 (new, #111): `n` or `N` in a checking account's Num becomes the next check number (highest all-digit number in the account plus one, leading zeros kept) as soon as typed; none yet empties it with a note. MIG-207 (#110): payee renaming rules for card download rows going to review (contains or starts with, case ignored, oldest first wins); the bank's name kept and shown; category stays blank; rows in review, matched rows and command-line entries untouched; a rule offered after a payee edit in Review entries, saved only when accepted; Tools > Payees lists rules; a rule keeps its payee in use, merge moves it. MIG-200: renaming rules move to MIG-207. Guide: The register (Num, Card downloads), Lists (Payee rules). **Schema change:** migration 0032 (`payee_rule`; `pending_entry.bank_name`; `audit_log` entity `payee_rule`). **API change:** new commands `next_check_number`, `payee_rules`, `payee_rule_save`, `payee_rule_delete`, `payee_rule_offer`; new types `PayeeRule`, `PayeeRuleFields`, `RuleMatch`, `RuleOffer`; `PendingView.bank_name`; `AuditEntity` `payee_rule`. |
 | 0.7.155 | 2026-12-21 | MIG-200: bank downloads (checking, savings; OFX, QFX or CSV) are not currently planned (were [Later]); #57 closed, its rest split into #109 (investment OFX/QFX, Vanguard first) and #110 (payee renaming rules, category suggestions). MIG-207: a bank statement in a download is left out, with no promise of later. MIG-207 (#108): the Reconcile offer and its filled form say how many of the statement's rows wait in Review entries. Guide: The register (Card downloads). No schema change. **API change:** `ReconcileOffer.in_review`. |
 | 0.7.154 | 2026-12-21 | MIG-207 (#107): a near match may be matched with the bank's amount (card posting becomes `TRNAMT`, the other line follows), refused for split or reconciled entries; rollback puts the amount back unless changed or reconciled since. The preview lists entries in the card account within the rows' dates, unmarked, that no row matches (not posted yet, or mistyped). The result offers Reconcile for each statement with a balance: statement date `DTASOF`, ending balance `LEDGERBAL` as printed; offered when nothing was new too, so Import is no longer disabled then. Guide: The register (Card downloads). **Schema change:** migration 0031 (`pending_entry.match_amount_was`). **API change:** `RowChoice::Update`; `MatchEntry.split`, `reconciled`; `BankRowPreview.update`; `BankStatementPreview.unmatched`; `BankResult.updated`, `reconcile`; new type `ReconcileOffer`. |
 | 0.7.153 | 2026-12-21 | MIG-207: a row still waiting in review from an earlier download is not treated as received. It is not added again, but it is matched anew, and a match takes its entry out of review. Only rows approved, rejected or matched are skipped. The preview and the result count rows already in review. UI-015: a drop area names the file dropped, or says that nothing readable came. Drops are caught by Tauri (`dragDropEnabled` true) and reach the area under the pointer as paths, because WebKitGTK's own drop events brought no files. A drop outside a drop area is ignored, so the window no longer navigates to the file. Guide: The register (Card downloads). **API change:** `RowFate` `in_review`; `BankRowPreview.in_review_before`; `BankStatementPreview.in_review`, `BankPreview.in_review`, `BankResult.in_review`; new command `read_price_file`; `BankOptions.days`, `BankPreview.days`. MIG-207: the match window is 10 days by default (was 5), settable 0–30 in the preview, which updates at once; the window an import used is kept for the book; a chosen match outside the window is dropped (was refused). CLI-040: Review entries is a window (panel) instead of a dialog, so it waits in the dock while a register is used. MIG-207: reconciled transactions are match candidates too (a download reaching back past what was entered and reconciled matches instead of going to review); a reconciled one stays reconciled, through rollback too; rollback is not refused for a matched transaction reconciled. |

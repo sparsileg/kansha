@@ -36,6 +36,7 @@ mod reads;
 mod returns;
 mod seed;
 mod service;
+mod sheet;
 mod true_up;
 
 pub use export::{RegisterCsv, register_csv};
@@ -53,6 +54,7 @@ pub use returns::{irr, percent_text, twr};
 pub use seed::{SeedPreview, SeedRow, commit_seed, preview_seed};
 pub use service::{create, delete, trade_amount, trade_price, update};
 pub(crate) use service::{create_carried, create_with_source};
+pub use sheet::{HOLDINGS_FILE, holdings_csv, write_holdings};
 pub use true_up::{
     TrueUpLine, TrueUpLot, TrueUpPreview, TrueUpReplay, TrueUpStatus, parse_true_up,
     preview_true_up, true_up,

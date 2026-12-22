@@ -33,6 +33,7 @@ mod new_book;
 mod perf;
 mod performance;
 mod qcd;
+mod qfx_import;
 mod reconcile;
 mod register;
 mod report_snapshots;

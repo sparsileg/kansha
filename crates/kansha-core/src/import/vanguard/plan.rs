@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use rusqlite::Connection;
 use rust_decimal::Decimal;
 
-use super::parse::{Parsed, Row};
+use super::parse::{Fitid, Parsed, Row};
 use super::{
     ShareOutChoice, VanguardOptions, VgAccountChoice, VgAccountPreview, VgPreview, VgRow,
     VgSecurityPreview, VgStatus,
@@ -20,15 +20,17 @@ use crate::import::{ImportNote, SecurityChoice, tax_codes};
 use crate::invest::{self, InvAction};
 use crate::ledger::{Target, TxnId};
 use crate::money::{Money, Price, Quantity, extended_value};
-use crate::persistence::{accounts, categories, invest as invest_repo, securities, settings};
+use crate::persistence::{
+    accounts, categories, import_fitids, invest as invest_repo, securities, settings,
+};
 use crate::securities::{Security, SecurityType};
 
 /// The settlement fund, whatever the book calls it.
 /// Vanguard's settlement fund and Fidelity's core money market funds.
-const SETTLEMENT_FUNDS: [&str; 5] = ["VMFXX", "SPAXX", "FDRXX", "FZFXX", "SPRXX"];
+pub(super) const SETTLEMENT_FUNDS: [&str; 5] = ["VMFXX", "SPAXX", "FDRXX", "FZFXX", "SPRXX"];
 
 /// Days a duplicate's date may be from the row's.
-const WINDOW: i64 = 5;
+pub(super) const WINDOW: i64 = 5;
 
 pub(super) fn source_key(account: AccountId) -> String {
     format!("import.vanguard.source.{}", account.0)
@@ -134,6 +136,10 @@ pub(super) struct Event {
     pub share_out: Option<ShareOutChoice>,
     pub price_from_list: bool,
     pub choose_lots: bool,
+    /// The QFX rows' FITIDs (MIG-208); empty for CSV rows.
+    pub fitids: Vec<Fitid>,
+    /// Left out because an import still in place took its FITID.
+    pub fitid_seen: bool,
 }
 
 impl Event {
@@ -256,9 +262,11 @@ impl Plan {
                 left_out: count(VgStatus::LeftOut),
             });
         }
-        let rows: Vec<VgRow> = self
-            .events
-            .iter()
+        // By account as listed, then date; file order within a day.
+        let mut order: Vec<&Event> = self.events.iter().collect();
+        order.sort_by_key(|e| (e.acct, e.date));
+        let rows: Vec<VgRow> = order
+            .into_iter()
             .map(|e| VgRow {
                 id: e.id,
                 file: names.get(e.file).cloned().unwrap_or_default(),
@@ -382,7 +390,7 @@ pub(super) fn qty_eq(a: Quantity, a_places: u32, b: Quantity, b_places: u32) -> 
     a.raw().abs_diff(b.raw()) < unit.unsigned_abs()
 }
 
-fn days(a: Date, b: Date) -> i64 {
+pub(super) fn days(a: Date, b: Date) -> i64 {
     (a.naive() - b.naive()).num_days().abs()
 }
 
@@ -535,6 +543,8 @@ fn event(row: &Row, acct: usize, kind: Kind) -> Event {
         share_out: None,
         price_from_list: false,
         choose_lots: false,
+        fitids: row.fitid.iter().cloned().collect(),
+        fitid_seen: false,
     }
 }
 
@@ -700,6 +710,7 @@ pub(super) fn build(
                         i64::try_from(r.line).unwrap_or(i64::MAX),
                     ];
                     e.vanguard = format!("{} + {}", d.kind, r.kind);
+                    e.fitids.extend(d.fitid.iter().cloned());
                     e.commission = Money::ZERO;
                     if e.qty.is_zero() {
                         error(&mut e, "the reinvestment has no shares".into());
@@ -854,6 +865,36 @@ pub(super) fn build(
         p.events[i].sec = Some(si);
     }
 
+    // Rows a QFX import still in place took, by FITID (MIG-208).
+    let wanted: Vec<(String, String)> = p
+        .events
+        .iter()
+        .flat_map(|e| e.fitids.iter().map(|f| (f.key.clone(), f.id.clone())))
+        .collect();
+    let seen = import_fitids::recorded(conn, &wanted)?;
+    let mut taken: HashSet<TxnId> = HashSet::new();
+    for e in &mut p.events {
+        if e.status != VgStatus::New || e.kind == Kind::Nothing {
+            continue;
+        }
+        if let Some(txn) = e
+            .fitids
+            .iter()
+            .find_map(|f| seen.get(&(f.key.clone(), f.id.clone())))
+        {
+            e.status = VgStatus::Duplicate;
+            e.fitid_seen = true;
+            e.matched = *txn;
+            e.note = if txn.is_some() {
+                "imported before (same FITID)"
+            } else {
+                "imported before, since deleted"
+            }
+            .into();
+            taken.extend(*txn);
+        }
+    }
+
     // Start dates; the incoming side of a conversion waits for its pair.
     for e in &mut p.events {
         if e.status == VgStatus::New
@@ -873,6 +914,9 @@ pub(super) fn build(
             continue;
         }
         let mut regs = register_entries(register, &tickers, &mmf, a.mmf_cash);
+        for r in &mut regs {
+            r.used |= taken.contains(&r.txn);
+        }
         let mine: Vec<usize> = {
             let mut v: Vec<usize> = (0..p.events.len())
                 .filter(|&i| p.events[i].acct == ai)

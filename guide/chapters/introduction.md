@@ -94,6 +94,8 @@ Start from your question and go to the screen that answers it.
 | Check an account against its statement | [Reconciling](reconciling.md) |
 | Split loan payments into principal and interest | [Loans](loans.md) |
 | Record buying, selling, and dividends | [Investments](investments.md) |
+| Bring in my Vanguard or Fidelity downloads (CSV or QFX) | [Investments](investments.md), Import from Vanguard or Fidelity |
+| Keep a spreadsheet's shares and prices up to date | [Investments](investments.md), Holdings for a Spreadsheet |
 | See where my money went | [Reports](reports.md), [Insights](insights.md) |
 | Plan my spending and track it by category | [Budgets](budgets.md) |
 | Get the numbers for my tax return | [Reports](reports.md), Tax reports |

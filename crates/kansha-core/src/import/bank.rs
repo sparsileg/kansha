@@ -51,6 +51,7 @@ use crate::entries::format::new_id;
 use crate::error::{Error, Result};
 use crate::ledger::{self, Cleared, Entry, TxnId};
 use crate::money::Money;
+use crate::payee_rules;
 use crate::persistence::entries::{
     self as repo, BankRow, EntrySource, MatchCandidate, NewEntryFile, NewPending, PendingStatus,
 };
@@ -525,6 +526,8 @@ impl BankFile {
             )?;
             // Line numbers run on through the file's statements.
             let mut base = 0usize;
+            // Payee renaming rules (#110), for rows going to review.
+            let renamer = payee_rules::renamer(tx.conn())?;
             let mut added = 0i64;
             let mut matched = 0i64;
             let mut updated = 0i64;
@@ -562,11 +565,10 @@ impl BankFile {
                         .find(|v| !v.is_empty())
                         .unwrap_or("Bank row")
                         .to_string();
-                    let entry = NewPending {
+                    let mut entry = NewPending {
                         line_no: line,
                         uid: new_id()?,
                         date: t.date,
-                        payee,
                         amount,
                         account_name: account_name.clone(),
                         category_name: Some(String::new()),
@@ -575,7 +577,9 @@ impl BankFile {
                         bank_row: Some(BankRow {
                             key: p.key.clone(),
                             fitid: l.fitid.clone(),
+                            name: Some(payee.clone()),
                         }),
+                        payee,
                     };
                     match (l.fate, &l.txn) {
                         (RowFate::Matched, Some(m)) => {
@@ -607,6 +611,9 @@ impl BankFile {
                             matched += 1;
                         }
                         _ => {
+                            if let Some(name) = renamer.rename(&entry.payee) {
+                                entry.payee = name.to_string();
+                            }
                             repo::insert(tx, file_id, &entry)?;
                             added += 1;
                         }

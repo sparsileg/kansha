@@ -21,6 +21,7 @@ mod bridge;
 mod cli;
 mod commands;
 mod inbox_watch;
+mod sheet_writer;
 mod state;
 mod window;
 
@@ -89,6 +90,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::lists::payee_unused_list,
             commands::lists::payees_delete_unused,
             commands::lists::payee_merge,
+            commands::lists::payee_rules,
+            commands::lists::payee_rule_save,
+            commands::lists::payee_rule_delete,
+            commands::lists::payee_rule_offer,
             commands::lists::tag_list,
             commands::lists::tag_usage,
             commands::lists::tag_create,
@@ -102,6 +107,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::ledger::entry_create,
             commands::ledger::entry_update,
             commands::ledger::entry_warnings,
+            commands::ledger::next_check_number,
             commands::ledger::txn_void,
             commands::ledger::txn_delete,
             commands::ledger::txn_set_cleared,
@@ -185,6 +191,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::invest::inv_trade_amount,
             commands::invest::inv_trade_price,
             commands::invest::inv_export_csv,
+            commands::invest::holdings_export,
             commands::invest::inv_lots,
             commands::invest::inv_portfolio,
             commands::invest::lot_seed_preview,
@@ -345,6 +352,11 @@ pub fn run() {
                 app.package_info().version.to_string(),
             );
             app.manage(state);
+            // The holdings and prices files follow saved changes (INV-085).
+            let (wake, woken) = std::sync::mpsc::channel();
+            app.state::<AppState>().set_sheet_wake(wake);
+            let writer = handle.clone();
+            std::thread::spawn(move || sheet_writer::run(writer, woken));
             // Screenshot automation (#63): off unless KANSHA_BRIDGE is set.
             #[cfg(debug_assertions)]
             bridge::start(handle);

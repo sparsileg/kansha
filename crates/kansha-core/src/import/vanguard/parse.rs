@@ -89,6 +89,17 @@ pub(crate) struct Row {
     pub principal: Money,
     pub fees: Money,
     pub net: Money,
+    /// A QFX row's FITID (MIG-208); `None` for CSV rows.
+    pub fitid: Option<Fitid>,
+}
+
+/// A QFX row's id: broker and account (`BROKERID|ACCTID`), and the
+/// FITID, with a suffix for the rows one transaction makes beyond its
+/// first (`#cash`, `#tax`, `#div`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Fitid {
+    pub key: String,
+    pub id: String,
 }
 
 /// A line that could not be read.
@@ -129,6 +140,9 @@ fn is_header(line: &str, names: &[&str]) -> bool {
 /// cannot be read is listed and left out.
 pub(crate) fn parse(text: &str, file: usize, next_id: &mut i64, out: &mut Parsed) -> Result<()> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if crate::import::ofx_invest::is_ofx(text) {
+        return super::qfx::read(text, file, next_id, out);
+    }
     if let Some((start, line)) = fidelity_header(text) {
         // The rows end at the first blank line; Fidelity's notice and
         // download time follow it.
@@ -160,7 +174,8 @@ pub(crate) fn parse(text: &str, file: usize, next_id: &mut i64, out: &mut Parsed
     if !headers.iter().any(|h| h.2) {
         return Err(Error::Invalid(
             "this is not a Vanguard or Fidelity transaction download: it has \
-             no \"Account Number,Trade Date,…\" or \"Run Date,Account,…\" header"
+             no \"Account Number,Trade Date,…\" or \"Run Date,Account,…\" header, \
+             and is not a QFX or OFX file"
                 .into(),
         ));
     }
@@ -302,6 +317,7 @@ fn read_fidelity(
                 principal: net,
                 fees: Money::from_cents(costs),
                 net,
+                fitid: None,
             })
         };
         match read() {
@@ -463,6 +479,7 @@ fn read_transactions(
                 principal: num(r.get(principal), csv::money)?,
                 fees: num(r.get(fees), csv::money)?,
                 net: num(r.get(net), csv::money)?,
+                fitid: None,
             })
         };
         match read() {

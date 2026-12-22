@@ -208,6 +208,7 @@ newer ones first, newest first.
 | Data file | Book |
 | Web Connect, downloaded transactions | Card downloads (File > Import > Bank or Card) |
 | Accept or match downloaded transactions | Matching in the import window; Review entries |
+| Renaming rules | Payee rules (Tools > Payees) |
 | Class | Tag |
 | QuickFill, memorized payee | Payee completion; a scheduled bill asks |
 | Scheduled bill or deposit | Schedule (Reminders) |

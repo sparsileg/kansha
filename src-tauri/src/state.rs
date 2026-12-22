@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::inbox_watch::InboxWatch;
@@ -132,6 +133,9 @@ pub struct AppState {
     pub app_version: String,
     /// The main window's size, saved per screen (SET-070).
     pub window: crate::window::WindowTracker,
+    /// Wakes the holdings file writer after a saved change or when
+    /// a book opens (INV-085); `None` until it is started.
+    sheet_wake: Mutex<Option<Sender<()>>>,
     clock: SystemClock,
 }
 
@@ -160,6 +164,7 @@ impl AppState {
             downloads,
             app_version,
             window: Default::default(),
+            sheet_wake: Mutex::new(None),
             clock: SystemClock,
         }
     }
@@ -373,6 +378,49 @@ impl AppState {
             started: self.clock.now(),
             verifying,
         }));
+        self.wake_sheet_writer();
+    }
+
+    /// Start waking the holdings file writer (INV-085).
+    pub fn set_sheet_wake(&self, wake: Sender<()>) {
+        if let Ok(mut slot) = self.sheet_wake.lock() {
+            *slot = Some(wake);
+        }
+    }
+
+    /// Ask the holdings file writer to look again (INV-085); it writes
+    /// only with the setting on, and only when the file changed.
+    fn wake_sheet_writer(&self) {
+        if let Ok(slot) = self.sheet_wake.lock()
+            && let Some(wake) = slot.as_ref()
+        {
+            let _ = wake.send(());
+        }
+    }
+
+    /// Write the holdings file (INV-085) to the folder the book's
+    /// settings name, else Downloads, if it changed; with `auto`, only
+    /// when the setting to write after changes is on. Returns the file's
+    /// path; `None` when nothing was asked of it: no book open, or `auto`
+    /// with the setting off.
+    pub fn write_holdings_file(&self, auto: bool) -> CmdResult<Option<PathBuf>> {
+        let today = self.clock.today();
+        let guard = self.book()?;
+        let Some(b) = guard.as_ref() else {
+            return Ok(None);
+        };
+        let s = kansha_core::settings::load(b.db.conn())?;
+        if auto && !s.holdings_export_auto {
+            return Ok(None);
+        }
+        let folder = match s.holdings_export_folder {
+            Some(f) => PathBuf::from(f),
+            None => self.downloads.clone().ok_or_else(|| {
+                IpcError::invalid("no Downloads folder: choose a folder in Settings > Investments")
+            })?,
+        };
+        kansha_core::invest::write_holdings(b.db.conn(), &folder, today)?;
+        Ok(Some(folder.join(kansha_core::invest::HOLDINGS_FILE)))
     }
 
     fn set_session(&self, session: Option<Session>) {
@@ -429,6 +477,7 @@ impl AppState {
         if let Ok(mut t) = self.timer.lock() {
             t.changed(self.clock.now());
         }
+        self.wake_sheet_writer();
     }
 
     /// Whether a timed backup is due now: the book's delay has passed

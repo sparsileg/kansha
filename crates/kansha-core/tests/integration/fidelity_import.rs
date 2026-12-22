@@ -269,22 +269,30 @@ fn a_fidelity_history_with_two_accounts_imports_with_the_money_market_as_cash() 
         .iter()
         .map(|r| (r.action.as_str(), r.status))
         .collect();
-    // In file order: each pair as one row; sweeps and money market
-    // reinvestments left out; its dividends to cash.
+    // By account, then date: each pair as one row; sweeps and money
+    // market reinvestments left out; its dividends to cash.
     assert_eq!(
         actions,
         vec![
-            ("Reinvest div", VgStatus::New),
-            ("Reinvest div", VgStatus::New),
             ("", VgStatus::LeftOut),
             ("Dividend", VgStatus::New),
-            ("", VgStatus::LeftOut),
             ("Sell", VgStatus::New),
             ("Sell", VgStatus::New),
             ("", VgStatus::LeftOut),
+            ("", VgStatus::LeftOut),
             ("Dividend", VgStatus::New),
+            ("Reinvest div", VgStatus::New),
+            ("Reinvest div", VgStatus::New),
         ]
     );
+    let keys: Vec<(&str, _)> = pv
+        .rows
+        .iter()
+        .map(|r| (r.account.as_str(), r.date))
+        .collect();
+    let mut sorted = keys.clone();
+    sorted.sort_by_key(|k| (k.0 != keys[0].0, k.1));
+    assert_eq!(keys, sorted);
     let clock = *b.clock();
     let r = f.run(b.db_mut(), &clock, &o, false, None).unwrap();
     assert!(r.committed, "{:?}", r.errors);

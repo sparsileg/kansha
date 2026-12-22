@@ -1584,6 +1584,44 @@ fn security_details_list_its_transactions_and_graph_them() {
     assert_eq!(empty.dates.len(), 2);
 }
 
+/// An account holding money market funds as securities names the fund a
+/// dividend was reinvested in: no reinvesting in the cash there. One
+/// already entered so can still be edited (#112, INV-010).
+#[test]
+fn a_dividend_is_reinvested_in_the_cash_only_where_money_market_is_cash() {
+    let mut b = book();
+    let mut f = kansha_core::accounts::AccountFields::new("Vanguard", AccountType::Brokerage);
+    if let Some(inv) = f.investment.as_mut() {
+        inv.mmf_mode = kansha_core::accounts::MmfMode::Security;
+    }
+    let brk = b.account_with(&f).unwrap();
+    let mut input = InvInput::new(brk, InvAction::ReinvestDividend, date("2026-02-28"));
+    input.amount = Some(m("0.01"));
+    let err = b.invest(&input).unwrap_err();
+    assert!(err.to_string().contains("name the fund"), "{err}");
+
+    // One entered before the rule (as when the account held them as
+    // cash) can still be edited.
+    let mut f = kansha_core::persistence::accounts::get(b.conn(), brk)
+        .unwrap()
+        .fields;
+    if let Some(inv) = f.investment.as_mut() {
+        inv.mmf_mode = kansha_core::accounts::MmfMode::Cash;
+    }
+    b.write(|tx| kansha_core::persistence::accounts::update(tx, brk, &f))
+        .unwrap();
+    let t = b.invest(&input).unwrap();
+    if let Some(inv) = f.investment.as_mut() {
+        inv.mmf_mode = kansha_core::accounts::MmfMode::Security;
+    }
+    b.write(|tx| kansha_core::persistence::accounts::update(tx, brk, &f))
+        .unwrap();
+    let mut memo = input.clone();
+    memo.memo = "money market".into();
+    b.write(|tx| invest::update(tx, t.txn.id, &memo, true))
+        .unwrap();
+}
+
 /// A money market fund stays at $1.00, so an old price is never stale; an
 /// old price of anything else is (PRC-050).
 #[test]
@@ -1886,4 +1924,82 @@ fn register_csv_exports_the_range_as_stored() {
     // Not an investment account: refused.
     let chk = b.account("Checking", AccountType::Checking).unwrap();
     assert!(invest::register_csv(b.conn(), chk, &ytd, date("2026-06-30")).is_err());
+}
+
+/// INV-085 (#56): the holdings file lists each account's open shares
+/// today with their latest price, future-dated buys, sold-out holdings,
+/// and securities never held left out; the account's cash as shares at 1.
+#[test]
+fn holdings_file_for_a_linked_spreadsheet() {
+    let mut b = book();
+    let (brk, vti) = funded(&mut b);
+    let bnd = b.security("Bond Fund", "BND", SecurityType::Etf).unwrap();
+    let idx = b.security("An Index", "IDX", SecurityType::Etf).unwrap();
+    let ira = b
+        .account("Ira, \"Long\"", AccountType::TraditionalIra)
+        .unwrap();
+    let mut fields = accounts::get(b.conn(), ira).unwrap().fields;
+    fields.account_number = "x123".into();
+    b.write(|tx| accounts::update(tx, ira, &fields)).unwrap();
+    b.invest(&buy(brk, vti, "2026-02-01", "10.5", "2000.00"))
+        .unwrap();
+    b.invest(&buy(brk, bnd, "2026-02-02", "4", "400.00"))
+        .unwrap();
+    let mut sell = InvInput::new(brk, InvAction::Sell, date("2026-03-01"));
+    sell.security = Some(bnd);
+    sell.quantity = Some(q("4"));
+    sell.amount = Some(m("410.00"));
+    b.invest(&sell).unwrap();
+    // Dated after today: not held yet.
+    b.invest(&buy(brk, vti, "2026-07-15", "1", "200.00"))
+        .unwrap();
+    let mut add = InvInput::new(ira, InvAction::SharesAdded, date("2026-03-01"));
+    add.security = Some(vti);
+    add.quantity = Some(q("2"));
+    add.amount = Some(m("300.00"));
+    b.invest(&add).unwrap();
+    b.price(vti, date("2026-06-29"), p("210.25")).unwrap();
+    // A price after today is not the latest yet.
+    b.price(vti, date("2026-07-01"), p("220")).unwrap();
+    // Priced, never held: not listed.
+    b.price(idx, date("2026-06-26"), p("5000")).unwrap();
+
+    let holdings = invest::holdings_csv(b.conn(), date("2026-06-30")).unwrap();
+    assert_eq!(
+        holdings,
+        "\"Account\",\"Account number\",\"Ticker\",\"Security\",\"Asset class\",\
+         \"Shares\",\"Price\",\"Price date\"\r\n\
+         \"Brokerage\",,\"VTI\",\"Total Stock Market\",\"US equity\",10.5,210.25,2026-06-29\r\n\
+         \"Brokerage\",,,\"Cash\",\"Cash\",8010.00,1,\r\n\
+         \"Ira, \"\"Long\"\"\",\"x123\",\"VTI\",\"Total Stock Market\",\"US equity\",2,210.25,2026-06-29\r\n"
+    );
+}
+
+/// INV-085: the file is rewritten only when its text changed (shares or
+/// a price); a missing folder is refused.
+#[test]
+fn holdings_file_is_rewritten_only_when_it_changes() {
+    let mut b = book();
+    let (brk, vti) = funded(&mut b);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(invest::HOLDINGS_FILE);
+    let today = date("2026-06-30");
+    let write = |b: &Book| invest::write_holdings(b.conn(), dir.path(), today).unwrap();
+    assert_eq!(write(&b), Some(path.clone()));
+    assert_eq!(write(&b), None, "nothing changed");
+    b.invest(&buy(brk, vti, "2026-02-01", "1", "100.00"))
+        .unwrap();
+    assert_eq!(write(&b), Some(path.clone()), "shares changed");
+    b.price(vti, today, p("101")).unwrap();
+    assert_eq!(write(&b), Some(path.clone()), "price changed");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(",1,101,2026-06-30\r\n"));
+    assert_eq!(
+        std::fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "one file"
+    );
+
+    let gone = dir.path().join("missing");
+    assert!(invest::write_holdings(b.conn(), &gone, today).is_err());
 }

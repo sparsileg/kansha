@@ -397,6 +397,41 @@ pub fn get(conn: &Connection, id: TxnId) -> Result<Txn> {
     repo::get(conn, id)
 }
 
+/// The check number after the highest one used in `account` (#111):
+/// only all-digit numbers count (`ATM`, `DEP` and other text are
+/// skipped), void transactions count, and leading zeros keep their width.
+/// `None` when the account has no check number yet.
+pub fn next_check_number(conn: &Connection, account: AccountId) -> Result<Option<String>> {
+    let nums = repo::check_nums(conn, account)?;
+    Ok(next_number(nums.iter().map(String::as_str)))
+}
+
+/// The highest all-digit value plus one, in decimal text of any length.
+fn next_number<'a>(nums: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    // By value (length, then digits, once leading zeros are off); of
+    // equal values the widest, so its zeros are kept.
+    let key = |n: &'a str| {
+        let v = n.trim_start_matches('0');
+        (v.len(), v, n.len())
+    };
+    let top = nums
+        .into_iter()
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .max_by(|a, b| key(a).cmp(&key(b)))?;
+    let mut digits = top.as_bytes().to_vec();
+    for d in digits.iter_mut().rev() {
+        if *d == b'9' {
+            *d = b'0';
+        } else {
+            *d += 1;
+            return String::from_utf8(digits).ok();
+        }
+    }
+    digits.insert(0, b'1');
+    String::from_utf8(digits).ok()
+}
+
 /// An account's balance from its postings dated on or before `as_of`
 /// (all postings when `None`). Ledger sign: a liability is negative while
 /// money is owed.

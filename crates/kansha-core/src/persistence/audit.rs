@@ -34,6 +34,7 @@ text_enum! {
         PendingEntry = "pending_entry",
         Loan = "loan",
         Budget = "budget",
+        PayeeRule = "payee_rule",
     }
 }
 

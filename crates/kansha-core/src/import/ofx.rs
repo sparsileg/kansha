@@ -76,17 +76,19 @@ pub struct OfxFile {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum Token {
+pub(super) enum Token {
     Open(String),
     Close(String),
     Leaf(String, String),
 }
 
 /// Element names upper-cased; leaf values trimmed with entities decoded.
-fn tokens(text: &str) -> Vec<Token> {
+/// Each with the byte offset of its `<` in `text`.
+pub(super) fn tokens(text: &str) -> Vec<(usize, Token)> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {
+        let at = text.len() - rest.len() + start;
         let after = &rest[start + 1..];
         let Some(end) = after.find('>') else { break };
         let tag = after[..end].trim();
@@ -98,13 +100,13 @@ fn tokens(text: &str) -> Vec<Token> {
             continue;
         }
         if let Some(name) = tag.strip_prefix('/') {
-            out.push(Token::Close(name.trim().to_ascii_uppercase()));
+            out.push((at, Token::Close(name.trim().to_ascii_uppercase())));
         } else {
             let name = tag.trim_end_matches('/').trim().to_ascii_uppercase();
             if value.is_empty() {
-                out.push(Token::Open(name));
+                out.push((at, Token::Open(name)));
             } else {
-                out.push(Token::Leaf(name, entities(value)));
+                out.push((at, Token::Leaf(name, entities(value))));
             }
         }
     }
@@ -154,7 +156,7 @@ fn entities(s: &str) -> String {
 }
 
 /// `YYYYMMDD…`: the day only.
-fn date(s: &str) -> Result<Date, String> {
+pub(super) fn date(s: &str) -> Result<Date, String> {
     let d = s.get(..8).filter(|d| d.bytes().all(|b| b.is_ascii_digit()));
     let d = d.ok_or_else(|| format!("“{s}” is not a date"))?;
     let n = |r: std::ops::Range<usize>| d[r].parse::<u32>().unwrap_or(0);
@@ -211,7 +213,7 @@ pub fn parse(text: &str) -> Result<OfxFile, String> {
     let mut txn: Option<TxnFields> = None;
     let mut bal = (String::new(), String::new());
 
-    for t in tokens(&text[start..]) {
+    for (_, t) in tokens(&text[start..]) {
         match t {
             Token::Open(name) => {
                 match name.as_str() {
@@ -316,6 +318,13 @@ pub fn parse(text: &str) -> Result<OfxFile, String> {
         }
     }
     if file.statements.is_empty() {
+        if text.to_ascii_uppercase().contains("<INVSTMTRS>") {
+            return Err(
+                "the file holds no bank or card statement: it is an investment \
+                        download; use File > Import > Vanguard or Fidelity… instead"
+                    .into(),
+            );
+        }
         return Err("the file holds no bank or card statement".into());
     }
     Ok(file)
@@ -455,6 +464,10 @@ mod tests {
     fn refuses_what_is_not_a_statement() {
         assert!(parse("!Type:Bank\nD1/2/23\n^").is_err());
         assert!(parse("<OFX><SIGNONMSGSRSV1></SIGNONMSGSRSV1></OFX>").is_err());
+        let inv = "<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS></INVSTMTRS>\
+                   </INVSTMTTRNRS></INVSTMTMSGSRSV1></OFX>";
+        let e = parse(inv).err().unwrap_or_default();
+        assert!(e.contains("Vanguard or Fidelity"), "{e}");
     }
 
     #[test]

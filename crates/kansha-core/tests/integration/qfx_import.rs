@@ -1,0 +1,279 @@
+//! Investment downloads in QFX (MIG-208, #109): read into the Vanguard
+//! import's planning, duplicate and rollback code; rows taken kept by
+//! FITID. Made-up broker, account numbers, funds and amounts only.
+
+use kansha_core::accounts::{AccountFields, AccountId, AccountType, MmfMode};
+use kansha_core::date::Clock;
+use kansha_core::import::vanguard::{VanguardFiles, VanguardOptions, VgPreview, VgStatus};
+use kansha_core::import::{Staged, rollback};
+use kansha_core::invest::{InvAction, InvInput};
+use kansha_core::ledger::Target;
+use kansha_core::persistence::invest as repo;
+use kansha_core::securities::SecurityType;
+use kansha_core::testkit::Book;
+use kansha_core::{Money, Quantity};
+
+use crate::fixture::date;
+
+const ACCT: &str = "11112222";
+
+fn m(s: &str) -> Money {
+    s.parse().unwrap()
+}
+fn q(s: &str) -> Quantity {
+    s.parse().unwrap()
+}
+
+const SECS: &str = "<MFINFO><SECINFO><SECID><UNIQUEID>FUNDA<UNIQUEIDTYPE>CUSIP</SECID>\
+    <SECNAME>EXAMPLE FUND A<TICKER>EXAAX</SECINFO></MFINFO>\
+    <MFINFO><SECINFO><SECID><UNIQUEID>SETTLE<UNIQUEIDTYPE>CUSIP</SECID>\
+    <SECNAME>FEDERAL MONEY MARKET<TICKER>VMFXX</SECINFO></MFINFO>";
+
+fn qfx(body: &[String]) -> String {
+    format!(
+        "OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\n\r\n<OFX>\r\n<INVSTMTMSGSRSV1>\
+         <INVSTMTTRNRS><INVSTMTRS><DTASOF>20260320<CURDEF>USD\r\n\
+         <INVACCTFROM><BROKERID>broker.example<ACCTID>{ACCT}</INVACCTFROM>\r\n<INVTRANLIST>\r\n{}\
+         </INVTRANLIST>\r\n</INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1>\r\n\
+         <SECLISTMSGSRSV1><SECLIST>{SECS}</SECLIST></SECLISTMSGSRSV1></OFX>\r\n",
+        body.concat()
+    )
+}
+
+fn trade(
+    kind: &str,
+    fitid: &str,
+    day: &str,
+    sec: &str,
+    units: &str,
+    price: &str,
+    total: &str,
+) -> String {
+    let inner = if kind.starts_with("BUY") {
+        "INVBUY"
+    } else {
+        "INVSELL"
+    };
+    format!(
+        "<{kind}><{inner}><INVTRAN><FITID>{fitid}<DTTRADE>202603{day}<DTSETTLE>202603{day}</INVTRAN>\
+         <SECID><UNIQUEID>{sec}<UNIQUEIDTYPE>CUSIP</SECID><UNITS>{units}<UNITPRICE>{price}\
+         <TOTAL>{total}</{inner}></{kind}>\r\n"
+    )
+}
+
+fn reinvest(fitid: &str, day: &str, sec: &str, units: &str, price: &str, total: &str) -> String {
+    format!(
+        "<REINVEST><INVTRAN><FITID>{fitid}<DTTRADE>202603{day}</INVTRAN>\
+         <SECID><UNIQUEID>{sec}<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV\
+         <TOTAL>-{total}<UNITS>{units}<UNITPRICE>{price}</REINVEST>\r\n"
+    )
+}
+
+fn deposit(fitid: &str, day: &str, amount: &str) -> String {
+    format!(
+        "<INVBANKTRAN><STMTTRN><TRNTYPE>CREDIT<DTPOSTED>202603{day}<TRNAMT>{amount}\
+         <FITID>{fitid}<NAME>Deposit</STMTTRN><SUBACCTFUND>CASH</INVBANKTRAN>\r\n"
+    )
+}
+
+/// A deposit swept into the settlement fund; a purchase paid from it;
+/// a reinvested dividend; the settlement fund's own dividend.
+fn march() -> Vec<String> {
+    vec![
+        deposit("D1", "02", "1000.00"),
+        trade("BUYMF", "W1", "02", "SETTLE", "1000", "1", "-1000.00"),
+        trade("BUYMF", "B1", "05", "FUNDA", "10", "50", "-500.00"),
+        trade("SELLMF", "W2", "05", "SETTLE", "-500", "1", "500.00"),
+        reinvest("R1", "10", "FUNDA", "0.5", "50", "25.00"),
+        reinvest("R2", "16", "SETTLE", "1.23", "1", "1.23"),
+    ]
+}
+
+fn files(name: &str, body: &[String]) -> VanguardFiles {
+    VanguardFiles::new(vec![Staged::new(name, qfx(body).into_bytes())]).unwrap()
+}
+
+/// A brokerage account with 10,000.00 cash, the settlement fund held as
+/// cash, money coming from checking.
+fn setup() -> (Book, AccountId, VanguardOptions) {
+    let mut b = Book::new(date("2026-03-20")).unwrap();
+    let opening = b.find_category("Opening Balance").unwrap().unwrap();
+    let checking = b.account("Checking", AccountType::Checking).unwrap();
+    let mut fields = AccountFields::new("Brokerage", AccountType::Brokerage);
+    fields.account_number = ACCT.into();
+    if let Some(i) = fields.investment.as_mut() {
+        i.mmf_mode = MmfMode::Cash;
+    }
+    let a = b.account_with(&fields).unwrap();
+    let mut c = InvInput::new(a, InvAction::CashIn, date("2026-01-02"));
+    c.amount = Some(m("10000.00"));
+    c.counterpart = Some(Target::Category(opening));
+    b.invest(&c).unwrap();
+    b.security("Example Fund A", "EXAAX", SecurityType::MutualFund)
+        .unwrap();
+    let mut o = VanguardOptions::default();
+    o.start_dates.insert(ACCT.into(), None);
+    o.sources.insert(ACCT.into(), Target::Account(checking));
+    (b, a, o)
+}
+
+fn preview(b: &Book, f: &VanguardFiles, o: &VanguardOptions) -> VgPreview {
+    f.preview(b.conn(), b.clock().today(), o).unwrap()
+}
+
+fn cash(b: &Book, a: AccountId) -> Money {
+    let c = repo::cash_account(b.conn(), a).unwrap();
+    repo::cash_balance(b.conn(), c, None).unwrap()
+}
+
+fn fitids(b: &Book) -> i64 {
+    b.conn()
+        .query_row("SELECT count(*) FROM import_fitid", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_qfx_download_imports_and_a_second_download_leaves_out_its_fitids() {
+    let (mut b, a, o) = setup();
+    let f = files("march.qfx", &march());
+    let pv = preview(&b, &f, &o);
+    assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+    let rows: Vec<(&str, &str, VgStatus)> = pv
+        .rows
+        .iter()
+        .map(|r| (r.action.as_str(), r.vanguard.as_str(), r.status))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("Cash in", "Funds received", VgStatus::New),
+            ("", "Sweep in", VgStatus::LeftOut),
+            ("Buy", "Buy", VgStatus::New),
+            ("", "Sweep out", VgStatus::LeftOut),
+            ("Reinvest div", "Dividend + Reinvestment", VgStatus::New),
+            ("Dividend", "Dividend", VgStatus::New),
+            ("", "Reinvestment", VgStatus::LeftOut),
+        ]
+    );
+    let clock = *b.clock();
+    let r = f.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    assert_eq!(r.transactions, 4);
+    // 10,000 + 1,000 deposited − 500 bought + 1.23 money market dividend.
+    assert_eq!(cash(&b, a), m("10501.23"));
+    let batch = r.batch.unwrap();
+    let format: String = b
+        .conn()
+        .query_row(
+            "SELECT format FROM import_batch WHERE id = ?1",
+            [batch],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(format, "qfx");
+    // Deposit, buy, the reinvestment's two rows, the dividend.
+    assert_eq!(fitids(&b), 5);
+
+    // A later download of overlapping days: the buy re-dated beyond the
+    // register's window is still left out by its FITID; a new row is
+    // taken.
+    let mut later = march();
+    later[2] = trade("BUYMF", "B1", "19", "FUNDA", "10", "50", "-500.00");
+    later[3] = trade("SELLMF", "W2", "19", "SETTLE", "-500", "1", "500.00");
+    later.push(reinvest("R3", "19", "FUNDA", "0.2", "50", "10.00"));
+    let f2 = files("later.qfx", &later);
+    let pv = preview(&b, &f2, &o);
+    assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+    assert_eq!(pv.transactions, 1);
+    let buy = pv.rows.iter().find(|r| r.vanguard == "Buy").unwrap();
+    assert_eq!(buy.status, VgStatus::Duplicate);
+    assert!(buy.note.contains("FITID"), "{}", buy.note);
+    assert!(buy.matched.is_some());
+    let r2 = f2.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r2.committed, "{:?}", r2.errors);
+    assert_eq!(r2.transactions, 1);
+    assert_eq!(fitids(&b), 7);
+
+    // Rolled back newest first: its FITIDs go with it.
+    rollback(b.db_mut(), &clock, r2.batch.unwrap()).unwrap();
+    assert_eq!(fitids(&b), 5);
+    rollback(b.db_mut(), &clock, batch).unwrap();
+    assert_eq!(fitids(&b), 0);
+    assert_eq!(cash(&b, a), m("10000.00"));
+}
+
+#[test]
+fn a_row_whose_transaction_was_deleted_stays_out_and_says_so() {
+    let (mut b, _, o) = setup();
+    let f = files("march.qfx", &march());
+    let clock = *b.clock();
+    assert!(
+        f.run(b.db_mut(), &clock, &o, false, None)
+            .unwrap()
+            .committed
+    );
+    let buy = |b: &Book| {
+        preview(b, &f, &o)
+            .rows
+            .into_iter()
+            .find(|r| r.vanguard == "Buy")
+            .unwrap()
+    };
+    let id = buy(&b).matched.unwrap();
+    b.write(|tx| kansha_core::invest::delete(tx, id, false))
+        .unwrap();
+    let row = buy(&b);
+    assert_eq!(row.status, VgStatus::Duplicate);
+    assert_eq!(row.matched, None);
+    assert_eq!(row.note, "imported before, since deleted");
+    assert_eq!(preview(&b, &f, &o).transactions, 0);
+}
+
+#[test]
+fn a_row_already_in_the_register_is_taken_and_a_near_match_left_undecided_is_not() {
+    let (mut b, a, o) = setup();
+    let exa = kansha_core::persistence::securities::find_by_ticker(b.conn(), "EXAAX")
+        .unwrap()
+        .unwrap()
+        .id;
+    // Typed by hand: the buy exactly, a second buy with other shares.
+    for (day, shares) in [("2026-03-05", "10"), ("2026-03-12", "7")] {
+        let mut i = InvInput::new(a, InvAction::Buy, date(day));
+        i.security = Some(exa);
+        i.quantity = Some(q(shares));
+        i.amount = Some(m("500.00"));
+        b.invest(&i).unwrap();
+    }
+    let f = files(
+        "march.qfx",
+        &[
+            trade("BUYMF", "B1", "05", "FUNDA", "10", "50", "-500.00"),
+            trade("BUYMF", "B2", "12", "FUNDA", "8", "62.5", "-500.00"),
+        ],
+    );
+    let pv = preview(&b, &f, &o);
+    let st: Vec<VgStatus> = pv.rows.iter().map(|r| r.status).collect();
+    assert_eq!(st, vec![VgStatus::Duplicate, VgStatus::Near]);
+    let clock = *b.clock();
+    let r = f.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    assert_eq!(r.transactions, 0);
+    let kept: Vec<String> = {
+        let mut s = b.conn().prepare("SELECT fitid FROM import_fitid").unwrap();
+        s.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(kept, vec!["B1".to_string()]);
+}
+
+#[test]
+fn a_card_download_is_refused_with_a_reason() {
+    let card = "OFXHEADER:100\n\n<OFX><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS>\
+        <CURDEF>USD</CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>";
+    let e = VanguardFiles::new(vec![Staged::new("card.qfx", card.as_bytes().to_vec())])
+        .err()
+        .unwrap();
+    assert!(e.to_string().contains("no investment statement"), "{e}");
+}

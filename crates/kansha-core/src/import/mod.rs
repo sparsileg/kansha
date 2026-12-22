@@ -15,6 +15,7 @@
 pub mod bank;
 mod commit;
 pub mod ofx;
+pub mod ofx_invest;
 mod plan;
 pub mod qif;
 pub mod tax_codes;

@@ -80,6 +80,8 @@
 
   const listId = `payees-${Math.random().toString(36).slice(2)}`;
   const isSplit = $derived(d.category === SPLIT);
+  /** `n` in Num fills the next check number, in checking only (#111). */
+  const isChecking = $derived(listsState.accountById.get(account)?.account_type === "checking");
   /** Kind for a category typed here that does not exist yet. */
   const newKind = $derived(d.deposit.trim() ? "income" : "expense");
   /** The scheduled occurrence this new entry will record as entered. */
@@ -596,6 +598,24 @@
     return notes.length === 0 || (await confirmState.ask(notes.join(" ")));
   }
 
+  /** `n` or `N` alone in Num becomes the account's next check number
+   * (#111); with no number yet the cell is emptied, with a note, and
+   * this answers false so a save stops for the number to be typed. */
+  async function fillCheckNumber(): Promise<boolean> {
+    if (!isChecking || !/^[nN]$/.test(d.check_num.trim())) return true;
+    let next: string | null;
+    try {
+      next = await call(commands.nextCheckNumber(account));
+    } catch {
+      return true; // the n stays; it can be typed over
+    }
+    if (!/^[nN]$/.test(d.check_num.trim())) return true; // typed over meanwhile
+    d.check_num = next ?? "";
+    if (next !== null) return true;
+    status = "No check number yet: type the first one.";
+    return false;
+  }
+
   async function save(e?: Event) {
     e?.preventDefault();
     if (busy) return; // Enter again (on a select) while saving
@@ -620,6 +640,7 @@
     busy = true;
     try {
       if (!(await settleSums())) return;
+      if (!(await fillCheckNumber())) return;
       const built = buildEntry($state.snapshot(d) as Draft, account, listsState.today, labels);
       if (!built.ok) {
         error = built.error;
@@ -729,7 +750,12 @@
   {#if isSplit && !registerState.descending}{@render splitPanel()}{/if}
   <div class="cells">
     <input class="c-date" aria-label="Date" placeholder="Date" bind:this={dateInput} bind:value={d.date} onkeydown={onDateKey} onblur={() => (d.date = completeDate(d.date.trim(), listsState.today))} />
-    <input class="c-num" aria-label="Num" placeholder="Num" bind:value={d.check_num} />
+    <input class="c-num" aria-label="Num" placeholder="Num" bind:value={d.check_num}
+      oninput={(e) => {
+        // n or N alone becomes the next check number at once (REG-145).
+        d.check_num = e.currentTarget.value;
+        void fillCheckNumber();
+      }} />
     <input class="c-payee" aria-label="Payee" placeholder="Payee" list={listId} autocomplete="off" bind:value={d.payee} oninput={onPayeeInput} onchange={onPayeeChange} onkeydown={onPayeeKey} />
     <datalist id={listId}>{#each suggestions as p (p.id)}<option value={p.name}></option>{/each}</datalist>
     <input class="c-pay num" aria-label={labels.out} placeholder={labels.out} inputmode="decimal" value={d.payment} onbeforeinput={sumKey(() => settleAmount("payment"))} oninput={amountField("payment")} onblur={() => void settleAmount("payment")} />
