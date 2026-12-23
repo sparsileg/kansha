@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Help > About Kansha: what it is, its versions, where to write.
+  // Help > About Kansha: what it is, its versions, where to write, the
+  // disclaimer, and the license.
   import { onMount } from "svelte";
   import { loadVersions } from "../versions";
   import { dialogState } from "../state/dialogs.svelte";
@@ -41,12 +42,28 @@
       investment accounts, with lots and cost basis, scheduled transactions, reports, and tax summaries. Your book is a single
       encrypted file that you control: no cloud, no subscription, no telemetry.
     </p>
+    <h3>Feedback and suggestions</h3>
+    <p>I welcome your feedback and suggestions. Please email me at <span class="email">feedback@astryx.tools</span>.</p>
+    <h3>Disclaimer and warning</h3>
+    <p>
+      Kansha stores all data on your own computer, in one encrypted file called your book. Your passphrase can't be recovered:
+      without it, nobody can open the book or its backups.
+    </p>
+    <p>
+      Kansha helps you keep records. It does not give tax, investment, or legal advice. Check its figures against your
+      statements and tax forms before you rely on them.
+    </p>
+    <p>
+      This software is provided as-is, without warranty of any kind, express or implied. The developer assumes no
+      responsibility for data loss, damages, or any other liability arising from the use of this software or software failure.
+      Back up your data regularly, and keep a copy on another drive.
+    </p>
+    <h3>License</h3>
     <p class="license">
-      © 2026 sparsile. MIT License.
+      Kansha is released under the MIT License. © 2026 sparsile.
       <button type="button" class="link" aria-expanded={showLicense} onclick={() => (showLicense = !showLicense)}>License</button>
     </p>
     {#if showLicense}<pre class="license-text">{licenseText}</pre>{/if}
-    <p class="contact">Suggestions or bug reports: <span class="email">feedback@astryx.tools</span></p>
     <p class="actions"><button type="button" onclick={close}>Close</button></p>
   </div>
 </Modal>
@@ -96,6 +113,13 @@
     margin: 0;
     font-variant-numeric: tabular-nums;
   }
+  h3 {
+    margin: 1rem 0 0.25rem;
+    font-size: var(--fs-ui);
+  }
+  h3 + p {
+    margin-top: 0;
+  }
   .license {
     margin-bottom: 0.5rem;
   }
@@ -116,17 +140,17 @@
     font-size: var(--fs-small);
     white-space: pre-wrap;
   }
-  .contact {
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--line-soft);
-    border-radius: 4px;
-  }
   .email {
     font-family: monospace;
     user-select: all;
   }
+  /* The text scrolls under it when the window is small. */
   .actions {
+    position: sticky;
+    bottom: -3px;
     margin-bottom: 0;
+    padding: 0.5rem 0 3px;
+    background: var(--popup-bg);
     text-align: right;
   }
 </style>

@@ -37,9 +37,18 @@ describe("Help > About Kansha", () => {
     expect(email.closest("a")).toBeNull();
   });
 
+  it("has feedback, disclaimer and license sections", () => {
+    render(AboutModal);
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Feedback and suggestions", "Disclaimer and warning", "License"]);
+    expect(screen.getByText(/passphrase can't be recovered/)).toBeTruthy();
+    expect(screen.getByText(/does not give tax, investment, or legal advice/)).toBeTruthy();
+    expect(screen.getByText(/without warranty of any kind.*Back up your data regularly/)).toBeTruthy();
+  });
+
   it("shows the copyright and license, and the full text on request", async () => {
     render(AboutModal);
-    expect(screen.getByText(/© 2026 sparsile\. MIT License\./)).toBeTruthy();
+    expect(screen.getByText(/released under the MIT License\. © 2026 sparsile\./)).toBeTruthy();
     expect(screen.queryByText(/Permission is hereby granted/)).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "License" }));
     expect(screen.getByText(/Permission is hereby granted/)).toBeTruthy();
