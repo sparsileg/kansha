@@ -32,6 +32,8 @@
   .bar {
     position: relative;
     height: 1.2em;
+    /* A length, so smaller text inside is still centered. */
+    line-height: 1.2em;
   }
   .bar i {
     position: absolute;
@@ -42,8 +44,7 @@
   }
   .bar .none {
     display: block;
-    font-size: 0.9em;
-    line-height: calc(1.2em / 0.9);
+    font-size: var(--fs-small);
     white-space: nowrap;
   }
   .bar .left {

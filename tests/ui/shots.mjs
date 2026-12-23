@@ -3,10 +3,11 @@
 // User's Guide) and walkthrough-shots.mjs (the astryx.tools walkthrough).
 import { PASSPHRASE } from './kansha-run.mjs';
 
-/** Opens `item` from the menu bar's `menu`. */
-export async function menu(p, name, item) {
+/** Opens an item from the menu bar's menu `name`; more than one in
+ * `items` goes through submenus. */
+export async function menu(p, name, ...items) {
     await p.getByRole('menuitem', { name, exact: true }).or(p.getByRole('button', { name, exact: true })).first().click({ timeout: 5000 });
-    await p.locator('[role=menu]').getByText(item, { exact: true }).first().click({ timeout: 5000 });
+    for (const item of items) await p.locator('[role=menu]').getByText(item, { exact: true }).first().click({ timeout: 5000 });
     await p.waitForTimeout(600);
 }
 
@@ -160,14 +161,14 @@ async function vanguardFile(run) {
     return file;
 }
 
-/** Opens File > Import Vanguard or Fidelity… on the made-up download, money source set. */
+/** Opens File > Import > Vanguard or Fidelity… on the made-up download, money source set. */
 async function vanguardPreview(p, run) {
     const file = await vanguardFile(run);
     // Again, so the account just made is in the lists.
     await run.open();
     await closeDue(p);
     await pick(p, 'pick_vanguard_files', [file]);
-    await menu(p, 'File', 'Import Vanguard or Fidelity…');
+    await menu(p, 'File', 'Import', 'Vanguard or Fidelity…');
     await p.getByRole('button', { name: 'Choose files…' }).click();
     await p.waitForTimeout(1500);
     await dialog(p).getByLabel('Money source for 90005555').selectOption({ label: 'Checking' });
@@ -308,7 +309,8 @@ export const SHOTS = {
         if (report.refused.length) throw new Error(JSON.stringify(report.refused));
         await menu(p, 'File', 'Review Entries…');
         await p.waitForTimeout(800);
-        return dialog(p);
+        // A window in the dock now, not a dialog.
+        return p.locator('section.window');
     },
     'reconcile-session': async p => {
         await menu(p, 'Tools', 'Reconcile');
@@ -399,7 +401,7 @@ export const SHOTS = {
     },
     'import-preview': async p => {
         await pick(p, 'pick_import_file', `${process.cwd()}/crates/kansha-core/tests/fixtures/qif/whole.qif`);
-        await menu(p, 'File', 'Import QIF…');
+        await menu(p, 'File', 'Import', 'QIF…');
         await p.getByRole('button', { name: 'Choose QIF file…' }).click();
         await p.waitForTimeout(1500);
         return dialog(p);
