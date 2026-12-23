@@ -1,5 +1,10 @@
 # Kansha — Release Checklist
 
+`/release` in Claude Code does the routine part: software updates,
+guide, version, the complete suite (`just test-all`), commits, issues,
+push, tag, GitHub build, and the `.deb`. It leaves out coverage and
+the MSRV check (§3), and what needs Stan: §4, §6, §8, and Publish.
+
 Work through this list before a build is installed over the
 production book or tagged as a version (spec §21). Copy it into the
 release notes and tick each step. A step that is skipped says why.

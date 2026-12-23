@@ -47,6 +47,23 @@ release-check BASE="":
 release-check BASE="":
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-check.ps1 {{BASE}}
 
+# The complete suite, for a release: check, bindings, perf, guide, ui-check; PASS/FAIL summary
+[unix]
+test-all:
+    scripts/test-all.sh
+
+# Software with a newer stable release: npm packages, our crates, Rust; changes nothing
+[unix]
+outdated:
+    scripts/outdated.py
+
+# Download release V's Kubuntu .deb from GitHub (drafts too) into DIR, e.g. `just deb 0.9.1`
+[unix]
+deb V DIR=(home_directory() / "Downloads"):
+    gh release download "v{{V}}" --pattern Kansha_amd64.deb --output "{{DIR}}/Kansha_{{V}}_amd64.deb"
+    test "$(dpkg-deb -f "{{DIR}}/Kansha_{{V}}_amd64.deb" Version)" = "{{V}}"
+    @echo "{{DIR}}/Kansha_{{V}}_amd64.deb"
+
 # Set the app version in all the places it is written, e.g. `just version 0.9.1`
 [unix]
 version V:
@@ -171,3 +188,17 @@ ui-guide-shots *ids:
 ui-walkthrough-shots OUT="target/walkthrough" *ids:
     cargo build -p kansha
     PLAYWRIGHT_DIR=$HOME/.local/share/astryx-playwright node tests/ui/walkthrough-shots.mjs {{OUT}} {{ids}}
+
+# Run every UI script (guide and walkthrough screens) into target/ui-check; guide/images is untouched
+[unix]
+ui-check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    export PLAYWRIGHT_DIR=$HOME/.local/share/astryx-playwright
+    cargo build -p kansha || exit 1
+    SHOT_DIR=target/ui-check/guide node tests/ui/guide-shots.mjs & guide=$!
+    KANSHA_UI_RUN=2 node tests/ui/walkthrough-shots.mjs target/ui-check/walkthrough & walk=$!
+    failed=0
+    wait $guide || failed=1
+    wait $walk || failed=1
+    exit $failed

@@ -38,7 +38,8 @@ Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
     3. then the commit.
   - Say in each reply which tests ran and that the full run is
     pending.
-- Do not commit or push. Stan commits in GitKraken.
+- Do not commit or push. Stan commits in GitKraken. Exception: when
+  Stan types `/release` (`.claude/skills/release/SKILL.md`).
 - End each piece of work with a commit message in two separate fenced
   blocks: (1) imperative summary ≤72 chars; (2) body wrapped at 72,
   citing requirement IDs.

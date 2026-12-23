@@ -177,15 +177,21 @@ async function vanguardPreview(p, run) {
 }
 
 /**
- * Dialogs that open by themselves at load (Due and overdue, Review
- * entries) would cover the shot: close them.
+ * What opens by itself at load would cover the shot, or leave a label in
+ * the dock: close the Due and overdue dialog and any window (Review
+ * entries).
  */
 export async function closeDue(p) {
     for (let i = 0; i < 3; i++) {
         const open = p.locator('[role=dialog]');
-        if (!(await open.count())) return;
+        if (!(await open.count())) break;
         const d = open.last();
         await d.getByRole('button', { name: /^(×|Later|Close)$/ }).first().click();
+        await p.waitForTimeout(300);
+    }
+    const docked = p.locator('nav.dock button.x');
+    for (let i = 0; i < 5 && await docked.count(); i++) {
+        await docked.first().click();
         await p.waitForTimeout(300);
     }
 }

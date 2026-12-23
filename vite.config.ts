@@ -9,6 +9,8 @@ export default defineConfig(async () => ({
   plugins: [svelte(), svelteTesting()],
   // Prevent Vite from clearing the terminal so Rust build errors stay visible.
   clearScreen: false,
+  // A second UI script run beside the first needs its own (tests/ui).
+  cacheDir: process.env.KANSHA_VITE_CACHE,
   server: {
     port: 1420,
     strictPort: true,

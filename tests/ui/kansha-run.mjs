@@ -6,7 +6,7 @@
 // PLAYWRIGHT_DIR (the Astryx install, ~/.local/share/astryx-playwright).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +17,11 @@ const { chromium } = require('playwright');
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 // Not 1420: `just dev` serves there.
-const VITE_PORT = 1443;
-const BRIDGE_PORT = 1444;
+// KANSHA_UI_RUN=2 has its own ports, book and Vite cache, so it can go on
+// beside a normal run (`just ui-check`).
+const SECOND = process.env.KANSHA_UI_RUN === '2';
+const VITE_PORT = SECOND ? 1445 : 1443;
+const BRIDGE_PORT = VITE_PORT + 1;
 export const PASSPHRASE = 'screenshot-run';
 // "Today" for every run: shots stay the same from run to run.
 export const TODAY = '2026-10-24';
@@ -44,14 +47,19 @@ export async function start({ width = 1440, height = 900, theme = 'light', today
     if (await up(`http://127.0.0.1:${BRIDGE_PORT}`)) throw new Error(`port ${BRIDGE_PORT} is in use`);
 
     // A fixed name: the backup folder shows in some shots. One run at a
-    // time (the ports above make sure).
-    const dir = join(tmpdir(), 'kansha-screenshots');
+    // time in it (the ports above make sure).
+    const dir = join(tmpdir(), SECOND ? 'kansha-screenshots-2' : 'kansha-screenshots');
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(join(dir, 'Backups'), { recursive: true });
+    // Its own configuration folder, with a made-up Downloads folder: the
+    // setup screen shows that path.
+    mkdirSync(join(dir, 'config'));
+    writeFileSync(join(dir, 'config', 'user-dirs.dirs'), 'XDG_DOWNLOAD_DIR="/home/me/Downloads"\n');
     const children = [];
 
     const vite = spawn('npx', ['vite', '--port', String(VITE_PORT), '--strictPort'],
-        { cwd: ROOT, stdio: 'ignore', detached: true });
+        { cwd: ROOT, stdio: 'ignore', detached: true,
+          env: SECOND ? { ...process.env, KANSHA_VITE_CACHE: 'node_modules/.vite-2' } : process.env });
     children.push(vite);
 
     let bridge = null;
@@ -61,7 +69,7 @@ export async function start({ width = 1440, height = 900, theme = 'light', today
         bridge = null;
         app = spawn(join(ROOT, 'target', 'debug', 'kansha'), [], {
             cwd: ROOT,
-            env: { ...process.env, KANSHA_DB: join(dir, 'Household.db'), KANSHA_BRIDGE: String(BRIDGE_PORT), KANSHA_TODAY: today },
+            env: { ...process.env, XDG_CONFIG_HOME: join(dir, 'config'), KANSHA_DB: join(dir, 'Household.db'), KANSHA_BRIDGE: String(BRIDGE_PORT), KANSHA_TODAY: today },
             stdio: ['ignore', 'pipe', 'inherit'],
             detached: true,
         });
