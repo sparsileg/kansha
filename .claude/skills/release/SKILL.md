@@ -35,6 +35,10 @@ anything that takes minutes in the background.
 - `just outdated`. Take every update marked "in range" (`npm update`,
   `cargo update`), so that step 5 tests it. `@tauri-apps/api` and the `tauri`
   crate must have the same major and minor version.
+- The pins on `webview2-com`, `windows-core`, `webkit2gtk` and `gtk` follow the
+  versions Tauri's `wry` uses. After an update each must be in `Cargo.lock`
+  once; if one is there twice, move its pin. Linux tests don't show this: the
+  Windows build fails.
 - Something marked "held" is a pin or a new major version: don't change it
   unasked. List what is held and ask once whether to update it now or release
   without it. Don't ask again about one Stan has already decided to hold.
