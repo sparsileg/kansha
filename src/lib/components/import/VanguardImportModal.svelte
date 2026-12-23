@@ -556,7 +556,13 @@
                       {what}
                     </label>
                   {/if}
-                  {#if !h.small && !h.adjusted}<small>Probably a missing transaction: look for it first.</small>{/if}
+                  {#if h.adjusted}
+                    <!-- Brought to the file's shares: nothing to look for. -->
+                  {:else if h.unposted.length}
+                    <small>
+                      The file's balance probably doesn't include {h.unposted.map((u) => `${u.action} ${displayDate(u.date)}`).join(", ")} yet: leave it unticked.
+                    </small>
+                  {:else if !h.small}<small>Probably a missing transaction: look for it first.</small>{/if}
                 {:else if h.differs}
                   <small>Cannot adjust: {h.price ? "no such security in Kansha" : "no price in the file"}.</small>
                 {/if}

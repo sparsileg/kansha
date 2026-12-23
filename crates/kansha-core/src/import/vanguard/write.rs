@@ -11,10 +11,10 @@ use super::parse::Parsed;
 use super::plan::{self, Event, Kind, Plan};
 use super::{
     ShareOutChoice, VanguardOptions, VgCashCheck, VgHoldingCheck, VgLotsToChoose, VgResult,
-    VgStatus,
+    VgStatus, VgUnposted,
 };
 use crate::accounts::LotMethod;
-use crate::date::Clock;
+use crate::date::{Clock, Date};
 use crate::error::{Error, Result};
 use crate::import::{ImportNote, SecurityChoice};
 use crate::invest::{self, InvAction, InvInput};
@@ -426,6 +426,11 @@ fn check_holdings(
                 (true, Some(_)) if price.is_some() => Some(InvAction::SharesAdded),
                 _ => None,
             };
+            let unposted = if differs {
+                unposted(plan, &a.number, n, security, b - f, today)
+            } else {
+                Vec::new()
+            };
             let check = VgHoldingCheck {
                 account: id,
                 number: a.number.clone(),
@@ -434,7 +439,8 @@ fn check_holdings(
                 book: Quantity::from_raw(b),
                 differs,
                 price,
-                small: (f - b).abs() < 1_000_000,
+                small: differs && (f - b).abs() < ROUNDING && unposted.is_empty(),
+                unposted,
                 adjust_action: action.map(|x| x.label().to_string()).unwrap_or_default(),
                 adjust_quantity: Quantity::from_raw((f - b).abs()),
                 adjusted: false,
@@ -496,6 +502,62 @@ fn check_holdings(
     }
     Ok(())
 }
+
+/// The file's newest transactions of a fund that add up to `gap` (book
+/// less file, raw): a broker can list a transaction before its balance
+/// includes it. One on its own, or every one from some day on; only
+/// those of the last days, as an older one is in the balance by now.
+fn unposted(
+    plan: &Plan,
+    number: &str,
+    ticker: &str,
+    security: Option<SecurityId>,
+    gap: i64,
+    today: Date,
+) -> Vec<VgUnposted> {
+    let same = |q: i64| (q - gap).abs() < 1_000;
+    let mut recent: Vec<&Event> = plan
+        .events
+        .iter()
+        .filter(|e| {
+            // In the book after the import, entered now or before.
+            (e.writes() || matches!(e.status, VgStatus::Duplicate | VgStatus::Paired))
+                && plan.accounts[e.acct].number == number
+                && e.shares() != 0
+                && plan::days(e.date, today) <= plan::WINDOW
+                && e.sec.map(|s| &plan.securities[s]).is_some_and(|s| {
+                    s.ticker == ticker
+                        || (security.is_some() && s.existing.as_ref().map(|x| x.id) == security)
+                })
+        })
+        .collect();
+    recent.sort_by_key(|e| std::cmp::Reverse(e.date));
+    let mut found: Vec<&Event> = Vec::new();
+    if let Some(e) = recent.iter().find(|e| same(e.shares())) {
+        found.push(e);
+    } else {
+        let mut sum = 0;
+        for (i, e) in recent.iter().enumerate() {
+            sum += e.shares();
+            let day_ends = recent.get(i + 1).is_none_or(|next| next.date != e.date);
+            if day_ends && same(sum) {
+                found = recent[..=i].to_vec();
+                break;
+            }
+        }
+    }
+    found
+        .into_iter()
+        .rev()
+        .map(|e| VgUnposted {
+            date: e.date,
+            action: e.label(),
+        })
+        .collect()
+}
+
+/// A gap under 0.01 share (raw) is rounding, likely (MIG-205).
+const ROUNDING: i64 = 10_000;
 
 /// The memo of a share adjustment to the holdings part (MIG-205).
 const ADJUST_MEMO: &str = "Match Vanguard holdings";

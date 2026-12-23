@@ -14,6 +14,9 @@ export interface Win {
   kind: string;
   /** Its name, read live (a report's title and dates). */
   label: () => string;
+  /** Its name in the dock, if different: what tells it apart comes first,
+   * as the dock cuts the end. */
+  dock?: () => string;
 }
 
 /** What a kind of window does when closed. */
@@ -39,6 +42,9 @@ class WindowState {
   wins = $state<Win[]>([]);
   #hooks = new Map<string, WinHooks>();
   #closed = new Map<number, Closed>();
+  /** The window each detail window was opened from (a report's figure
+   * clicked). Kept after closing: the way back passes through it. */
+  #from = new Map<number, number>();
   #next = 1;
 
   register(kind: string, hooks: WinHooks): void {
@@ -46,9 +52,9 @@ class WindowState {
   }
 
   /** A new window, not yet shown. */
-  add(kind: string, label: () => string): number {
+  add(kind: string, label: () => string, dock?: () => string): number {
     const id = this.#next++;
-    this.wins = [...this.wins, { id, kind, label }];
+    this.wins = [...this.wins, { id, kind, label, dock }];
     return id;
   }
 
@@ -74,25 +80,52 @@ class WindowState {
     return id;
   }
 
+  /** `id` shows the detail behind window `from`: closing it goes back
+   * there. */
+  setFrom(id: number, from: number): void {
+    this.#from.set(id, from);
+  }
+
+  /** The nearest window still open that `id` was opened from. */
+  #opener(id: number): number | null {
+    let from = this.#from.get(id);
+    while (from !== undefined && !this.get(from)) from = this.#from.get(from);
+    return from ?? null;
+  }
+
   /** Bring a window to the top. */
   show(id: number): void {
     viewState.navigate("window", { window: id });
   }
 
-  /** Put the showing window back in the dock: the view under it shows. */
+  /** Put the showing window back in the dock: the view under it shows,
+   * or the window it was just opened from. */
   minimize(): void {
-    if (this.shown === null) return;
+    const id = this.shown;
+    if (id === null) return;
+    const from = this.#opener(id);
+    const before = viewState.peek(-1);
+    if (from !== null && before?.view === "window" && before.params.window === from) this.show(from);
+    else this.#showBase();
+  }
+
+  #showBase(): void {
     const base = viewState.base;
     viewState.navigate(base.view, base.params);
   }
 
-  /** Close a window, unless its kind says not to (returns false). */
+  /** Close a window, unless its kind says not to (returns false). The
+   * window it was opened from shows next, else the view under it. */
   async close(id: number): Promise<boolean> {
     const win = this.get(id);
     if (!win) return true;
     const hooks = this.#hooks.get(win.kind);
     if (hooks?.beforeClose && !(await hooks.beforeClose(id))) return false;
-    if (this.shown === id) this.minimize();
+    if (this.shown === id) {
+      const from = this.#opener(id);
+      if (from !== null) this.show(from);
+      else this.#showBase();
+    }
     this.#closed.set(id, { kind: win.kind, label: win.label(), kept: hooks?.keep?.(id) });
     this.wins = this.wins.filter((w) => w.id !== id);
     hooks?.closed?.(id);
@@ -113,6 +146,11 @@ class WindowState {
       : (this.wins.find((w) => w.kind === c.kind)?.id ?? this.add(c.kind, () => label));
     this.#closed.delete(id);
     viewState.renumber(id, fresh);
+    // Detail windows and their openers keep their link.
+    const from = this.#from.get(id);
+    this.#from.delete(id);
+    if (from !== undefined) this.#from.set(fresh, from);
+    for (const [k, v] of this.#from) if (v === id) this.#from.set(k, fresh);
     return fresh;
   }
 
@@ -137,13 +175,22 @@ class WindowState {
     return true;
   }
 
-  /** Dock names: a repeated name gets a number from its second copy on
+  /** Window names: a repeated name gets a number from its second copy on
    * ("Net Worth (2)"). */
   labels(): Map<number, string> {
+    return this.#numbered((w) => w.label());
+  }
+
+  /** The same for the dock. */
+  dockLabels(): Map<number, string> {
+    return this.#numbered((w) => (w.dock ?? w.label)());
+  }
+
+  #numbered(nameOf: (w: Win) => string): Map<number, string> {
     const out = new Map<number, string>();
     const count = new Map<string, number>();
     for (const w of this.wins) {
-      const name = w.label();
+      const name = nameOf(w);
       const n = (count.get(name) ?? 0) + 1;
       count.set(name, n);
       out.set(w.id, n === 1 ? name : `${name} (${n})`);
@@ -156,6 +203,7 @@ class WindowState {
     for (const w of this.wins) this.#hooks.get(w.kind)?.closed?.(w.id);
     this.wins = [];
     this.#closed.clear();
+    this.#from.clear();
   }
 }
 

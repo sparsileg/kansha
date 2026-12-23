@@ -9,7 +9,7 @@
   import { reportState } from "../../state/reports.svelte";
   import { statusState } from "../../state/status.svelte";
   import { isZeroMoney, parseMoney, formatMoneyWhole as dollars } from "../../format/money";
-  import type { AnnualRow, AnnualView, BudgetFigures, CopyScope, CategoryId, MonthColumn } from "../../types/bindings";
+  import type { AnnualRow, AnnualView, BudgetFigures, CategoryId, CopyScope, GraphAt, MonthColumn, ReportSettings } from "../../types/bindings";
   import ContextMenu, { type MenuItem } from "../ContextMenu.svelte";
   import BudgetGraph from "./BudgetGraph.svelte";
   import BudgetSummary from "./BudgetSummary.svelte";
@@ -55,15 +55,31 @@
   const neg = (m: string) => m.startsWith("-") && !isZeroMoney(m);
 
   // ---- Years (BUD-050) ----
-  /** Whether `year` is held, after asking to create it. */
-  async function ensureYear(year: number, held: number[]): Promise<boolean> {
+  /** Whether `year` is held, after asking to add it. A move there (`to`
+   * holds the Graph View's period) goes on to the budget that has it. */
+  async function ensureYear(year: number, held: number[], to?: { at: GraphAt | null }): Promise<boolean> {
     if (held.includes(year)) return true;
+    const next = to && budgetState.neighbor(w.budget, year);
+    if (next) {
+      budgetState.goOn(w, next.id, year, to.at);
+      return false;
+    }
+    const others = to ? budgetState.elsewhere(w.budget, year).map((b) => ({ id: b.id, label: `Open “${b.name}”` })) : [];
     const from = nearestHeld(year, held);
-    const choices = from === null ? ["Create it"] : [`Copy ${from}'s budget`, `Copy only the categories`];
-    const pick = await confirmState.choose(`No budget for ${year}. Create one?`, choices);
+    const copy = `Copy ${from}'s budget`;
+    const add = from === null ? ["Create it"] : [copy, "Copy only the categories"];
+    const pick = await confirmState.choose(`“${budgetState.name(w.budget)}” has no budget for ${year}. Add one to it?`, [
+      ...others.map((o) => o.label),
+      ...add,
+    ]);
     if (pick === null) return false;
+    const other = others.find((o) => o.label === pick);
+    if (other) {
+      budgetState.goOn(w, other.id, year, to?.at ?? null);
+      return false;
+    }
     try {
-      await call(commands.budgetYearCreate(w.budget, year, pick === choices[0] && from !== null ? from : null));
+      await call(commands.budgetYearCreate(w.budget, year, pick === copy ? from : null));
       await budgetState.refresh();
       return true;
     } catch (e) {
@@ -71,16 +87,16 @@
       return false;
     }
   }
-  async function goYear(year: number) {
-    if (await ensureYear(year, view?.budget.years ?? [])) w.year = year;
+  async function goYear(year: number, to?: { at: null }) {
+    if (await ensureYear(year, view?.budget.years ?? [], to)) w.year = year;
   }
 
   // ---- Columns ----
-  /** Past and current months show Budget, Actual, and Balance in
-   * Details; future months Budget only. */
+  /** In Details, past and current months and those with an actual
+   * already show Budget, Actual, and Balance; the rest Budget only. */
   function parts(c: MonthColumn): (keyof BudgetFigures)[] {
     if (w.show !== "details") return [FIGURE[w.show]];
-    return view && c.month <= view.to_date ? ["budget", "actual", "balance"] : ["budget"];
+    return c.detailed ? ["budget", "actual", "balance"] : ["budget"];
   }
   const toDateFigure = $derived<keyof BudgetFigures>(w.show === "details" ? "balance" : FIGURE[w.show]);
   const yearFigure = $derived<keyof BudgetFigures>(w.show === "details" ? "balance" : FIGURE[w.show]);
@@ -223,11 +239,13 @@
           ],
         };
   }
+  /** Closing the report comes back to this budget. */
+  const openFromHere = (settings: ReportSettings) => reportState.openWith(settings, null, id);
   /** Budget vs. Actual (BUD-090) for this budget: this year in total, or
    * every year it holds side by side. */
   async function openReport(which: "current" | "historical") {
     const s = await commands.reportDefaults("budget_actual");
-    await reportState.openWith(
+    await openFromHere(
       which === "current"
         ? { ...s, budget: w.budget, title: "Current Budget" }
         : {
@@ -256,7 +274,7 @@
     if (r.counted.length === 0) return;
     const s = await commands.reportDefaults("itemized_categories");
     const label = r.category === null ? r.name : `${r.prefix}${r.name}`;
-    await reportState.openWith({
+    await openFromHere({
       ...s,
       range: { preset: "custom", from, to },
       categories: r.counted,
@@ -325,9 +343,9 @@
   <div class="controls">
     {@render viewPick()}
     <span class="year">
-      <button type="button" aria-label="Previous year" onclick={() => void goYear(w.year - 1)}>◀</button>
+      <button type="button" aria-label="Previous year" onclick={() => void goYear(w.year - 1, { at: null })}>◀</button>
       <strong>{w.year}</strong>
-      <button type="button" aria-label="Next year" onclick={() => void goYear(w.year + 1)}>▶</button>
+      <button type="button" aria-label="Next year" onclick={() => void goYear(w.year + 1, { at: null })}>▶</button>
     </span>
     <label
       >Show
@@ -357,10 +375,10 @@
             {#each view.columns as c (c.month)}
               <th colspan={parts(c).length} class:shade={view.current === c.month} class="month mstart">{c.short}</th>
               {#if showToDate && c.month === view.current}
-                <th rowspan="2" class="todate">To Date</th>
+                <th rowspan="2" class="todate">{PART_LABEL[toDateFigure]} <br />to date</th>
               {/if}
             {/each}
-            <th rowspan="2" class="year-col">{view.year} Summary</th>
+            <th rowspan="2" class="year-col">{view.year} <br />{PART_LABEL[yearFigure]}</th>
           </tr>
           <!-- The figure under each month, in every Show choice. -->
           <tr>
@@ -536,6 +554,15 @@
   .grid td {
     padding: 0.15rem 0.45rem;
   }
+  /* One row height in every Show choice. Only Details and Budget have
+     Budget cells, ▾, and ⇉; their negative margins keep them from
+     making a row taller. */
+  .grid tbody th,
+  .grid tbody td,
+  .grid .sub {
+    box-sizing: border-box;
+    height: calc(1.5em + 0.3rem);
+  }
   thead tr:last-child th {
     border-bottom: 1px solid var(--line);
   }
@@ -546,6 +573,18 @@
   }
   tbody tr:nth-child(even) .label-col {
     background: linear-gradient(var(--row-alt), var(--row-alt)), var(--bg);
+  }
+  /* The row under the mouse, shaded across, over any stripe or the
+     current month's shade; the Category cell stays opaque. A line above
+     and below sets it apart from the stripes. */
+  tbody tr:hover > * {
+    background-image: linear-gradient(var(--hover-bg), var(--hover-bg));
+    box-shadow:
+      inset 0 1px var(--fg),
+      inset 0 -1px var(--fg);
+  }
+  tbody tr:nth-child(even):hover .label-col {
+    background-image: linear-gradient(var(--hover-bg), var(--hover-bg)), linear-gradient(var(--row-alt), var(--row-alt));
   }
   tbody tr.group:not(:first-child) th,
   tbody tr.group:not(:first-child) td {
@@ -575,6 +614,13 @@
   }
   .shade {
     background: var(--report-shade);
+  }
+  /* Rows scroll under the headings, so these stay opaque and on top. */
+  thead .shade {
+    background: linear-gradient(var(--report-shade), var(--report-shade)), var(--bg);
+  }
+  thead .label-col {
+    z-index: 3;
   }
   .todate,
   .year-col {
@@ -619,6 +665,13 @@
     /* The text color, not WebKitGTK's pale button color. */
     color: inherit;
   }
+  .copy,
+  .drop {
+    height: 1.4em;
+    margin-block: -0.4em;
+    line-height: 1;
+    vertical-align: middle;
+  }
   .copy {
     margin-left: 0.3rem;
     opacity: 0.75;
@@ -639,7 +692,10 @@
     text-decoration: underline;
   }
   .cell {
-    width: 5.5em;
+    box-sizing: border-box;
+    width: calc(5.5em + 0.3rem + 2px);
+    height: 1.5em;
+    margin-block: -0.4em;
     text-align: right;
     font: inherit;
     color: inherit;

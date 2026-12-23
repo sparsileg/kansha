@@ -209,6 +209,9 @@
     return out;
   }
 
+  /** A figure's detail; closing it comes back to this report. */
+  const openDetail = (settings: ReportSettings) => reportState.openWith(settings, null, inst.id);
+
   async function drill(line: Line, column: Column | null) {
     const d = line.drill;
     if (!d || !report) return;
@@ -226,7 +229,7 @@
         break;
       case "category": {
         const s = await commands.reportDefaults("itemized_categories");
-        await reportState.openWith({
+        await openDetail({
           ...s,
           range: { preset: "custom", from, to },
           accounts: base.accounts,
@@ -241,7 +244,7 @@
         // The Holdings report, limited to that class's securities.
         if (investState.securities.length === 0) await investState.loadSecurities();
         const s = await commands.reportDefaults("holdings");
-        await reportState.openWith({
+        await openDetail({
           ...s,
           range: { preset: "custom", from: null, to: report.to },
           accounts: base.accounts,
@@ -255,7 +258,7 @@
       }
       case "payee": {
         const s = await commands.reportDefaults("itemized_payees");
-        await reportState.openWith({
+        await openDetail({
           ...s,
           range: { preset: "custom", from, to },
           accounts: base.accounts,
@@ -270,7 +273,7 @@
       case "budget": {
         // What the budget line counts, as its window lists it (BUD-030).
         const s = await commands.reportDefaults("itemized_categories");
-        await reportState.openWith({
+        await openDetail({
           ...s,
           range: { preset: "custom", from, to },
           categories: d.categories,
@@ -521,6 +524,9 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /* Always there: coming and going as groups open and close, it would
+       move the page's centered lines sideways. */
+    overflow-y: scroll;
     /* No top padding: the sticky heading row meets the page's top edge. */
     padding: 0 1rem 0.75rem;
     background: var(--bg);

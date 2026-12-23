@@ -1,9 +1,11 @@
 <script lang="ts">
   // The summary band over both budget views (BUD-040): expenses only,
-  // for the range shown. Over budget is said in words, and its bar is
-  // striped, never by color alone.
+  // for the range shown. Over budget is said in words, and what went
+  // over is striped, never by color alone.
   import { formatMoneyWhole } from "../../format/money";
   import type { Summary } from "../../types/bindings";
+
+  import BudgetBar from "./BudgetBar.svelte";
 
   let { summary }: { summary: Summary } = $props();
 </script>
@@ -15,14 +17,9 @@
     <span class="range">{summary.range}</span>
   </div>
   <div class="meter">
-    <span class="budget-label">Budget: ${formatMoneyWhole(summary.budget)}</span>
-    <div class="track">
-      {#if summary.bar}
-        {@const b = summary.bar}
-        <div class="fill" class:over={b.split !== null} style:width="{b.fill / 10}%"></div>
-        {#if b.split !== null}<div class="mark" style:left="{b.split / 10}%"></div>{/if}
-      {/if}
-    </div>
+    <!-- Ends where the bar's budget does. -->
+    <span class="budget-label" style:width="{summary.bar.end / 10}%">Budget: ${formatMoneyWhole(summary.budget)}</span>
+    <BudgetBar bar={summary.bar} />
     <span class:over-text={summary.over}>
       {#if summary.over}⚠ ${formatMoneyWhole(summary.amount)} OVER{:else}${formatMoneyWhole(summary.amount)} LEFT{/if}
     </span>
@@ -56,33 +53,10 @@
   .meter {
     flex: 1;
     display: grid;
-    gap: 0.15rem;
+    gap: 0.25rem;
   }
   .budget-label {
-    justify-self: end;
-  }
-  .track {
-    position: relative;
-    height: 1.1rem;
-    border: 1px solid var(--line);
-    border-radius: 3px;
-    overflow: hidden;
-  }
-  .fill {
-    height: 100%;
-    background: var(--good);
-  }
-  /* Over budget: the whole bar in the "bad" color, crossed with
-     stripes so it reads without color; the budget's end marked. */
-  .fill.over {
-    background: repeating-linear-gradient(45deg, var(--bad) 0 6px, transparent 6px 9px), var(--bad);
-    opacity: 0.85;
-  }
-  .mark {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: var(--fg);
+    min-width: max-content;
+    text-align: right;
   }
 </style>

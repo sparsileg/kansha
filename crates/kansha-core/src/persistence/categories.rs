@@ -47,6 +47,11 @@ fn validate(conn: &Connection, id: Option<CategoryId>, f: &CategoryFields) -> Re
     if f.kind == K::Equity {
         return Err(Error::Invalid("equity categories are built in".into()));
     }
+    if let Some(other) = child_named(conn, f.parent, f.name.trim())?
+        && Some(other.id) != id
+    {
+        return Err(name_taken(conn, &other)?);
+    }
     let Some(parent_id) = f.parent else {
         return Ok(());
     };
@@ -70,6 +75,22 @@ fn validate(conn: &Connection, id: Option<CategoryId>, f: &CategoryFields) -> Re
         }
     }
     Ok(())
+}
+
+/// Sibling names are unique whatever their kind, and the one in the way
+/// may be hidden, so the message says where and what it is.
+fn name_taken(conn: &Connection, other: &Category) -> Result<Error> {
+    let f = &other.fields;
+    let place = match f.parent {
+        Some(p) => format!("under {:?}", get(conn, p)?.fields.name),
+        None => "at the top level".into(),
+    };
+    let built_in = other.system.map_or("", |_| ", built-in");
+    let hidden = if f.hidden { ", hidden" } else { "" };
+    Ok(Error::Invalid(format!(
+        "{:?} already exists {place} ({}{built_in}{hidden})",
+        f.name, f.kind
+    )))
 }
 
 /// Create a category.

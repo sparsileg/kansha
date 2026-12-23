@@ -254,9 +254,12 @@ pub struct VgHoldingCheck {
     pub differs: bool,
     /// The holdings part's price per share.
     pub price: Option<Price>,
-    /// Under one share apart: rounding, likely. A larger gap is more
-    /// likely a missing transaction.
+    /// Under 0.01 share apart and not `unposted`: rounding, likely. A
+    /// larger gap is more likely a missing transaction.
     pub small: bool,
+    /// The file's newest transactions that make up the whole gap: its
+    /// balance does not include them yet, likely. Empty when none do.
+    pub unposted: Vec<VgUnposted>,
     /// What an adjustment enters ("Shares added", "Shares removed"),
     /// and how many shares; empty when it cannot be adjusted (no
     /// security in the book, or shares to add without a price).
@@ -264,6 +267,15 @@ pub struct VgHoldingCheck {
     pub adjust_quantity: Quantity,
     /// Adjusted in this run (`VanguardOptions::adjust`).
     pub adjusted: bool,
+}
+
+/// A transaction the holdings part probably leaves out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct VgUnposted {
+    pub date: Date,
+    /// As in `VgRow::action` ("Reinvest div", …).
+    pub action: String,
 }
 
 /// An account's cash: the holdings part against the book.

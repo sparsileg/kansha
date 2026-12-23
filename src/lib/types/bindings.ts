@@ -352,14 +352,17 @@ export const commands = {
 	/**  Every budget, by name (the Budget menu, BUD-020). */
 	budgetList: () => typedError<Budget[], IpcError>(__TAURI_INVOKE("budget_list")),
 	/**
-	 *  The years Create Budget… can copy actuals from, latest first
+	 *  The years Create Budget… can take amounts from, latest first
 	 *  (BUD-020).
 	 */
-	budgetActualYears: () => typedError<number[], IpcError>(__TAURI_INVOKE("budget_actual_years")),
-	/**  Which of `year`'s categories a blend averages (BUD-020). */
-	budgetBlend: (year: number) => typedError<BlendSplit, IpcError>(__TAURI_INVOKE("budget_blend", { year })),
-	/**  Create Budget… (BUD-020) for `year`, its amounts from `start`. */
-	budgetCreate: (name: string, year: number, start: BudgetStart) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name, year, start })),
+	budgetSourceYears: () => typedError<number[], IpcError>(__TAURI_INVOKE("budget_source_years")),
+	/**  The categories Create Budget… offers from `source` (BUD-020). */
+	budgetChoices: (source: BudgetSource) => typedError<BudgetChoices, IpcError>(__TAURI_INVOKE("budget_choices", { source })),
+	/**
+	 *  Create Budget… (BUD-020) for `year` from `source`'s months: `spikes`
+	 *  month by month, the rest averaged.
+	 */
+	budgetCreate: (name: string, year: number, source: BudgetSource, spikes: CategoryId[]) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_create", { name, year, source, spikes })),
 	/**  Copy this budget… (BUD-040). */
 	budgetCopy: (id: BudgetId, name: string) => typedError<Budget, IpcError>(__TAURI_INVOKE("budget_copy", { id, name })),
 	/**  Edit budget name… (BUD-040). */
@@ -1121,10 +1124,7 @@ export type AnnualView = {
 	held: boolean,
 	/**  The current month, shaded, when the year is this one. */
 	current: number | null,
-	/**
-	 *  Months that are past or current (0–12): they show Budget, Actual,
-	 *  and Balance, and To Date counts them.
-	 */
+	/**  Months that are past or current (0–12): To Date counts them. */
 	to_date: number,
 	columns: MonthColumn[],
 	summary: Summary,
@@ -1456,22 +1456,26 @@ export type BankStatementPreview = {
 
 /**
  *  A bar of actual against budget, in thousandths of its width
- *  (BUD-060). Under budget: `fill` is the part spent. Over: `fill` is
- *  1000 and `split` marks where the budget ends.
+ *  (BUD-060). The budget ends at the same place on every bar, whatever
+ *  its amount; only what goes past the budget is drawn past it.
  */
 export type Bar = {
-	fill: number,
-	split: number | null,
+	/**  Where the budget ends. */
+	end: number,
+	/**  There is a budget to draw, from 0 to `end`. */
+	budgeted: boolean,
+	/**  The actual within the budget, from 0. */
+	used: number,
+	/**
+	 *  The actual past the budget, from `end`; 0 only when what is past
+	 *  it rounds to no dollars.
+	 */
+	past: number,
+	/**  It goes on past the bar's right edge. */
+	beyond: boolean,
 };
 
 export type BatchStatus = "staged" | "committed" | "rolled_back";
-
-/**  How [`BudgetStart::Blend`] treats a year's categories. */
-export type BlendSplit = {
-	averaged: CategoryId[],
-	/**  Those with spikes or gaps: each month keeps its actual. */
-	kept: CategoryId[],
-};
 
 /**  What is on disk (SECU-080, SECU-090). */
 export type BookState = 
@@ -1528,6 +1532,30 @@ export type BudgetCard = {
 	rows: CardRow[],
 };
 
+/**
+ *  One category Create Budget… offers (BUD-020), in whole dollars and
+ *  its usual sign.
+ */
+export type BudgetChoice = {
+	category: CategoryId,
+	/**  Each month's budget when averaged. */
+	average: string,
+	/**  The month furthest from zero, and which one (1 to 12). */
+	largest: string,
+	largest_month: number,
+	/**  Budgeted month by month the last time a budget was created. */
+	spike: boolean,
+};
+
+/**  What Create Budget… shows for a [`BudgetSource`]. */
+export type BudgetChoices = {
+	/**  The first and last day averaged. */
+	from: string,
+	to: string,
+	/**  Largest month first. */
+	rows: BudgetChoice[],
+};
+
 /**  Budget, actual, and Budget − Actual, in whole dollars. */
 export type BudgetFigures = {
 	budget: string,
@@ -1538,24 +1566,15 @@ export type BudgetFigures = {
 /**  Row ID of a budget. */
 export type BudgetId = number;
 
-/**  Where a new budget's amounts come from (BUD-020). */
-export type BudgetStart = 
+/**  The 12 months a new budget's amounts come from (BUD-020). */
+export type BudgetSource = 
+/**  The 12 whole months before this one. */
+{ kind: "recent" } | 
 /**
- *  Every month at the category's monthly average over the 12 whole
- *  months before this one (0 with none), with the categories used
- *  in the last 12 months.
+ *  A calendar year. One that isn't over averages its finished
+ *  months.
  */
-{ kind: "average" } | 
-/**
- *  Each month at `year`'s actual for the same month, with the
- *  categories used in it.
- */
-{ kind: "actuals"; year: number } | 
-/**
- *  As `Actuals`, but a category that runs about the same from month
- *  to month gets its average over `year`'s finished months.
- */
-{ kind: "blend"; year: number };
+{ kind: "year"; year: number };
 
 /**
  *  A register transaction on the calendar (CAL-020): one per transaction
@@ -2383,9 +2402,9 @@ export type GraphRow = {
 	/**  The period's budget as entered, in cents, for its edit box. */
 	entered: string,
 	standing: Standing,
-	/**  The balance, positive: "N left", "N over", "N under". */
+	/**  The balance, positive: "N left", "N over", "N to come". */
 	amount: string,
-	/**  `None` when the budget is zero or less. */
+	/**  `None` on the total when its budget is zero or less. */
 	bar: Bar | null,
 	/**  As [`AnnualRow::counted`]. */
 	counted: CategoryId[],
@@ -3151,6 +3170,11 @@ export type MonthColumn = {
 	long: string,
 	from: string,
 	to: string,
+	/**
+	 *  Past, current, or with any actual already: Details shows its
+	 *  Budget, Actual, and Balance, else its Budget only.
+	 */
+	detailed: boolean,
 };
 
 /**  A name as given, and as found in the book. */
@@ -4570,12 +4594,18 @@ export type SplitView = {
 
 /**  What is written right of a Graph View bar (BUD-060). */
 export type Standing = 
-/**  Money left (or not yet received). */
+/**  Money left to spend. */
 "left" | 
 /**  Over budget. */
 "over" | 
 /**  A negative budget went further below zero. */
-"under";
+"under" | 
+/**  Income not yet received. */
+"to_come" | 
+/**  Income, or the total, above its budget: no problem. */
+"more" | 
+/**  The total below its budget. */
+"less";
 
 /**  What starting a reconciliation needs (RCN-020 step 1). */
 export type StartInput = {
@@ -4618,8 +4648,7 @@ export type Summary = {
 	/**  LEFT (or OVER): how far spending is from the budget, positive. */
 	amount: string,
 	over: boolean,
-	/**  `None` when the budget is zero or less. */
-	bar: Bar | null,
+	bar: Bar,
 };
 
 /**
@@ -4904,10 +4933,15 @@ export type VgHoldingCheck = {
 	/**  The holdings part's price per share. */
 	price: string | null,
 	/**
-	 *  Under one share apart: rounding, likely. A larger gap is more
-	 *  likely a missing transaction.
+	 *  Under 0.01 share apart and not `unposted`: rounding, likely. A
+	 *  larger gap is more likely a missing transaction.
 	 */
 	small: boolean,
+	/**
+	 *  The file's newest transactions that make up the whole gap: its
+	 *  balance does not include them yet, likely. Empty when none do.
+	 */
+	unposted: VgUnposted[],
 	/**
 	 *  What an adjustment enters ("Shares added", "Shares removed"),
 	 *  and how many shares; empty when it cannot be adjusted (no
@@ -5052,6 +5086,13 @@ export type VgStatus =
 "paired" | 
 /**  Cannot be imported. */
 "error";
+
+/**  A transaction the holdings part probably leaves out. */
+export type VgUnposted = {
+	date: string,
+	/**  As in `VgRow::action` ("Reinvest div", …). */
+	action: string,
+};
 
 /**  First day of the week, for the calendar (SET-030). */
 export type WeekStart = "sunday" | "monday";

@@ -41,8 +41,8 @@ Click a category to see and change it:
 
 | Field | What it's for |
 |:---|:---|
-| Name | The category's own name, without its parent. It can't contain `:` |
-| Kind | Income or Expense |
+| Name | The category's own name, without its parent. It can't contain `:`, and no other category under the same parent can have it |
+| Kind | Income or Expense. It can't change once the category is created |
 | Parent | The category it sits under, or **(top level)** |
 | Tax-related | Ticked when the category matters for taxes |
 | Tax line | The line of the tax form it belongs on |

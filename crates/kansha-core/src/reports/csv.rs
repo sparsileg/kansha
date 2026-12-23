@@ -1,7 +1,7 @@
 //! CSV export of a report (RPT-050): every group expanded, a heading line
-//! per group and a total line after it, as the printed report reads; with
-//! totals on the heading (RPT-020), the heading line carries them and no
-//! total line follows.
+//! per group carrying its totals, as the printed report reads; with
+//! totals on the heading turned off (RPT-020), the heading line is bare
+//! and a total line follows the group's rows.
 //! Amounts are plain decimals and dates ISO, so spreadsheets read them
 //! exactly; text that would run as a formula gets a leading apostrophe.
 //! Every text field is quoted; numbers, percents, and dates are not.

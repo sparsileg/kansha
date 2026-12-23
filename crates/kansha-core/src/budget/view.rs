@@ -29,25 +29,44 @@ pub struct BudgetFigures {
     pub balance: Money,
 }
 
+/// Where every bar's budget ends, in thousandths of its width: two
+/// thirds, so the rest has room for half the budget again (BUD-060).
+const BAR_END: u32 = 666;
+
 /// A bar of actual against budget, in thousandths of its width
-/// (BUD-060). Under budget: `fill` is the part spent. Over: `fill` is
-/// 1000 and `split` marks where the budget ends.
+/// (BUD-060). The budget ends at the same place on every bar, whatever
+/// its amount; only what goes past the budget is drawn past it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct Bar {
-    pub fill: u32,
-    pub split: Option<u32>,
+    /// Where the budget ends.
+    pub end: u32,
+    /// There is a budget to draw, from 0 to `end`.
+    pub budgeted: bool,
+    /// The actual within the budget, from 0.
+    pub used: u32,
+    /// The actual past the budget, from `end`; 0 only when what is past
+    /// it rounds to no dollars.
+    pub past: u32,
+    /// It goes on past the bar's right edge.
+    pub beyond: bool,
 }
 
 text_enum! {
     /// What is written right of a Graph View bar (BUD-060).
     pub enum Standing {
-        /// Money left (or not yet received).
+        /// Money left to spend.
         Left = "left",
         /// Over budget.
         Over = "over",
         /// A negative budget went further below zero.
         Under = "under",
+        /// Income not yet received.
+        ToCome = "to_come",
+        /// Income, or the total, above its budget: no problem.
+        More = "more",
+        /// The total below its budget.
+        Less = "less",
     }
 }
 
@@ -62,8 +81,7 @@ pub struct Summary {
     /// LEFT (or OVER): how far spending is from the budget, positive.
     pub amount: Money,
     pub over: bool,
-    /// `None` when the budget is zero or less.
-    pub bar: Option<Bar>,
+    pub bar: Bar,
 }
 
 /// One Annual View row (BUD-070).
@@ -113,6 +131,9 @@ pub struct MonthColumn {
     pub long: String,
     pub from: Date,
     pub to: Date,
+    /// Past, current, or with any actual already: Details shows its
+    /// Budget, Actual, and Balance, else its Budget only.
+    pub detailed: bool,
 }
 
 /// The Annual View of one year (BUD-070).
@@ -126,8 +147,7 @@ pub struct AnnualView {
     pub held: bool,
     /// The current month, shaded, when the year is this one.
     pub current: Option<u32>,
-    /// Months that are past or current (0–12): they show Budget, Actual,
-    /// and Balance, and To Date counts them.
+    /// Months that are past or current (0–12): To Date counts them.
     pub to_date: u32,
     pub columns: Vec<MonthColumn>,
     pub summary: Summary,
@@ -148,9 +168,9 @@ pub struct GraphRow {
     /// The period's budget as entered, in cents, for its edit box.
     pub entered: Money,
     pub standing: Standing,
-    /// The balance, positive: "N left", "N over", "N under".
+    /// The balance, positive: "N left", "N over", "N to come".
     pub amount: Money,
-    /// `None` when the budget is zero or less.
+    /// `None` on the total when its budget is zero or less.
     pub bar: Option<Bar>,
     /// As [`AnnualRow::counted`].
     pub counted: Vec<CategoryId>,
@@ -215,27 +235,44 @@ fn figures(budget: i64, actual: i64) -> Result<BudgetFigures> {
     })
 }
 
-fn permille(part: i64, whole: i64) -> Result<u32> {
-    let v = mul_div(part, 1000, whole)?.clamp(0, 1000);
-    Ok(u32::try_from(v).unwrap_or(0))
+/// Whether `actual` is past `budget` by an amount that shows in whole
+/// dollars. One that rounds to 0 is on budget (BUD-040).
+fn is_past(budget: i64, actual: i64) -> Result<bool> {
+    Ok(dollars(minus(actual, budget)?)? > Money::ZERO)
 }
 
-/// The bar for `actual` against `budget` (BUD-060).
-fn bar(budget: i64, actual: i64) -> Result<Option<Bar>> {
-    if budget <= 0 {
-        return Ok(None);
-    }
-    Ok(Some(if actual > budget {
-        Bar {
-            fill: 1000,
-            split: Some(permille(budget, actual)?),
-        }
+/// The bar for `actual` against `budget` (BUD-060). With nothing
+/// budgeted there is no scale, so any actual fills the part past the end.
+fn bar(budget: i64, actual: i64) -> Result<Bar> {
+    let room = 1000 - BAR_END;
+    let budgeted = budget > 0;
+    let part = |of: i64| -> Result<u32> {
+        let v = mul_div(of, i64::from(BAR_END), budget)?.clamp(0, i64::from(BAR_END));
+        Ok(u32::try_from(v).unwrap_or(0))
+    };
+    let over = minus(actual, budget)?;
+    let is_past = is_past(budget, actual)?;
+    let (past, beyond) = if !is_past {
+        (0, false)
+    } else if !budgeted {
+        (room, false)
+    } else if over >= budget {
+        (room, true)
     } else {
-        Bar {
-            fill: permille(actual, budget)?,
-            split: None,
-        }
-    }))
+        let v = part(over)?;
+        (v.clamp(1, room), v > room)
+    };
+    Ok(Bar {
+        end: BAR_END,
+        budgeted,
+        used: match (budgeted, is_past) {
+            (false, _) => 0,
+            (true, true) => BAR_END,
+            (true, false) => part(actual)?,
+        },
+        past,
+        beyond,
+    })
 }
 
 /// Budgets and actuals by month for one line of the view, in cents.
@@ -480,7 +517,7 @@ fn summary(groups: &[Group], months: &[Ym]) -> Result<Summary> {
         spending: dollars(actual)?,
         budget: dollars(budget)?,
         amount: dollars(left.checked_abs().ok_or(Error::Overflow("budget"))?)?,
-        over: left < 0,
+        over: is_past(budget, actual)?,
         bar: bar(budget, actual)?,
     })
 }
@@ -521,9 +558,17 @@ pub fn annual(conn: &Connection, today: Date, id: BudgetId, year: i32) -> Result
         std::cmp::Ordering::Greater => 0,
     };
     let n = usize::try_from(to_date).unwrap_or(0);
+    // Transactions entered ahead count as soon as they are entered.
+    let used = |i: usize| {
+        groups.iter().any(|g| {
+            let others = g.other.iter().flat_map(|o| &o.children);
+            g.rows.iter().chain(others).any(|l| l.actual[i] != 0)
+        })
+    };
     let columns = months
         .iter()
-        .map(|&(y, m)| {
+        .enumerate()
+        .map(|(i, &(y, m))| {
             Ok(MonthColumn {
                 month: m,
                 short: period::month_label((y, m))
@@ -534,6 +579,7 @@ pub fn annual(conn: &Connection, today: Date, id: BudgetId, year: i32) -> Result
                 long: period::long_month(m).to_string(),
                 from: first_day((y, m))?,
                 to: last_day((y, m))?,
+                detailed: i < n || used(i),
             })
         })
         .collect::<Result<_>>()?;
@@ -564,15 +610,18 @@ pub fn annual(conn: &Connection, today: Date, id: BudgetId, year: i32) -> Result
     })
 }
 
-fn graph_row(l: &Line) -> Result<GraphRow> {
+/// A Graph View row; `kind` is `None` on the total (Income − Expenses).
+/// More income than budgeted is no problem, so it is not "over".
+fn graph_row(l: &Line, kind: Option<CategoryKind>) -> Result<GraphRow> {
     let (b, a) = l.through(l.budget.len())?;
     let balance = minus(b, a)?;
-    let standing = if balance >= 0 {
-        Standing::Left
-    } else if b < 0 {
-        Standing::Under
-    } else {
-        Standing::Over
+    let standing = match (kind, !is_past(b, a)?) {
+        (Some(CategoryKind::Income), true) => Standing::ToCome,
+        (None, true) => Standing::Less,
+        (Some(CategoryKind::Income) | None, false) => Standing::More,
+        (Some(_), true) => Standing::Left,
+        (Some(_), false) if b < 0 => Standing::Under,
+        (Some(_), false) => Standing::Over,
     };
     Ok(GraphRow {
         category: l.category,
@@ -582,9 +631,13 @@ fn graph_row(l: &Line) -> Result<GraphRow> {
         entered: Money::from_cents(b),
         standing,
         amount: dollars(balance.checked_abs().ok_or(Error::Overflow("budget"))?)?,
-        bar: bar(b, a)?,
+        bar: (kind.is_some() || b > 0).then(|| bar(b, a)).transpose()?,
         counted: l.counted.clone(),
-        children: l.children.iter().map(graph_row).collect::<Result<_>>()?,
+        children: l
+            .children
+            .iter()
+            .map(|c| graph_row(c, kind))
+            .collect::<Result<_>>()?,
     })
 }
 
@@ -597,7 +650,7 @@ pub fn graph(
     at: Option<GraphAt>,
 ) -> Result<GraphView> {
     let budget = repo::get(conn, id)?;
-    let span = period::resolve(period, at, today)?;
+    let span = period::resolve(period, at, period::day_in(&budget.years, period, today)?)?;
     let missing = span
         .months
         .iter()
@@ -624,15 +677,16 @@ pub fn graph(
         groups: groups
             .iter()
             .map(|g| {
+                let row = |l: &Line| graph_row(l, Some(g.kind));
                 Ok(GraphGroup {
                     kind: g.kind,
-                    total: graph_row(&g.total)?,
-                    rows: g.rows.iter().map(graph_row).collect::<Result<_>>()?,
-                    other: g.other.as_ref().map(graph_row).transpose()?,
+                    total: row(&g.total)?,
+                    rows: g.rows.iter().map(row).collect::<Result<_>>()?,
+                    other: g.other.as_ref().map(row).transpose()?,
                 })
             })
             .collect::<Result<_>>()?,
-        total: graph_row(&total)?,
+        total: graph_row(&total, None)?,
         budget,
     })
 }
@@ -769,7 +823,7 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
                 let Some(c) = r.category else { continue };
                 let (b, a) = r.through(months.len())?;
                 let listed = match options.list {
-                    CardList::Over => a > b,
+                    CardList::Over => is_past(b, a)?,
                     CardList::Near => a > 0,
                     CardList::Chosen => options.categories.contains(&c),
                 };
@@ -809,7 +863,7 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
                     name: r.name.clone(),
                     percent: card_percent(b, a)?,
                     amount: dollars(left.checked_abs().ok_or(Error::Overflow("budget"))?)?,
-                    over: left < 0,
+                    over: is_past(b, a)?,
                 })
             })
             .collect::<Result<_>>()?,
@@ -820,31 +874,104 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
 mod tests {
     use super::*;
 
+    /// Budgeted, used, past, beyond; the end never moves.
+    fn parts_of(budget: i64, actual: i64) -> (bool, u32, u32, bool) {
+        let b = bar(budget, actual).unwrap();
+        assert_eq!(b.end, 666);
+        (b.budgeted, b.used, b.past, b.beyond)
+    }
+
     #[test]
-    fn bars_fill_to_the_budget_and_split_when_over() {
-        assert_eq!(
-            bar(8900, 8100).unwrap(),
-            Some(Bar {
-                fill: 910,
-                split: None
-            })
-        );
-        assert_eq!(
-            bar(10000, 12500).unwrap(),
-            Some(Bar {
-                fill: 1000,
-                split: Some(800)
-            })
-        );
-        assert_eq!(
-            bar(10000, -500).unwrap(),
-            Some(Bar {
-                fill: 0,
-                split: None
-            })
-        );
-        assert_eq!(bar(0, 500).unwrap(), None);
-        assert_eq!(bar(-900, -700).unwrap(), None);
+    fn every_bars_budget_ends_at_the_same_place() {
+        // Under: only the part spent, whatever the dollar amounts.
+        assert_eq!(parts_of(10000, 5000), (true, 333, 0, false));
+        assert_eq!(parts_of(1_000_000, 500_000), (true, 333, 0, false));
+        assert_eq!(parts_of(10000, 0), (true, 0, 0, false));
+        assert_eq!(parts_of(10000, -500), (true, 0, 0, false));
+        // On budget: exactly to the end.
+        assert_eq!(parts_of(10000, 10000), (true, 666, 0, false));
+    }
+
+    #[test]
+    fn what_goes_over_is_drawn_past_the_end() {
+        assert_eq!(parts_of(10000, 12500), (true, 666, 166, false));
+        // Half over still fits; more goes off the edge.
+        assert_eq!(parts_of(10000, 15000), (true, 666, 333, false));
+        assert_eq!(parts_of(10000, 15100), (true, 666, 334, true));
+        assert_eq!(parts_of(1, 9_000_000_000), (true, 666, 334, true));
+        // A dollar over still shows, whatever the budget.
+        assert_eq!(parts_of(100_000_000, 100_000_100), (true, 666, 1, false));
+    }
+
+    #[test]
+    fn what_rounds_to_no_dollars_over_is_on_budget() {
+        let line = |budget, actual| {
+            let mut l = Line::new(Some(CategoryId(1)), String::new(), "X".into(), 1);
+            l.budget[0] = budget;
+            l.actual[0] = actual;
+            l
+        };
+        let standing = |kind, b, a| graph_row(&line(b, a), Some(kind)).unwrap().standing;
+        let (expense, income) = (CategoryKind::Expense, CategoryKind::Income);
+        // 50 cents rounds half-even to 0, 51 to 1.
+        assert_eq!(parts_of(8700, 8750), (true, 666, 0, false));
+        assert_eq!(standing(expense, 8700, 8750), Standing::Left);
+        assert_eq!(standing(income, 8700, 8750), Standing::ToCome);
+        assert_eq!(standing(expense, 8700, 8751), Standing::Over);
+        assert_eq!(standing(income, 8700, 8751), Standing::More);
+        assert!(parts_of(8700, 8751).2 > 0);
+        // Also with nothing budgeted, or less.
+        assert_eq!(parts_of(0, 40), (false, 0, 0, false));
+        assert_eq!(standing(expense, 0, 40), Standing::Left);
+        assert_eq!(standing(expense, -900, -860), Standing::Left);
+        // The band says the same.
+        let band = |b, a| {
+            let g = Group {
+                kind: expense,
+                rows: vec![],
+                other: None,
+                total: line(b, a),
+            };
+            summary(&[g], &[(2026, 1)]).unwrap()
+        };
+        assert!(!band(8700, 8750).over);
+        assert!(band(8700, 8751).over);
+    }
+
+    #[test]
+    fn with_nothing_budgeted_any_actual_is_past_the_end() {
+        assert_eq!(parts_of(0, 500), (false, 0, 334, false));
+        assert_eq!(parts_of(0, 0), (false, 0, 0, false));
+        // A negative budget: returns short of it are over, past it are not.
+        assert_eq!(parts_of(-900, -700), (false, 0, 334, false));
+        assert_eq!(parts_of(-900, -1000), (false, 0, 0, false));
+    }
+
+    #[test]
+    fn more_income_than_budgeted_is_not_over() {
+        let row = |kind, budget, actual| {
+            let mut l = Line::new(None, String::new(), "X".into(), 1);
+            l.budget[0] = budget;
+            l.actual[0] = actual;
+            graph_row(&l, kind).unwrap()
+        };
+        let standing = |kind, b, a| row(kind, b, a).standing;
+        let income = Some(CategoryKind::Income);
+        let expense = Some(CategoryKind::Expense);
+        assert_eq!(standing(income, 10000, 14000), Standing::More);
+        assert_eq!(standing(income, 10000, 6000), Standing::ToCome);
+        assert_eq!(standing(income, 10000, 10000), Standing::ToCome);
+        assert_eq!(standing(income, 0, 6000), Standing::More);
+        assert_eq!(standing(expense, 10000, 14000), Standing::Over);
+        assert_eq!(standing(expense, 10000, 6000), Standing::Left);
+        assert_eq!(standing(expense, -900, -700), Standing::Under);
+        // The total is income less expenses: more is better.
+        assert_eq!(standing(None, 10000, 14000), Standing::More);
+        assert_eq!(standing(None, -10000, -14000), Standing::Less);
+        assert_eq!(row(income, 10000, 14000).amount, Money::from_cents(4000));
+        // A total planned below zero has no bar.
+        assert!(row(None, 10000, 14000).bar.is_some());
+        assert_eq!(row(None, -10000, -14000).bar, None);
     }
 
     #[test]

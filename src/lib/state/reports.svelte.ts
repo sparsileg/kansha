@@ -4,7 +4,7 @@
 // remembers view state.
 
 import { call, commands } from "../api";
-import { PERIOD_PRESETS, presetLabel } from "../reports/meta";
+import { PERIOD_PRESETS, REPORTS, presetLabel } from "../reports/meta";
 import { statusState } from "./status.svelte";
 import type {
   PageOrientation,
@@ -82,6 +82,19 @@ export class ReportInstance {
       if (period) return `${this.settings.title} - ${period.label}`;
     }
     return `${this.settings.title} - ${presetLabel(p)}`;
+  }
+
+  /** The heading for the dock: a detail report's subject comes first
+   * ("Itemized Categories: Food" is "Food: Itemized Categories"), a
+   * subcategory before its parents ("Fuel (Auto): ..."). */
+  get dockLabel(): string {
+    const { kind, title } = this.settings;
+    const name = REPORTS[kind].name;
+    if (this.saved || !title.startsWith(`${name}: `)) return this.heading;
+    let subject = title.slice(name.length + 2);
+    const cut = kind === "itemized_categories" ? subject.lastIndexOf(":") : -1;
+    if (cut > 0) subject = `${subject.slice(cut + 1)} (${subject.slice(0, cut)})`;
+    return `${subject}: ${name}${this.heading.slice(title.length)}`;
   }
 
   /** The settings differ from how the report opened or was last saved. */
@@ -236,9 +249,11 @@ class ReportsState {
     return inst;
   }
 
-  /** A report with given settings (e.g. from drilling down). */
-  async openWith(settings: ReportSettings, saved: SavedReport | null = null): Promise<ReportInstance> {
+  /** A report with given settings. `from`: the window whose figure it
+   * shows the detail of; closing it goes back there. */
+  async openWith(settings: ReportSettings, saved: SavedReport | null = null, from: number | null = null): Promise<ReportInstance> {
     const inst = this.#create(settings, saved);
+    if (from !== null) windowState.setFrom(inst.id, from);
     windowState.show(inst.id);
     return inst;
   }
@@ -246,7 +261,11 @@ class ReportsState {
   /** A report window, not yet shown. */
   #create(settings: ReportSettings, saved: SavedReport | null): ReportInstance {
     let inst: ReportInstance | undefined;
-    const id = windowState.add(REPORT_WINDOW, () => inst?.heading ?? "Report");
+    const id = windowState.add(
+      REPORT_WINDOW,
+      () => inst?.heading ?? "Report",
+      () => inst?.dockLabel ?? "Report",
+    );
     inst = new ReportInstance(id, settings, saved);
     this.#open.set(id, inst);
     return inst;

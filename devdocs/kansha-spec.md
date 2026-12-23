@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.169 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.172 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-22                                                                                                                                                       |
+| **Last updated**     | 2026-12-23                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -331,7 +331,10 @@ splits into principal and interest and drive the payment reminder
   support subcategories (at least two levels; recommend unlimited
   depth [R]). A name cannot contain `:`, which separates the levels
   of a path (`Food:Dining`); a subcategory is made by choosing its
-  parent (0.4.1).
+  parent (0.4.1). Names under one parent are unique, ignoring case and
+  whatever the kind; a clash names the category in the way, its kind,
+  and whether it is hidden or built in (0.7.171). A category's kind is
+  fixed once it is created.
 - **CAT-020** [1.0][S] Create, rename, move (re-parent), and merge
   categories. Merging reassigns all postings from the source to the
   target and is recorded in the audit log.
@@ -1677,9 +1680,14 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     removed (no gain; lots chosen by hand are taken first in, first
     out), dated today, memo "Match Vanguard holdings", in the same
     batch, so a rollback takes it away. Nothing is adjusted unless
-    ticked. After a test import, a gap under one share is ticked
-    (rounding, likely); a larger one is not and is marked as likely
-    a missing transaction. A fund the book has no security for, or
+    ticked. After a test import, a gap under 0.01 share is ticked
+    (rounding, likely; under one share before 0.7.172); a larger one
+    is not and is marked as likely a missing transaction. A gap equal
+    to the shares of one of the fund's transactions in the file, or of
+    all of them from some day on, dated within 5 days of today and
+    imported or already in the register, is never ticked, whatever its
+    size: the row names them, as the file's balance probably does not
+    include them yet (0.7.172). A fund the book has no security for, or
     shares to add with no price, cannot be adjusted. Cash is never
     adjusted. The check shows the book before the adjustment.
   - *Rollback.* All imports… rolls the whole batch back, every
@@ -1927,9 +1935,18 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   survivor's, a deleted one is dropped, and a filter left empty
   becomes no filter (0.4.1). Display option **Totals on group heading**: a group's
   totals sit on its heading line and no closing "Total …" line
-  follows; CSV export does the same. On by default for Tax Schedule,
-  Tax Summary, Itemized Categories, and Itemized Payees (0.7.11), off
-  for the rest; a saved report without the setting takes the default.
+  follows; CSV export does the same. On by default for every report
+  (0.7.170), so no "Total …" line breaks the names' order; a saved
+  report without the setting takes the default. A group's line is bold, open or
+  closed, and its name is the toggle: a click on it (its whole cell in
+  the name column; the name alone in a compact report), or Enter or
+  Space, shows or hides its rows. A faint arrow follows the name, ▾
+  open or ▸ closed; Save PDF, which prints groups as the window shows
+  them, keeps only the closed ones' arrows (0.7.170). Opening or
+  closing a group never moves the columns: they keep the room every
+  row needs, and the page's scrollbar is always there (0.7.170). The
+  row under the mouse is shaded from its name to its last column, so
+  the eye can follow it across; clicks do what they did (0.7.170).
   A closing label never reads "Total Total …" (0.7.5). A saved report
   is headed by its name, not its title and date range. A report chosen
   from the Reports menu replaces the menu's open copy of that report
@@ -2385,27 +2402,28 @@ Annual View; the Graph View's figures are built, its screen is next.
 - **BUD-020** [1.0][S] Menu bar: a Budget menu after Reports, holding
   Create Budget… and then the budgets by name (opens one). Create
   Budget… asks the name, the year the budget is for (this one or either
-  of the next two; #120, 0.7.168), and where its amounts start:
-  - Average of the last 12 months (default): the categories used in the
-    last 12 months, each month at the category's monthly average over
-    the 12 whole months before the current one (their actual ÷ 12, whole
-    dollars, half-even; 0 with no actual; 0.7.101).
-  - Actuals of a year chosen from those with income or spending, this
-    year included: the categories used in that year, each month at the
-    category's actual for the same month (BUD-030, whole dollars,
-    half-even, each month on its own; 0 with none; negative for a net
-    refund). The year starts on the latest before the budget's own. The
-    dialog says that an unfinished year copies only what is entered.
-  - A year's actuals, steady categories averaged (0.7.169): as Actuals,
-    but a steady category's every month is its average over the year's
-    finished months (whole dollars, half-even). A category is steady
-    when none of those months is more than two and a half times its
-    typical one (the median) in either direction, and at least three in
-    four are half of it or more. That leaves room for a bill paid late
-    (two in one month, none in another) and uneven shopping. With fewer
-    than six finished months none is steady.
-    The dialog lists the categories averaged and those kept month by
-    month.
+  of the next two; #120, 0.7.168; a name holding one of them picks it,
+  0.7.171), and (0.7.171) which 12 months its
+  amounts come from: the 12 whole months before the current one
+  (default), or a calendar year with income or spending and a finished
+  month, this year included. It lists the income and expense categories
+  used in those months (for the default, also those first used this
+  month, at 0) in two lists:
+  - Left, averaged, where a category starts: every month gets its
+    average, its total (BUD-030) over the months ÷ their number, whole
+    dollars, half-even. A year that isn't over averages its finished
+    months only.
+  - Right, spikes: each month gets the category's actual for the same
+    calendar month (whole dollars, half-even, each month on its own; 0
+    with none; negative for a net refund). The dialog says that an
+    unfinished year's coming months get only what is entered.
+
+  A click moves a category to the other list; Move all moves every one.
+  A category moves alone, without its subcategories. Each row shows the
+  average and the largest month; both lists sort by name or largest
+  month. The spikes are kept in the book (setting `budget_spikes`) and
+  start on the right for the next budget; they follow a category merge
+  or delete, and one not used in the chosen months stays remembered.
 
   Then it opens the budget view. Balance Adjustment (RCN-040) is never
   picked; it can be ticked by hand. A budget opens on this year, or on
@@ -2440,32 +2458,57 @@ Annual View; the Graph View's figures are built, its screen is next.
   totals on its collapsible heading row; the last row is Total (Income −
   Expenses). A row names the category's path, the last name bold. The
   view shows whole dollars, rounded half-even in Rust; entry accepts
-  cents. Over budget is said in words ("OVER", with ⚠) and its bar is
-  striped, never by color alone.
-- **BUD-050** [1.0][S] Moving to a period in a year the budget does not
-  hold asks to create it: copy this year's categories and budget values,
-  or copy only its categories (amounts 0). Last 3 months and Last 6
-  months do not ask; months outside the budget count as 0. The copy
+  cents. Over budget is said in words ("OVER", with ⚠) and what went
+  over is striped, never by color alone. An amount over that rounds to
+  $0 (50 cents or less) is on budget, "0 left": no ⚠ and no stripes, in
+  the band, the Graph View and the Budget card (0.7.171). There is no
+  other cushion. The band's bar is drawn as BUD-060's, here and on the
+  Insights card.
+- **BUD-050** [1.0][S] Moving with ◀ ▶ to a year the budget does not hold
+  goes to the only other budget that holds it, in the same view, when
+  the two share no year (0.7.171). Otherwise it asks, offering to open
+  each other budget that holds the year, or to add the year to this one:
+  copy this year's categories and budget values, or copy only its
+  categories (amounts 0). Last 3 months and Last 6 months do not ask; months outside the budget count as 0. The copy
   comes from the held year nearest the one asked for. A year not held
   shows its budgets as 0 and says so.
 - **BUD-060** [1.0][S] Graph View. Second control: Monthly, Quarterly,
   Yearly, Quarter to date, Year to date, Last 3 months, Last 6 months.
   Monthly, Quarterly, and Yearly add a third control: the period with ◀
-  ▶, the current one first. Last 3 and Last 6 months are full months
-  before the current one (as RPT-040's "Last" presets). One horizontal
-  bar per row: its full width is the period's budget, the actual written
-  in it; green while under budget, red when over (the whole bar, the
-  part past the budget lighter). Right of the bars: "N left", "N over"
-  (red), or "N under" (a negative budget, red); then the period's
-  Budget. Hovering a row makes its Budget an edit box for the period:
+  ▶, the current one first, or the nearest the budget holds (January of
+  a coming year; 0.7.171). Quarter and Year to date run through today,
+  or through January of a coming year and December of a past one when
+  the budget holds only that. Last 3 and Last 6 months are full months
+  before the current one (as RPT-040's "Last" presets). Each row:
+  the Actual, one horizontal bar, the Balance in words, and the period's
+  Budget. The bar (0.7.171): the budget ends at the same line on every
+  row, two thirds across, whatever its amount. Up to the line, solid is
+  the actual and pale with an outline is the budget left; past it,
+  stripes are what went over, in the budget's own scale. More than half
+  over goes off the edge, with an arrow; a small amount over still
+  shows, unless it rounds to $0 (BUD-040). With no budget (Everything Else, or a negative one), what is
+  over fills the part past the line; a row budgeted at 0 says "No
+  budget" before it. The parts differ in lightness and
+  pattern, 3:1 or better in every theme, so they read without color; a
+  key above names them. In words: "N left", "⚠ N over", or "⚠ N under"
+  (a negative budget). Income is "N to come" or "N more than budgeted",
+  the Total "N less than budgeted" or "N more than budgeted"; more than
+  budgeted is solid past the line, with no stripes or ⚠. A Total
+  budgeted at zero or less has no bar. The row under the mouse is
+  shaded across, as in BUD-070. Hovering a row makes its Budget an edit box for the period:
   the amount is spread over the period's months, the remainder to the
-  last month. An amount in whole dollars spreads in whole dollars.
+  last month. An amount in whole dollars spreads in whole dollars. The
+  columns and ▶ stay put from period to period (0.7.171).
 - **BUD-070** [1.0][S] Annual View. Second control: the year with ◀ ▶.
   Third control: Details, Budget, Balance, Actual. Details shows Budget,
-  Actual, and Balance for past and current months, Budget only for
-  future months; the others one column per month. After the current
-  month (shaded), a To Date column; last, the year's column: Balance for
-  Details and Balance, Budget for Budget, Actual for Actual. Budget
+  Actual, and Balance for past and current months and for a future month
+  with any actual already (0.7.171), Budget only for other future
+  months; the others one column per month. After the current
+  month (shaded), a to-date column; last, the year's column: Balance for
+  Details and Balance, Budget for Budget, Actual for Actual. Both
+  headings name the figure ("Balance to date", "2027 Balance"). Rows
+  keep one height in every Show choice, and the row under the mouse is
+  shaded across (0.7.171). Budget
   cells are edited in place (Enter and Tab move as in a spreadsheet).
   Actual figures open their transactions. Balance is bold, negative in
   the negative color. A line runs before each month: between every
@@ -2482,7 +2525,7 @@ Annual View; the Graph View's figures are built, its screen is next.
   <Month> budget based on average monthly values in this category,
   which sets that cell to the category's monthly average over the 12
   whole months before <Month>, none after the last whole month before
-  today (as BUD-020). The To Date column shows only in the current
+  today (as BUD-020). The to-date column shows only in the current
   year. A row's copy icon copies the month last edited in the row (the
   current month at first). The ▾ menus and the copy icon show only
   with Details and Budget (0.7.101). Category rows are indented under
@@ -2813,9 +2856,17 @@ platform has one.
 
 - **UI-040** [1.0][S] Several reports can be open at once, each in a
   window that fills the view area. Windows not on top wait in a dock
-  bar at the bottom of the main window, one text label each; clicking
+  bar at the bottom of the main window, one text label each, on one
+  row: as it fills, every label is cut with "…" in proportion to its
+  length, its tooltip giving it whole (0.7.170). A detail report's
+  label starts with what it lists ("Food: Itemized Categories", "Fuel
+  (Auto): Itemized Categories"), its title unchanged; clicking
   a label brings that window to the top. Going to any other view
-  leaves the open windows in the dock. The dock is generic. The
+  leaves the open windows in the dock. The dock is generic. Closing a
+  window shows the view under the windows; a report opened from another
+  report's or a budget's window goes back to that window instead, or if
+  that one is closed, to the one it came from. Minimize does so too when
+  that window was the last thing shown (0.7.170). The
   Calendar, Reminders (Scheduled Transactions), Accounts, Reconcile,
   and Investments (0.5.2) screens are windows too, one each. File > Exit and the
   window's close box ask to save each changed report first; Cancel
@@ -4350,6 +4401,9 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.172 | 2026-12-23 | MIG-205: *Adjust*: a gap made up by the file's newest transactions (one, or all from some day on, within 5 days of today) is named as probably not in the file's balance yet, and never ticked. The gap ticked after a test import is now under 0.01 share (was one share). Guide: Investments. No schema change. **API change:** `VgHoldingCheck` gains `unposted` (new type `VgUnposted`); `small` is under 0.01 share and not `unposted`. |
+| 0.7.171 | 2026-12-22 | BUD-020 (#120): Create Budget… lists every category as averaged and lets the user move those with spikes to a second list, budgeted month by month, in place of the three ways to start and the steady-category test. Amounts come from the last 12 whole months or a chosen year. The spikes are remembered in the book. A name holding an offered year picks that year. BUD-050: ◀ ▶ go on to another budget that holds the year. BUD-070: in Details, a future month with an actual shows all three columns; the to-date and year headings name their figure; the row under the mouse is shaded. BUD-060: the Graph View starts on the nearest period the budget holds, to-date periods included; its bars end every budget at the same line, with stripes only past it, and read without color; extra income is no longer shown as over; the actual has its own column; the row under the mouse is shaded. BUD-040: the same bar in the summary band; an amount over that rounds to $0 is on budget, also in BUD-060 and CARD-090. CAT-010: a category name already in use says where, its kind, and whether it is hidden. **API change:** `Bar` is now `end`, `budgeted`, `used`, `past`, `beyond`; `Standing` gains `to_come`, `more`, `less`; `Summary.bar` is always set; `MonthColumn` gains `detailed`; `budget_create` takes `source` (`BudgetSource`) and `spikes` in place of `start`; `budget_choices` replaces `budget_blend`; `budget_source_years` replaces `budget_actual_years`. No schema change. |
+| 0.7.170 | 2026-12-22 | RPT-020: Totals on group heading is on by default for every report, not only the tax, itemized, and budget ones: a group's totals sit on its own line, in the window, Save PDF, and CSV, and no closing "Total …" line follows. The overall total stays. A group's line is bold, open or closed, and its name is the toggle, with a faint arrow after it (in a PDF, only on closed groups). Opening or closing a group no longer moves the columns. The row under the mouse is shaded across. UI-040: closing a report opened from another report's or a budget's window goes back to that window; dock labels shorten to stay on one row, a detail report's subject first. No API or schema change. |
 | 0.7.169 | 2026-12-22 | BUD-020 (#120): Create Budget… can also copy a year's actuals with the steady categories averaged; those with spikes or gaps keep their months. **API change:** `budget_create` takes `start` (`BudgetStart`) in place of `actuals_of`; new `budget_blend`. No schema change. |
 | 0.7.168 | 2026-12-22 | BUD-020 (#120): Create Budget… makes a budget for this year or either of the next two, from the 12-month average as before or from a chosen year's actuals month by month. A budget opens on the nearest year it holds. **API change:** `budget_create` takes `year` and `actuals_of`; new `budget_actual_years`. No schema change. |
 | 0.7.167 | 2026-12-22 | CARD-090 (#119): the Budget card's gear has Customize…: this month or the year to date; the categories most over budget, closest to the limit, or chosen ones; and 3, 5 or 10 of them. Chosen categories follow a merge and a delete. **API change:** `budget_card` takes `CardOptions`; `BudgetCard.over` is `rows` (`CardRow`); `Settings.card_budget` is `budget_card`. No schema change. |

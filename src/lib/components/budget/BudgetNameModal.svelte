@@ -1,14 +1,16 @@
 <script lang="ts">
   // A budget's name (BUD-020, BUD-040): Create Budget…, Copy this
   // budget…, Edit budget name…. A refused name keeps the dialog open
-  // with the reason. Create also asks the budget's year and where its
-  // amounts come from: the average, a year's actuals, or those with the
-  // steady categories averaged.
+  // with the reason. Create also asks the budget's year, the 12 months
+  // its amounts come from, and which categories are budgeted month by
+  // month instead of averaged.
   import { call, commands } from "../../api";
   import { budgetState } from "../../state/budget.svelte";
   import { listsState } from "../../state/lists.svelte";
-  import type { BlendSplit, BudgetStart, CategoryId } from "../../types/bindings";
+  import { monthLabel } from "../../format/date";
+  import type { BudgetChoices, BudgetSource, CategoryId } from "../../types/bindings";
   import Modal from "../Modal.svelte";
+  import BudgetSplit from "./BudgetSplit.svelte";
 
   const naming = budgetState.naming!;
   const TITLES = { create: "Create budget", copy: "Copy this budget", rename: "Edit budget name" };
@@ -19,50 +21,62 @@
 
   // ---- Create Budget… (BUD-020) ----
   const thisYear = Number(listsState.today.slice(0, 4));
+  const offered = [thisYear, thisYear + 1, thisYear + 2];
   let year = $state(thisYear);
-  let start = $state<BudgetStart["kind"]>("average");
-  /** The years with actuals, latest first. */
+  /** The one offered year the name holds, if any. */
+  const yearIn = (text: string) => {
+    const numbers = text.split(/\D+/);
+    const found = offered.filter((y) => numbers.includes(String(y)));
+    return found.length === 1 ? found[0] : null;
+  };
+  let named: number | null = null;
+  /** A budget named "2027" is for 2027, unless picked otherwise after. */
+  function followName() {
+    const y = yearIn(name);
+    if (y !== null && y !== named) year = y;
+    named = y;
+  }
+  /** The years to take amounts from, latest first. */
   let years = $state<number[]>([]);
-  /** The year picked by hand; until then, the latest before the
-   * budget's own. */
-  let picked = $state<number | null>(null);
-  const source = $derived(picked ?? years.find((y) => y < year) ?? years[0] ?? null);
-  const copying = $derived(start !== "average" && source !== null);
-  const from = $derived<BudgetStart>(
-    start === "average" || source === null ? { kind: "average" } : { kind: start, year: source },
-  );
+  /** One of them; null is the last 12 whole months. */
+  let from = $state<number | null>(null);
+  const source = $derived<BudgetSource>(from === null ? { kind: "recent" } : { kind: "year", year: from });
 
-  /** The categories a blend of the year averages, and those it keeps. */
-  let split = $state<BlendSplit | null>(null);
+  let choices = $state<BudgetChoices | null>(null);
+  /** Categories moved by hand, kept when the months change. */
+  let moved = $state<Record<CategoryId, boolean>>({});
+  const spikes = $derived(
+    (choices?.rows ?? []).filter((r) => moved[r.category] ?? r.spike).map((r) => r.category),
+  );
+  const fail = (err: unknown) => (error = err instanceof Error ? err.message : String(err));
+
   $effect(() => {
-    split = null;
-    if (from.kind !== "blend") return;
+    if (naming.mode !== "create") return;
+    call(commands.budgetSourceYears()).then((list) => (years = list), fail);
+  });
+  $effect(() => {
+    if (naming.mode !== "create") return;
     let stale = false;
-    call(commands.budgetBlend(from.year)).then(
-      (s) => {
-        if (!stale) split = s;
+    choices = null;
+    call(commands.budgetChoices(source)).then(
+      (c) => {
+        if (!stale) choices = c;
       },
       (err) => {
-        if (!stale) error = err instanceof Error ? err.message : String(err);
+        if (!stale) fail(err);
       },
     );
     return () => (stale = true);
   });
-  const names = (ids: CategoryId[]) => ids.map((c) => listsState.categoryPath(c)).sort((a, b) => a.localeCompare(b));
 
-  $effect(() => {
-    if (naming.mode !== "create") return;
-    call(commands.budgetActualYears()).then(
-      (list) => (years = list),
-      (err) => (error = err instanceof Error ? err.message : String(err)),
-    );
-  });
+  /** Create waits for its categories: OK budgets what is shown. */
+  const ready = $derived(name.trim() !== "" && (naming.mode !== "create" || choices !== null));
 
   const close = () => (budgetState.naming = null);
 
   async function save(e: Event) {
     e.preventDefault();
-    if (!name.trim() || saving) return;
+    if (!ready || saving) return;
     saving = true;
     error = null;
     try {
@@ -73,7 +87,7 @@
         const made =
           naming.mode === "copy" && naming.id !== null
             ? await call(commands.budgetCopy(naming.id, name))
-            : await call(commands.budgetCreate(name, year, from));
+            : await call(commands.budgetCreate(name, year, source, [...spikes]));
         await budgetState.refresh();
         budgetState.open(made.id, year);
       }
@@ -86,69 +100,45 @@
   }
 </script>
 
-<Modal help="budgets/create-a-budget" title={TITLES[naming.mode]} onclose={close}>
+<Modal help="budgets/create-a-budget" title={TITLES[naming.mode]} wide={naming.mode === "create"} onclose={close}>
   <form onsubmit={save}>
     <label class="name">
       <span>Name</span>
-      <input type="text" bind:value={name} maxlength="60" />
+      <input type="text" bind:value={name} oninput={followName} maxlength="60" />
     </label>
     {#if naming.mode === "create"}
-      <label class="name">
-        <span>Budget for</span>
-        <select bind:value={year}>
-          {#each [thisYear, thisYear + 1, thisYear + 2] as y (y)}<option value={y}>{y}</option>{/each}
-        </select>
-      </label>
-      <fieldset>
-        <legend>Start from</legend>
-        <label class="pick">
-          <input type="radio" name="start" value="average" bind:group={start} />
-          Average of the last 12 months
+      <div class="picks">
+        <label>
+          Budget for
+          <select bind:value={year}>
+            {#each offered as y (y)}<option value={y}>{y}</option>{/each}
+          </select>
         </label>
-        <label class="pick">
-          <input type="radio" name="start" value="actuals" bind:group={start} disabled={!years.length} />
-          A year's actuals
-        </label>
-        <label class="pick">
-          <input type="radio" name="start" value="blend" bind:group={start} disabled={!years.length} />
-          A year's actuals, steady categories averaged
-        </label>
-        <label class="pick year">
-          <span>Year to copy</span>
-          <select disabled={!copying} value={source} onchange={(e) => (picked = Number(e.currentTarget.value))}>
+        <label>
+          Amounts from
+          <select bind:value={from}>
+            <option value={null}>Last 12 whole months</option>
             {#each years as y (y)}<option value={y}>{y}</option>{/each}
           </select>
         </label>
-      </fieldset>
+      </div>
       <p class="note">
-        {#if !copying}
-          Every month's budget is the category's average over the last 12 whole months.
-        {:else if start === "blend"}
-          A category that runs about the same from month to month gets its {source} average in every month. One with
-          spikes or gaps keeps what {source} had in each month.
-          {#if source === thisYear}{source} isn't over: averages use its finished months, and the other categories'
-            unfinished months copy only what is entered so far.{/if}
-        {:else}
-          Each month's budget is what {source} had in that month, with the categories used in {source}.
-          {#if source === thisYear}{source} isn't over: its unfinished months copy only what is entered so far.{/if}
-        {/if}
+        A category on the left gets its monthly average in every month. Click one with quarterly or yearly bills to move
+        it to the right: each month then gets what it had in that month.
       </p>
-      {#if split}
-        {#each [{ label: "Averaged", ids: split.averaged }, { label: "Kept month by month", ids: split.kept }] as part (part.label)}
-          <details>
-            <summary>{part.label}: {part.ids.length}</summary>
-            <ul>
-              {#each names(part.ids) as n (n)}<li>{n}</li>{/each}
-            </ul>
-          </details>
-        {/each}
+      {#if choices}
+        <p class="note">
+          Averages are of {monthLabel(choices.from)} to {monthLabel(choices.to)}.
+          {#if from === thisYear}{from} isn't over: on the right, its unfinished months get only what is entered so far.{/if}
+        </p>
+        <BudgetSplit rows={choices.rows} bind:moved />
       {/if}
     {/if}
     {#if error}<p class="err" role="alert">⚠ {error}</p>{/if}
     <div class="buttons">
       <span class="grow"></span>
       <button type="button" onclick={close}>Cancel</button>
-      <button type="submit" disabled={!name.trim() || saving}>OK</button>
+      <button type="submit" disabled={!ready || saving}>OK</button>
     </div>
   </form>
 </Modal>
@@ -167,29 +157,18 @@
   .name input {
     flex: 1;
   }
-  fieldset {
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    display: grid;
-    gap: 0.4rem;
-    margin: 0;
-  }
-  .pick {
+  .picks {
     display: flex;
-    gap: 0.4rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+  }
+  .picks label {
+    display: inline-flex;
+    gap: 0.5rem;
     align-items: center;
-  }
-  .year {
-    margin-left: 1.6rem;
-  }
-  details ul {
-    margin: 0.2rem 0 0;
-    max-height: 9rem;
-    overflow-y: auto;
   }
   .note {
     margin: 0;
-    max-width: 30rem;
     opacity: 0.85;
   }
   .err {

@@ -6,8 +6,9 @@
   import { call, commands } from "../../api";
   import { budgetState, type BudgetWin } from "../../state/budget.svelte";
   import { statusState } from "../../state/status.svelte";
-  import { parseMoney, formatMoneyWhole } from "../../format/money";
-  import type { GraphAt, GraphPeriod, GraphRow, GraphView } from "../../types/bindings";
+  import { isZeroMoney, parseMoney, formatMoneyWhole } from "../../format/money";
+  import type { GraphAt, GraphPeriod, GraphRow, GraphView, Standing } from "../../types/bindings";
+  import BudgetBar from "./BudgetBar.svelte";
   import BudgetSummary from "./BudgetSummary.svelte";
 
   let {
@@ -19,7 +20,7 @@
   }: {
     w: BudgetWin;
     /** Whether `year` is held, after asking to create it (BUD-050). */
-    ensureYear: (year: number, held: number[]) => Promise<boolean>;
+    ensureYear: (year: number, held: number[], to?: { at: GraphAt | null }) => Promise<boolean>;
     drill: (r: GraphRow, from: string, to: string) => void;
     viewPick: Snippet;
     gear: Snippet;
@@ -34,6 +35,16 @@
     ["last_3_months", "Last 3 months"],
     ["last_6_months", "Last 6 months"],
   ];
+
+  const STANDING: Record<Standing, string> = {
+    left: "left",
+    over: "over",
+    under: "under",
+    to_come: "to come",
+    more: "more than budgeted",
+    less: "less than budgeted",
+  };
+  const KEY = { actual: "Actual", left: "Budget left", over: "Over budget", end: "End of budget" };
 
   let view = $state<GraphView | null>(null);
   let error = $state<string | null>(null);
@@ -61,10 +72,12 @@
   }
   async function go(at: GraphAt | null) {
     if (!at || !view) return;
-    if (await ensureYear(at.year, view.budget.years)) w.at = at;
+    if (await ensureYear(at.year, view.budget.years, { at })) w.at = at;
   }
-  async function createMissing(year: number) {
-    if (view && (await ensureYear(year, view.budget.years))) await load();
+  /** The other budget of the year this one lacks, else null. */
+  const other = $derived(view && view.missing_year !== null ? budgetState.neighbor(w.budget, view.missing_year) : null);
+  async function addMissing(year: number) {
+    if (view && (await ensureYear(year, view.budget.years, { at: view.at }))) await load();
   }
 
   // ---- The period's budget (hover makes it an edit box) ----
@@ -99,6 +112,9 @@
       el.blur();
     }
   }
+
+  /** Spent past the budget; more income than budgeted is not. */
+  const isOver = (r: GraphRow) => r.standing === "over" || r.standing === "under";
 
   interface Shown {
     row: GraphRow;
@@ -137,7 +153,7 @@
   {#if view?.at}
     <span class="nav">
       <button type="button" aria-label="Previous period" disabled={!view.prev} onclick={() => void go(view!.prev)}>◀</button>
-      <strong>{view.title}</strong>
+      <strong data-widest={view.period === "monthly" ? "September 0000" : null}>{view.title}</strong>
       <button type="button" aria-label="Next period" disabled={!view.next} onclick={() => void go(view!.next)}>▶</button>
     </span>
   {/if}
@@ -149,19 +165,25 @@
   {#if view.missing_year !== null}
     <p class="note">
       ⚠ No budget for {view.missing_year}: budgets are 0.
-      <button type="button" onclick={() => void createMissing(view!.missing_year!)}>Create {view.missing_year}…</button>
+      <button type="button" onclick={() => void addMissing(view!.missing_year!)}
+        >{other ? `Open “${other.name}”` : `Create ${view.missing_year}…`}</button
+      >
     </p>
   {/if}
 
   <BudgetSummary summary={view.summary} />
 
+  <ul class="key" aria-label="Key to the bars">
+    {#each Object.entries(KEY) as [k, label] (k)}<li><i class={k}></i>{label}</li>{/each}
+  </ul>
   <div class="graph-wrap">
     <table class="graph">
       <thead>
         <tr>
           <th class="label">Category</th>
-          <th class="barcol">Actual</th>
-          <th class="num">Balance</th>
+          <th class="num actual">Actual</th>
+          <th class="barcol" aria-label="Actual against budget"></th>
+          <th class="num standing">Balance</th>
           <th class="num">Budget</th>
         </tr>
       </thead>
@@ -191,33 +213,20 @@
                 <span class="path">{r.prefix}</span><b>{r.name}</b>
               {/if}
             </th>
-            <td class="barcol">
-              <div class="track">
-                {#if r.bar}
-                  {@const b = r.bar}
-                  {#if b.split === null}
-                    <div class="fill" style:width="{b.fill / 10}%"></div>
-                  {:else}
-                    <!-- Over: the whole bar striped, the part past the budget lighter. -->
-                    <div class="fill over" style:width="{b.split / 10}%"></div>
-                    <div class="fill over past" style:left="{b.split / 10}%" style:width="{100 - b.split / 10}%"></div>
-                  {/if}
-                {/if}
-                <span class="actual">
-                  {#if s.kind === "row" || s.kind === "other" || s.kind === "child"}
-                    <button type="button" class="fig" title="Show the transactions" onclick={() => drill(r, view!.from, view!.to)}
-                      >{formatMoneyWhole(r.figures.actual)}</button>
-                  {:else}
-                    {formatMoneyWhole(r.figures.actual)}
-                  {/if}
-                </span>
-              </div>
-            </td>
             <td class="num">
-              {#if r.standing === "left"}
-                {formatMoneyWhole(r.amount)} left
+              {#if s.kind === "row" || s.kind === "other" || s.kind === "child"}
+                <button type="button" class="fig" title="Show the transactions" onclick={() => drill(r, view!.from, view!.to)}
+                  >{formatMoneyWhole(r.figures.actual)}</button>
               {:else}
-                <span class="bad">⚠ {formatMoneyWhole(r.amount)} {r.standing}</span>
+                {formatMoneyWhole(r.figures.actual)}
+              {/if}
+            </td>
+            <td class="barcol">{#if r.bar}<BudgetBar bar={r.bar} extra={!isOver(r)} none={isZeroMoney(r.entered)} />{/if}</td>
+            <td class="num">
+              {#if isOver(r)}
+                <span class="bad">⚠ {formatMoneyWhole(r.amount)} {STANDING[r.standing]}</span>
+              {:else}
+                {formatMoneyWhole(r.amount)} {STANDING[r.standing]}
               {/if}
             </td>
             <td class="num">
@@ -256,6 +265,18 @@
     gap: 0.4rem;
     align-items: center;
   }
+  /* As wide as the longest month, so ▶ stays put from month to month. */
+  .nav strong {
+    display: inline-grid;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .nav strong::after {
+    content: attr(data-widest);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
   .err,
   .bad {
     color: var(--bad);
@@ -265,13 +286,55 @@
   .note {
     margin: 0;
   }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-register);
+  }
+  .key li {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  /* The parts as BudgetBar draws them. */
+  .key i {
+    box-sizing: border-box;
+    width: 2em;
+    height: 1.1em;
+  }
+  .key .actual {
+    background: var(--good);
+  }
+  .key .left {
+    border: 1px solid var(--good);
+    background: color-mix(in srgb, var(--good) 18%, var(--bg));
+  }
+  .key .over {
+    border: 1px solid var(--bad);
+    background: repeating-linear-gradient(135deg, var(--bad) 0 4px, var(--bg) 4px 8px);
+  }
+  .key .end {
+    width: 3px;
+    background: var(--fg);
+  }
   .graph-wrap {
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /* A month with fewer rows keeps the scrollbar's room. */
+    scrollbar-gutter: stable;
+    container-type: inline-size;
   }
+  /* Fixed widths, so the columns stay put from period to period
+     whatever the amounts; the bar takes the rest. */
   .graph {
+    table-layout: fixed;
     width: 100%;
+    min-width: 58em;
     border-collapse: collapse;
     font-size: var(--fs-register);
   }
@@ -290,18 +353,31 @@
   tbody tr:nth-child(even) {
     background: var(--row-alt);
   }
+  /* The row under the mouse, as in the Annual View. */
+  tbody tr:hover > * {
+    background-image: linear-gradient(var(--hover-bg), var(--hover-bg));
+    box-shadow:
+      inset 0 1px var(--fg),
+      inset 0 -1px var(--fg);
+  }
   tbody .label {
     font-weight: normal;
   }
-  .label {
+  .graph .label {
+    width: max(17em, 24cqw);
     text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .num {
+    width: 8em;
     text-align: right;
   }
-  .barcol {
-    width: 55%;
-    text-align: left;
+  .num.actual {
+    width: 6em;
+  }
+  .num.standing {
+    width: 15em;
   }
   .group th,
   .group td,
@@ -326,36 +402,6 @@
   }
   .path {
     opacity: 0.85;
-  }
-  .track {
-    position: relative;
-    height: 1.3em;
-    border: 1px solid var(--line);
-    border-radius: 3px;
-    overflow: hidden;
-  }
-  .fill {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    background: var(--good);
-  }
-  .fill.over {
-    background: repeating-linear-gradient(45deg, var(--bad) 0 6px, transparent 6px 9px), var(--bad);
-  }
-  .fill.past {
-    opacity: 0.5;
-  }
-  /* On its own background, so it reads on any bar in any theme. */
-  .actual {
-    position: absolute;
-    left: 0.3rem;
-    top: 50%;
-    transform: translateY(-50%);
-    padding: 0 0.25rem;
-    background: var(--bg);
-    border-radius: 2px;
   }
   .fold,
   .fig {

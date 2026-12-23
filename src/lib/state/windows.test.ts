@@ -33,6 +33,62 @@ describe("windows", () => {
     expect(viewState.current).toBe("search");
   });
 
+  it("closing a detail window goes back to the one it was opened from", async () => {
+    viewState.navigate("search");
+    const report = windowState.add("test", () => "Report");
+    windowState.show(report);
+    const detail = windowState.add("test", () => "Detail");
+    windowState.setFrom(detail, report);
+    windowState.show(detail);
+    const deeper = windowState.add("test", () => "Deeper");
+    windowState.setFrom(deeper, detail);
+    windowState.show(deeper);
+    // Closed from the dock while another shows: nothing moves.
+    await windowState.close(detail);
+    expect(windowState.shown).toBe(deeper);
+    // Its opener is gone: on to that one's opener.
+    await windowState.close(deeper);
+    expect(windowState.shown).toBe(report);
+    // Not opened from a window: the view under the windows.
+    await windowState.close(report);
+    expect(viewState.current).toBe("search");
+  });
+
+  it("a detail window closes to its report after a visit elsewhere; reopened ones too", async () => {
+    windowState.register("again", { reopen: () => windowState.add("again", () => "Again") });
+    const report = windowState.add("again", () => "Report");
+    windowState.show(report);
+    const detail = windowState.add("again", () => "Detail");
+    windowState.setFrom(detail, report);
+    windowState.show(detail);
+    viewState.navigate("account", { account: 1 });
+    windowState.show(detail);
+    await windowState.close(detail);
+    expect(windowState.shown).toBe(report);
+    await windowState.close(report);
+    const report2 = windowState.revive(report)!;
+    const detail2 = windowState.revive(detail)!;
+    windowState.show(detail2);
+    await windowState.close(detail2);
+    expect(windowState.shown).toBe(report2);
+  });
+
+  it("minimizing a detail window goes back to its report only when just come from there", () => {
+    const report = windowState.add("test", () => "Report");
+    const detail = windowState.add("test", () => "Detail");
+    windowState.setFrom(detail, report);
+    windowState.show(report);
+    windowState.show(detail);
+    windowState.minimize();
+    expect(windowState.shown).toBe(report);
+    expect(windowState.wins).toHaveLength(2);
+    // Looked at from an account: back to the account.
+    viewState.navigate("account", { account: 1 });
+    windowState.show(detail);
+    windowState.minimize();
+    expect(viewState.current).toBe("account");
+  });
+
   it("closing keeps the window in history; revive reopens it under a new number", async () => {
     windowState.register("kept", { keep: () => "memo", reopen: (k) => windowState.add("kept", () => `B ${k}`) });
     viewState.navigate("search");

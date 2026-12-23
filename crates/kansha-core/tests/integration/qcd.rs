@@ -260,7 +260,8 @@ fn budget_actuals(fx: &mut Fx, cats: &[CategoryId]) -> Vec<Money> {
                 today,
                 "Home",
                 today.year(),
-                budget::BudgetStart::Average,
+                budget::BudgetSource::Recent,
+                &[],
             )
         })
         .unwrap()

@@ -375,11 +375,17 @@ transactions, never balances, unless you adjust a holding.
 To fix a fund whose shares differ, tick **Adjust** on its row and
 click **Import**. Kansha adds **Shares added** or **Shares removed**
 for the difference, dated today, at Vanguard's price, with the memo
-"Match Vanguard holdings". A difference under one share is usually
+"Match Vanguard holdings". A difference under 0.01 share is usually
 rounding from old records, and is ticked for you after **Test
 import**. A larger one is left unticked: it is probably a missing
 transaction, so find and enter it first. Undoing the import also
 removes the adjustments. Cash is never adjusted.
+
+A file can list a transaction before its share balance includes it,
+often the day after a dividend. When the file's newest transactions
+make up the whole difference, the row names them and is left
+unticked. Leave it so and import: a file downloaded a day or two later
+should agree.
 
 ::: {.shot id="vanguard-result"}
 The window after Test import: the Rows box with its "2 more rows

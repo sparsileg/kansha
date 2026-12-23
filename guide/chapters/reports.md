@@ -62,8 +62,12 @@ each part.
 ### See the transactions behind a number
 
 Click any amount. Kansha opens the transactions that make it up,
-each of which opens in its register. A group's heading folds its rows
-away and brings them back.
+each of which opens in its register. Close the list to go back to the
+report you came from.
+
+Bold lines with an arrow are groups. Click a group's name to fold its
+rows away (▸), and again to bring them back (▾). **Save PDF…** prints
+the groups as you left them; **Export CSV** always writes every row.
 
 ::: tip
 Before you trust a category's total, click it. A transaction in the
@@ -79,8 +83,9 @@ report.
 
 - **Title** of the report.
 - **Totals only**: the totals without the rows under them.
-- **Totals on group heading**: a group's total on its heading line,
-  as the tax forms show it.
+- **Totals on group heading**: a group's total on its heading line.
+  On to start with; off, the total follows the group's rows on a line
+  of its own.
 - **Cents (no rounding)**: show cents, or round to whole dollars.
 - **Accounts with zero balances** (Net Worth).
 - **Transfers** and **Cash flow (transfers to other accounts)**

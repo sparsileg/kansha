@@ -85,7 +85,8 @@ fn distributions(fx: &mut Fx) -> Money {
                 today,
                 "Home",
                 today.year(),
-                budget::BudgetStart::Average,
+                budget::BudgetSource::Recent,
+                &[],
             )
         })
         .unwrap()

@@ -11,8 +11,8 @@ mod view;
 pub use period::{GraphAt, GraphPeriod};
 pub(crate) use period::{Ym, add_months};
 pub use service::{
-    blend, copy, copy_month, create, create_year, delete, losing_amounts, rename, set, set_average,
-    set_categories, set_period, with_undo,
+    choices, copy, copy_month, create, create_year, delete, losing_amounts, rename, set,
+    set_average, set_categories, set_period, source_years, with_undo,
 };
 pub use view::{
     AnnualGroup, AnnualRow, AnnualView, Bar, BudgetCard, BudgetFigures, CardList, CardOptions,
@@ -24,6 +24,7 @@ pub(crate) use view::{Group, Line, build, chosen, first_day, last_day, minus, pl
 use serde::{Deserialize, Serialize};
 
 use crate::categories::CategoryId;
+use crate::date::Date;
 use crate::money::Money;
 use crate::text_enum::text_enum;
 
@@ -46,30 +47,42 @@ pub struct Budget {
     pub years: Vec<i32>,
 }
 
-/// Where a new budget's amounts come from (BUD-020).
+/// The 12 months a new budget's amounts come from (BUD-020).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum BudgetStart {
-    /// Every month at the category's monthly average over the 12 whole
-    /// months before this one (0 with none), with the categories used
-    /// in the last 12 months.
-    Average,
-    /// Each month at `year`'s actual for the same month, with the
-    /// categories used in it.
-    Actuals { year: i32 },
-    /// As `Actuals`, but a category that runs about the same from month
-    /// to month gets its average over `year`'s finished months.
-    Blend { year: i32 },
+pub enum BudgetSource {
+    /// The 12 whole months before this one.
+    Recent,
+    /// A calendar year. One that isn't over averages its finished
+    /// months.
+    Year { year: i32 },
 }
 
-/// How [`BudgetStart::Blend`] treats a year's categories.
+/// One category Create Budget… offers (BUD-020), in whole dollars and
+/// its usual sign.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct BlendSplit {
-    pub averaged: Vec<CategoryId>,
-    /// Those with spikes or gaps: each month keeps its actual.
-    pub kept: Vec<CategoryId>,
+pub struct BudgetChoice {
+    pub category: CategoryId,
+    /// Each month's budget when averaged.
+    pub average: Money,
+    /// The month furthest from zero, and which one (1 to 12).
+    pub largest: Money,
+    pub largest_month: u32,
+    /// Budgeted month by month the last time a budget was created.
+    pub spike: bool,
+}
+
+/// What Create Budget… shows for a [`BudgetSource`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct BudgetChoices {
+    /// The first and last day averaged.
+    pub from: Date,
+    pub to: Date,
+    /// Largest month first.
+    pub rows: Vec<BudgetChoice>,
 }
 
 /// One month's budget for one category. Zero is not stored.

@@ -113,6 +113,21 @@ fn bad(at: GraphAt) -> Error {
     ))
 }
 
+/// The day a Graph period counts from in a budget holding `years`:
+/// today, or the nearest day in a year it holds (January 1 of a coming
+/// year, December 31 of a past one). Last 3 and Last 6 months keep
+/// today; they count a month the budget lacks as 0 (BUD-050).
+pub(crate) fn day_in(years: &[i32], period: GraphPeriod, today: Date) -> Result<Date> {
+    if matches!(period, GraphPeriod::Last3Months | GraphPeriod::Last6Months) {
+        return Ok(today);
+    }
+    match years.iter().min_by_key(|y| y.abs_diff(today.year())) {
+        Some(&y) if y > today.year() => Date::from_ymd(y, 1, 1),
+        Some(&y) if y < today.year() => Date::from_ymd(y, 12, 31),
+        _ => Ok(today),
+    }
+}
+
 /// The months `period` covers, `at` its month, quarter, or year (the
 /// current one when `None`).
 pub(crate) fn resolve(period: GraphPeriod, at: Option<GraphAt>, today: Date) -> Result<Span> {

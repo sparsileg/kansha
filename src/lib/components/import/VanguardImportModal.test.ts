@@ -103,6 +103,7 @@ function holding(security: string, file: string, book: string, more: Partial<VgH
     differs: true,
     price: null,
     small: false,
+    unposted: [],
     adjust_action: "",
     adjust_quantity: "0",
     adjusted: false,
@@ -123,7 +124,7 @@ function result(o: VanguardOptions, dryRun: boolean): VgResult {
     adjustments: adjust.length,
     errors: [],
     holdings: [
-      // Rounding: under a share apart.
+      // Rounding: under 0.01 share apart.
       holding("VTI", "10.004", "10", {
         price: "250",
         small: true,
@@ -137,6 +138,14 @@ function result(o: VanguardOptions, dryRun: boolean): VgResult {
         adjust_action: "Shares removed",
         adjust_quantity: "2",
         adjusted: chosen("VXUS"),
+      }),
+      // The balance is from before the newest reinvestment.
+      holding("VTSAX", "321.681", "322.68", {
+        price: "174.84",
+        unposted: [{ date: "2026-12-22", action: "Reinvest div" }],
+        adjust_action: "Shares removed",
+        adjust_quantity: "0.999",
+        adjusted: chosen("VTSAX"),
       }),
       // No security in the book.
       holding("NEWF", "1", "0", { price: "20" }),
@@ -226,7 +235,7 @@ describe("Import from Vanguard (MIG-205)", () => {
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
   });
 
-  it("ticks a gap under one share to adjust; a larger one waits and says why", async () => {
+  it("ticks a rounding gap to adjust; a larger one waits and says why", async () => {
     await open();
     await test();
     // The test itself adjusted nothing: nothing was chosen yet.
@@ -235,9 +244,13 @@ describe("Import from Vanguard (MIG-205)", () => {
     expect(box("Shares added 0.004 @ 250").checked).toBe(true);
     expect(box("Shares removed 2 @ 60").checked).toBe(false);
     expect(screen.getByText("Probably a missing transaction: look for it first.")).toBeTruthy();
+    expect(box("Shares removed 0.999 @ 174.84").checked).toBe(false);
+    expect(
+      screen.getByText("The file's balance probably doesn't include Reinvest div 12/22/2026 yet: leave it unticked."),
+    ).toBeTruthy();
     expect(screen.getByText("Cannot adjust: no such security in Kansha.")).toBeTruthy();
     // A difference is a symbol, never color alone; BND agrees.
-    expect(screen.getAllByText("≠")).toHaveLength(3);
+    expect(screen.getAllByText("≠")).toHaveLength(4);
   });
 
   it("sends only the ticked holdings with Import, and marks them adjusted", async () => {

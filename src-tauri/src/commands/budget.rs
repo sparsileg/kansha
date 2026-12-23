@@ -3,7 +3,7 @@
 use kansha_core::Clock;
 use kansha_core::Money;
 use kansha_core::budget::{
-    self, AnnualView, BlendSplit, Budget, BudgetCard, BudgetId, BudgetStart, CardOptions,
+    self, AnnualView, Budget, BudgetCard, BudgetChoices, BudgetId, BudgetSource, CardOptions,
     CopyScope, GraphAt, GraphPeriod, GraphView,
 };
 use kansha_core::categories::CategoryId;
@@ -19,32 +19,37 @@ pub fn budget_list(state: State<'_, AppState>) -> CmdResult<Vec<Budget>> {
     state.read(|db, _| budgets::list(db.conn()))
 }
 
-/// The years Create Budget… can copy actuals from, latest first
+/// The years Create Budget… can take amounts from, latest first
 /// (BUD-020).
 #[tauri::command]
 #[specta::specta]
-pub fn budget_actual_years(state: State<'_, AppState>) -> CmdResult<Vec<i32>> {
-    state.read(|db, today| budgets::actual_years(db.conn(), today.year()))
+pub fn budget_source_years(state: State<'_, AppState>) -> CmdResult<Vec<i32>> {
+    state.read(|db, today| budget::source_years(db.conn(), today))
 }
 
-/// Which of `year`'s categories a blend averages (BUD-020).
+/// The categories Create Budget… offers from `source` (BUD-020).
 #[tauri::command]
 #[specta::specta]
-pub fn budget_blend(state: State<'_, AppState>, year: i32) -> CmdResult<BlendSplit> {
-    state.read(|db, today| budget::blend(db.conn(), today, year))
+pub fn budget_choices(
+    state: State<'_, AppState>,
+    source: BudgetSource,
+) -> CmdResult<BudgetChoices> {
+    state.read(|db, today| budget::choices(db.conn(), today, source))
 }
 
-/// Create Budget… (BUD-020) for `year`, its amounts from `start`.
+/// Create Budget… (BUD-020) for `year` from `source`'s months: `spikes`
+/// month by month, the rest averaged.
 #[tauri::command]
 #[specta::specta]
 pub fn budget_create(
     state: State<'_, AppState>,
     name: String,
     year: i32,
-    start: BudgetStart,
+    source: BudgetSource,
+    spikes: Vec<CategoryId>,
 ) -> CmdResult<Budget> {
     let today = state.clock().today();
-    state.write(|tx| budget::create(tx, today, &name, year, start))
+    state.write(|tx| budget::create(tx, today, &name, year, source, &spikes))
 }
 
 /// Copy this budget… (BUD-040).

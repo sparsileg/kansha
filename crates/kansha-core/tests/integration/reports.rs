@@ -1256,9 +1256,9 @@ fn settings_saved_by_an_older_version_still_load() {
 }
 
 #[test]
-fn totals_on_heading_and_compact_for_tax_and_itemized_reports() {
+fn totals_on_heading_by_default_and_compact_for_tax_and_itemized_reports() {
     let fx = fixture();
-    for (kind, on) in [
+    for (kind, compact) in [
         (ReportKind::TaxSchedule, true),
         (ReportKind::TaxSummary, true),
         (ReportKind::ItemizedCategories, true),
@@ -1267,15 +1267,15 @@ fn totals_on_heading_and_compact_for_tax_and_itemized_reports() {
         (ReportKind::CapitalGains, false),
     ] {
         let r = run(&fx, &settings(kind));
-        assert_eq!(r.totals_on_heading, on, "{kind:?}");
-        assert_eq!(r.compact, on, "{kind:?}");
+        assert!(r.totals_on_heading, "{kind:?}");
+        assert_eq!(r.compact, compact, "{kind:?}");
     }
     let mut s = settings(ReportKind::TaxSchedule);
     s.totals_on_heading = Some(false);
     assert!(!run(&fx, &s).totals_on_heading);
     let mut s = settings(ReportKind::CapitalGains);
-    s.totals_on_heading = Some(true);
-    assert!(run(&fx, &s).totals_on_heading);
+    s.totals_on_heading = Some(false);
+    assert!(!run(&fx, &s).totals_on_heading);
 }
 
 #[test]
@@ -1334,8 +1334,9 @@ fn csv_export_expands_every_group() {
         lines[2],
         ",\"Account\",\"Security\",\"Shares\",\"Bought\",\"Sold\",\"Gross Proceeds\",\"Cost Basis\",\"Realized Gain/Loss\""
     );
-    assert_eq!(lines[3], "\"SHORT TERM\",,,,,,,,");
-    assert_eq!(lines[5], "\"Total SHORT TERM\",,,,,,700.00,600.00,100.00");
+    // A group's totals sit on its own line (RPT-020).
+    assert_eq!(lines[3], "\"SHORT TERM\",,,,,,700.00,600.00,100.00");
+    assert!(!csv.contains("Total SHORT TERM"), "{csv}");
     assert_eq!(
         *lines.last().unwrap(),
         "\"OVERALL TOTAL\",,,,,,2100.00,1600.00,500.00"
@@ -1534,7 +1535,8 @@ fn every_report_runs_on_the_sample_book_and_balances() {
             today,
             "Household",
             today.year(),
-            kansha_core::budget::BudgetStart::Average,
+            kansha_core::budget::BudgetSource::Recent,
+            &[],
         )
     })
     .unwrap();

@@ -640,6 +640,25 @@ describe("Report windows", () => {
     expect(windowState.wins).toHaveLength(2);
   });
 
+  it("the dock puts what a detail report lists first; its heading is unchanged", async () => {
+    const custom = { ...inst.settings.range, preset: "custom" as const };
+    const d = await reportState.openWith({
+      ...inst.settings,
+      kind: "itemized_categories",
+      range: custom,
+      title: "Itemized Categories: Food",
+    });
+    expect(windowState.labels().get(d.id)).toBe("Itemized Categories: Food");
+    expect(windowState.dockLabels().get(d.id)).toBe("Food: Itemized Categories");
+    d.settings.title = "Itemized Categories: Auto:Fuel";
+    expect(d.dockLabel).toBe("Fuel (Auto): Itemized Categories");
+    d.settings.range = { ...custom, preset: "last_year" };
+    expect(d.dockLabel).toBe("Fuel (Auto): Itemized Categories - Last year");
+    // A title of the user's own stays as it is.
+    d.settings.title = "Eating out";
+    expect(d.dockLabel).toBe("Eating out - Last year");
+  });
+
   it("a category figure opens Itemized Categories in a second window", async () => {
     run.mockImplementation(() =>
       ok({
@@ -659,6 +678,11 @@ describe("Report windows", () => {
       range: { preset: "custom", from: "2025-01-01", to: "2025-03-31" },
       categories: [7],
     });
+    // Closing it comes back to the report.
+    await windowState.close(second.id);
+    expect(windowState.shown).toBe(inst.id);
+    await fireEvent.click(screen.getByRole("button", { name: "-5.00" }));
+    await waitFor(() => expect(windowState.wins).toHaveLength(2));
     // The menu opens its own copy; the drill-down stays.
     await reportState.open("itemized_categories");
     expect(windowState.wins).toHaveLength(3);

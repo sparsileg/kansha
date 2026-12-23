@@ -166,6 +166,15 @@ impl Event {
         }
     }
 
+    /// Shares in (+) or out (−), raw.
+    pub fn shares(&self) -> i64 {
+        match self.kind {
+            Kind::Reinvest | Kind::Buy | Kind::ConvIn | Kind::ShareIn => self.qty.raw(),
+            Kind::Sell | Kind::ShareOut | Kind::ConvOut => -self.qty.raw(),
+            Kind::CashIn | Kind::CashOut | Kind::Dividend | Kind::Tax | Kind::Nothing => 0,
+        }
+    }
+
     pub fn action(&self) -> Option<InvAction> {
         Some(match self.kind {
             Kind::CashIn => InvAction::CashIn,

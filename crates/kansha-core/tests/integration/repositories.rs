@@ -468,11 +468,36 @@ fn category_rules() {
             &CategoryFields::new("FUEL", CategoryKind::Expense).under(auto.id),
         )
     });
-    assert!(matches!(dup, Err(Error::Constraint(_))), "{dup:?}");
-    write(&mut db, |tx| {
+    assert_eq!(
+        dup.unwrap_err().to_string(),
+        r#""Fuel" already exists under "Auto" (expense)"#
+    );
+    let top = write(&mut db, |tx| {
         categories::insert(tx, &CategoryFields::new("Fuel", CategoryKind::Expense))
     })
     .unwrap();
+
+    // The one in the way may be of the other kind, and hidden.
+    let mut f = top.fields.clone();
+    f.hidden = true;
+    write(&mut db, |tx| categories::update(tx, top.id, &f)).unwrap();
+    let taken = r#""Fuel" already exists at the top level (expense, hidden)"#;
+    let r = write(&mut db, |tx| {
+        categories::insert(tx, &CategoryFields::new(" fuel ", CategoryKind::Income))
+    });
+    assert_eq!(r.unwrap_err().to_string(), taken);
+    // Renaming or moving one says the same; its own name is no clash.
+    let mut f = auto.fields.clone();
+    f.name = "fuel".into();
+    let r = write(&mut db, |tx| categories::update(tx, auto.id, &f));
+    assert_eq!(r.unwrap_err().to_string(), taken);
+    let mut f = fuel.fields.clone();
+    f.parent = None;
+    let r = write(&mut db, |tx| categories::update(tx, fuel.id, &f));
+    assert_eq!(r.unwrap_err().to_string(), taken);
+    let mut f = auto.fields.clone();
+    f.name = "AUTO".into();
+    write(&mut db, |tx| categories::update(tx, auto.id, &f)).unwrap();
 
     // Kind must match parent.
     let r = write(&mut db, |tx| {

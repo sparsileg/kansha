@@ -981,6 +981,110 @@ fn holdings_that_differ_are_adjusted_only_when_chosen() {
     assert_eq!(register(&b, a).len(), 3);
 }
 
+/// One Dividend + Reinvestment pair of VTI at 250.00.
+fn reinvested(day: &str, shares: &str, amount: &str) -> [String; 2] {
+    let neg = format!("-{amount}");
+    [
+        row(
+            A, day, day, "Dividend", "VTI", "0", "1.00", amount, "0", amount,
+        ),
+        row(
+            A,
+            day,
+            day,
+            "Reinvestment",
+            "VTI",
+            shares,
+            "250.00",
+            &neg,
+            "0",
+            &neg,
+        ),
+    ]
+}
+
+/// MIG-205: a balance that leaves out the newest rows is not taken for
+/// rounding or a missing transaction. Today is 2026-12-19.
+#[test]
+fn a_gap_the_newest_rows_make_is_named_and_not_small() {
+    let check = |file: &str, rows: &[String]| {
+        let (mut b, a, vti, _) = setup();
+        b.invest(&trade(
+            InvAction::Buy,
+            a,
+            vti,
+            "2026-02-01",
+            "10",
+            "2000.00",
+        ))
+        .unwrap();
+        let f = files(&format!("{A},VTI FUND,VTI,{file},250.00,0,,,,\n"), rows);
+        let clock = *b.clock();
+        let r = f
+            .run(b.db_mut(), &clock, &no_start(&[A]), true, None)
+            .unwrap();
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let h = r.holdings[0].clone();
+        let days: Vec<String> = h
+            .unposted
+            .iter()
+            .map(|u| format!("{} {}", u.action, u.date))
+            .collect();
+        (h.differs, h.small, days)
+    };
+    let label = InvAction::ReinvestDividend.label();
+    let named =
+        |days: &[&str]| -> Vec<String> { days.iter().map(|d| format!("{label} {d}")).collect() };
+    let new = reinvested("2026-12-18", "0.999", "249.75");
+    // The balance is from before the reinvestment.
+    assert_eq!(check("10", &new), (true, false, named(&["2026-12-18"])));
+    // Even one under the rounding limit.
+    let tiny = reinvested("2026-12-18", "0.004", "1.00");
+    assert_eq!(check("10", &tiny), (true, false, named(&["2026-12-18"])));
+    // Two rows not in it yet, together.
+    let two = [reinvested("2026-12-17", "0.5", "125.00"), new.clone()].concat();
+    assert_eq!(
+        check("10", &two),
+        (true, false, named(&["2026-12-17", "2026-12-18"]))
+    );
+    // The balance has them.
+    assert_eq!(check("10.999", &new), (false, false, vec![]));
+    // The gap goes the other way: shares the book lacks.
+    assert_eq!(check("11.998", &new), (true, false, vec![]));
+    // Months old: the balance would have it by now.
+    let old = reinvested("2026-06-18", "0.999", "249.75");
+    assert_eq!(check("10", &old), (true, false, vec![]));
+    // Rounding is under 0.01 share.
+    assert_eq!(check("10.009", &[]), (true, true, vec![]));
+    assert_eq!(check("10.01", &[]), (true, false, vec![]));
+}
+
+/// The same file again, its rows now in the register: still named.
+#[test]
+fn a_row_already_in_the_register_can_be_the_one_not_in_the_balance() {
+    let (mut b, a, vti, _) = setup();
+    b.invest(&trade(
+        InvAction::Buy,
+        a,
+        vti,
+        "2026-02-01",
+        "10",
+        "2000.00",
+    ))
+    .unwrap();
+    let f = files(
+        &format!("{A},VTI FUND,VTI,10,250.00,2500.00,,,,\n"),
+        &reinvested("2026-12-18", "1.206", "301.50"),
+    );
+    run(&mut b, &f, &no_start(&[A]));
+    let clock = *b.clock();
+    let r = f
+        .run(b.db_mut(), &clock, &no_start(&[A]), true, None)
+        .unwrap();
+    assert_eq!(r.transactions, 0);
+    assert_eq!(r.holdings[0].unposted.len(), 1);
+}
+
 #[test]
 fn a_dry_run_leaves_nothing() {
     let (mut b, a, _, _) = setup();

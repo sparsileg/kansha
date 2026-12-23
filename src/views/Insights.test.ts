@@ -1095,7 +1095,7 @@ describe("Insights: Budget (CARD-090)", () => {
     name: "Household",
     year: 2026,
     held: true,
-    summary: { range: "Oct 2026", spending: "720.00", budget: "1000.00", amount: "280.00", over: false, bar: { fill: 720, split: null } },
+    summary: { range: "Oct 2026", spending: "720.00", budget: "1000.00", amount: "280.00", over: false, bar: { end: 666, budgeted: true, used: 480, past: 0, beyond: false } },
     percent: 72,
     day: 22,
     days: 31,

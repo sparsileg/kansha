@@ -130,7 +130,8 @@ fn budget_rows(fx: &mut Fx, cats: &[CategoryId]) -> (BudgetId, Vec<AnnualRow>) {
                 today,
                 "Home",
                 today.year(),
-                budget::BudgetStart::Average,
+                budget::BudgetSource::Recent,
+                &[],
             )
         })
         .unwrap()
@@ -318,7 +319,8 @@ fn only_what_leaves_a_retirement_accounts_linked_cash_is_income() {
                 today,
                 "Home",
                 today.year(),
-                budget::BudgetStart::Average,
+                budget::BudgetSource::Recent,
+                &[],
             )
         })
         .unwrap()

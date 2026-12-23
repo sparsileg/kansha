@@ -4,14 +4,14 @@
 
 use kansha_core::accounts::AccountType;
 use kansha_core::budget::{
-    self, Bar, BudgetCell, BudgetId, BudgetStart, CardList, CardOptions, CardPeriod, CopyScope,
+    self, Bar, BudgetCell, BudgetId, BudgetSource, CardList, CardOptions, CardPeriod, CopyScope,
     GraphAt, GraphPeriod, Standing,
 };
 use kansha_core::categories::{CategoryId, CategoryKind, SystemCategory};
 use kansha_core::persistence::{budgets, categories};
 use kansha_core::reports::{self, DatePreset, DateRange, Interval, ReportKind, ReportSettings};
 use kansha_core::testkit::Book;
-use kansha_core::{Clock, Money};
+use kansha_core::{Clock, Date, Money};
 
 use crate::fixture::date;
 
@@ -98,7 +98,7 @@ fn fx() -> Fx {
 fn create(fx: &mut Fx, name: &str) -> BudgetId {
     let today = fx.book.clock().today();
     fx.book
-        .write(|tx| budget::create(tx, today, name, today.year(), BudgetStart::Average))
+        .write(|tx| budget::create(tx, today, name, today.year(), BudgetSource::Recent, &[]))
         .unwrap()
         .id
 }
@@ -209,12 +209,21 @@ fn names_are_unique_in_any_case() {
     let today = fx.book.clock().today();
     let err = fx
         .book
-        .write(|tx| budget::create(tx, today, "household", today.year(), BudgetStart::Average))
+        .write(|tx| {
+            budget::create(
+                tx,
+                today,
+                "household",
+                today.year(),
+                BudgetSource::Recent,
+                &[],
+            )
+        })
         .unwrap_err();
     assert!(err.to_string().contains("already exists"), "{err}");
     let err = fx
         .book
-        .write(|tx| budget::create(tx, today, "  ", today.year(), BudgetStart::Average))
+        .write(|tx| budget::create(tx, today, "  ", today.year(), BudgetSource::Recent, &[]))
         .unwrap_err();
     assert!(err.to_string().contains("needs a name"), "{err}");
 }
@@ -306,6 +315,157 @@ fn annual_view_of_a_year_not_held_asks_and_budgets_zero() {
 }
 
 #[test]
+fn the_graph_starts_on_the_nearest_period_the_budget_holds() {
+    // October 13, 2026.
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let id = create_from(&mut fx, "Next", 2027, BudgetSource::Recent, &[]).id;
+    let title = |fx: &Fx, on: &str, period| {
+        let v = budget::graph(fx.book.conn(), date(on), id, period, None).unwrap();
+        (v.title, v.missing_year)
+    };
+    for (on, month, quarter) in [
+        ("2026-10-13", "January 2027", "Q1 2027"),
+        ("2027-05-20", "May 2027", "Q2 2027"),
+        ("2029-02-01", "December 2027", "Q4 2027"),
+    ] {
+        for (period, want) in [
+            (GraphPeriod::Monthly, month),
+            (GraphPeriod::Quarterly, quarter),
+            (GraphPeriod::Yearly, "2027"),
+        ] {
+            assert_eq!(title(&fx, on, period), (want.to_string(), None), "{on}");
+        }
+    }
+    // "To date" likewise: a coming year's January, a past year's end.
+    for (on, period, from, to) in [
+        (
+            "2026-10-13",
+            GraphPeriod::QuarterToDate,
+            "2027-01-01",
+            "2027-01-31",
+        ),
+        (
+            "2026-10-13",
+            GraphPeriod::YearToDate,
+            "2027-01-01",
+            "2027-01-31",
+        ),
+        (
+            "2027-05-20",
+            GraphPeriod::QuarterToDate,
+            "2027-04-01",
+            "2027-05-31",
+        ),
+        (
+            "2027-05-20",
+            GraphPeriod::YearToDate,
+            "2027-01-01",
+            "2027-05-31",
+        ),
+        (
+            "2029-02-01",
+            GraphPeriod::QuarterToDate,
+            "2027-10-01",
+            "2027-12-31",
+        ),
+        (
+            "2029-02-01",
+            GraphPeriod::YearToDate,
+            "2027-01-01",
+            "2027-12-31",
+        ),
+    ] {
+        let v = budget::graph(fx.book.conn(), date(on), id, period, None).unwrap();
+        assert_eq!((v.from, v.to), (date(from), date(to)), "{on}");
+        assert!(v.missing_year.is_none() && v.editable, "{on}");
+    }
+    // Last 3 months stay the ones before today, budgets 0.
+    let v = budget::graph(fx.book.conn(), today, id, GraphPeriod::Last3Months, None).unwrap();
+    assert_eq!((v.from, v.editable), (date("2026-07-01"), false));
+    // A period picked is the one shown.
+    let at = Some(GraphAt {
+        year: 2026,
+        index: 9,
+    });
+    let v = budget::graph(fx.book.conn(), today, id, GraphPeriod::Monthly, at).unwrap();
+    assert_eq!(
+        (v.title.as_str(), v.missing_year),
+        ("September 2026", Some(2026))
+    );
+}
+
+#[test]
+fn an_edit_to_date_lands_in_the_months_shown() {
+    // October 13, 2026.
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let id = create_from(&mut fx, "Next", 2027, BudgetSource::Recent, &[]).id;
+    let v = budget::graph(fx.book.conn(), today, id, GraphPeriod::YearToDate, None).unwrap();
+    let category = v.groups[0].rows[0].category.unwrap();
+    fx.book
+        .write(|tx| {
+            budget::set_period(
+                tx,
+                today,
+                id,
+                category,
+                GraphPeriod::YearToDate,
+                None,
+                Money::from_cents(12_300),
+            )
+        })
+        .unwrap();
+    let v = budget::graph(fx.book.conn(), today, id, GraphPeriod::YearToDate, None).unwrap();
+    assert_eq!(v.groups[0].rows[0].entered, Money::from_cents(12_300));
+}
+
+#[test]
+fn a_coming_month_with_an_actual_is_detailed() {
+    // October 13, 2026.
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let detailed = |fx: &Fx, year| -> Vec<u32> {
+        let v = budget::annual(fx.book.conn(), today, id, year).unwrap();
+        let on = v.columns.iter().filter(|c| c.detailed);
+        on.map(|c| c.month).collect()
+    };
+    let through_october: Vec<u32> = (1..=10).collect();
+    assert_eq!(detailed(&fx, 2026), through_october);
+    assert!(detailed(&fx, 2027).is_empty());
+    // A transfer is no actual. A budgeted category's is, and so is one
+    // in Everything Else.
+    let chk = fx.book.account("Ahead", AccountType::Checking).unwrap();
+    let sav = fx.book.account("Ahead 2", AccountType::Savings).unwrap();
+    fx.book
+        .entry(chk, date("2027-02-01"))
+        .amount(m("-50"))
+        .transfer(sav)
+        .save()
+        .unwrap();
+    let old = fx.book.find_category("Old").unwrap().unwrap();
+    for (d, c) in [
+        ("2026-12-30", fx.food),
+        ("2027-01-04", fx.food),
+        ("2027-03-01", old),
+    ] {
+        fx.book
+            .entry(chk, date(d))
+            .amount(m("-20"))
+            .category(c)
+            .save()
+            .unwrap();
+    }
+    let mut want = through_october;
+    want.push(12);
+    assert_eq!(detailed(&fx, 2026), want, "November stays Budget only");
+    assert_eq!(detailed(&fx, 2027), [1, 3]);
+    // To Date still goes by today.
+    let v = budget::annual(fx.book.conn(), today, id, 2026).unwrap();
+    assert_eq!(v.to_date, 10);
+}
+
+#[test]
 fn graph_rows_say_left_over_or_under_with_their_bars() {
     let (mut fx, id) = annual_fx();
     let today = fx.book.clock().today();
@@ -327,24 +487,26 @@ fn graph_rows_say_left_over_or_under_with_their_bars() {
     assert_eq!(
         car.bar,
         Some(Bar {
-            fill: 500,
-            split: None
+            end: 666,
+            budgeted: true,
+            used: 333,
+            past: 0,
+            beyond: false
         })
     );
     let food = &exp.rows[2];
-    assert_eq!(
-        food.bar,
-        Some(Bar {
-            fill: 784,
-            split: None
-        })
-    );
+    // 80 of 102.
+    assert_eq!(food.bar.map(|b| (b.used, b.past)), Some((522, 0)));
     let returns = &exp.rows[3];
     assert_eq!(
         (returns.standing, returns.amount),
         (Standing::Under, m("2"))
     );
-    assert_eq!(returns.bar, None);
+    // No budget to draw: all of it is past the end.
+    assert_eq!(
+        returns.bar.map(|b| (b.budgeted, b.used, b.past)),
+        Some((false, 0, 334))
+    );
 
     let march = budget::graph(
         fx.book.conn(),
@@ -359,13 +521,8 @@ fn graph_rows_say_left_over_or_under_with_their_bars() {
     .unwrap();
     let ins = &march.groups[0].rows[1];
     assert_eq!((ins.standing, ins.amount), (Standing::Over, m("50")));
-    assert_eq!(
-        ins.bar,
-        Some(Bar {
-            fill: 1000,
-            split: Some(833)
-        })
-    );
+    // 300 of 250.
+    assert_eq!(ins.bar.map(|b| (b.used, b.past)), Some((666, 133)));
 }
 
 #[test]
@@ -713,19 +870,63 @@ fn labels(rows: &[reports::Row]) -> Vec<&str> {
     rows.iter().map(|r| r.label.as_str()).collect()
 }
 
+/// Every category `source` offers, as spikes.
+fn all_of(fx: &Fx, source: BudgetSource) -> Vec<CategoryId> {
+    let today = fx.book.clock().today();
+    let c = budget::choices(fx.book.conn(), today, source).unwrap();
+    c.rows.iter().map(|r| r.category).collect()
+}
+
+fn create_from(
+    fx: &mut Fx,
+    name: &str,
+    year: i32,
+    source: BudgetSource,
+    spikes: &[CategoryId],
+) -> budget::Budget {
+    let today = fx.book.clock().today();
+    fx.book
+        .write(|tx| budget::create(tx, today, name, year, source, spikes))
+        .unwrap()
+}
+
+/// `amounts` as spending in `year`, one a month from January.
+fn spend(fx: &mut Fx, name: &str, year: i32, amounts: &[&str]) -> CategoryId {
+    let c = fx.book.category(name, CategoryKind::Expense).unwrap();
+    let chk = fx.book.account(name, AccountType::Checking).unwrap();
+    for (i, a) in amounts.iter().enumerate().filter(|(_, a)| **a != "0") {
+        fx.book
+            .entry(chk, date(&format!("{year}-{:02}-10", i + 1)))
+            .amount(-m(a))
+            .category(c)
+            .save()
+            .unwrap();
+    }
+    c
+}
+
+fn months(fx: &Fx, id: BudgetId, c: CategoryId, year: i32) -> Vec<Money> {
+    (1..=12).map(|x| amount(fx, id, c, year, x)).collect()
+}
+
+fn dollars(v: &[i64]) -> Vec<Money> {
+    v.iter().map(|d| m(&d.to_string())).collect()
+}
+
+const Y2026: BudgetSource = BudgetSource::Year { year: 2026 };
+const Y2025: BudgetSource = BudgetSource::Year { year: 2025 };
+
 #[test]
-fn create_copies_a_years_actuals_month_by_month() {
+fn every_category_a_spike_copies_the_year_month_by_month() {
     let mut fx = fx();
     let today = fx.book.clock().today();
     // The years with income or spending, latest first.
-    assert_eq!(
-        budgets::actual_years(fx.book.conn(), today.year()).unwrap(),
-        [2026, 2025]
-    );
-    let made = fx
-        .book
-        .write(|tx| budget::create(tx, today, "Next", 2027, BudgetStart::Actuals { year: 2026 }))
-        .unwrap();
+    let years = |on: Date| budget::source_years(fx.book.conn(), on).unwrap();
+    assert_eq!(years(today), [2026, 2025]);
+    // January has no finished month to average.
+    assert_eq!(years(date("2026-01-31")), [2025]);
+    let spikes = all_of(&fx, Y2026);
+    let made = create_from(&mut fx, "Next", 2027, Y2026, &spikes);
     assert_eq!(made.years, [2027]);
     let mut want = vec![
         fx.food,
@@ -755,18 +956,8 @@ fn create_copies_a_years_actuals_month_by_month() {
     }
 
     // Not the year before: its own categories, Old among them.
-    let made = fx
-        .book
-        .write(|tx| {
-            budget::create(
-                tx,
-                today,
-                "Older",
-                2028,
-                BudgetStart::Actuals { year: 2025 },
-            )
-        })
-        .unwrap();
+    let spikes = all_of(&fx, Y2025);
+    let made = create_from(&mut fx, "Older", 2028, Y2025, &spikes);
     let old = fx.book.find_category("Old").unwrap().unwrap();
     let mut want = vec![fx.food, old, fx.salary];
     want.sort();
@@ -776,156 +967,81 @@ fn create_copies_a_years_actuals_month_by_month() {
 }
 
 #[test]
-fn copied_actuals_round_each_month_half_even() {
+fn spikes_keep_their_months_and_the_rest_are_averaged() {
     let mut fx = fx();
-    let today = fx.book.clock().today();
-    let cash = fx.book.account("Cash", AccountType::Checking).unwrap();
-    for (d, amt) in [("2025-01-05", "-10.50"), ("2025-02-05", "-11.50")] {
-        fx.book
-            .entry(cash, date(d))
-            .amount(m(amt))
-            .category(fx.fun)
-            .save()
-            .unwrap();
-    }
-    let id = fx
-        .book
-        .write(|tx| budget::create(tx, today, "Copy", 2026, BudgetStart::Actuals { year: 2025 }))
-        .unwrap()
-        .id;
-    assert_eq!(amount(&fx, id, fx.fun, 2026, 1), m("10"));
-    assert_eq!(amount(&fx, id, fx.fun, 2026, 2), m("12"));
-}
-
-#[test]
-fn create_for_a_coming_year_from_the_average_and_the_years_refused() {
-    let mut fx = fx();
-    let today = fx.book.clock().today();
-    let made = fx
-        .book
-        .write(|tx| budget::create(tx, today, "Ahead", 2028, BudgetStart::Average))
-        .unwrap();
-    assert_eq!(made.years, [2028]);
-    // The same average as for this year.
-    assert_eq!(amount(&fx, made.id, fx.food, 2028, 5), m("111"));
-    for (year, from) in [
-        (2025, BudgetStart::Average),
-        (2029, BudgetStart::Average),
-        (2027, BudgetStart::Actuals { year: 2027 }),
-        (2027, BudgetStart::Blend { year: 2027 }),
-    ] {
-        assert!(
-            fx.book
-                .write(|tx| budget::create(tx, today, "No", year, from))
-                .is_err(),
-            "{year} {from:?}"
-        );
-    }
-}
-
-/// `amounts` as spending in `year`, one a month from January.
-fn spend(fx: &mut Fx, name: &str, year: i32, amounts: &[i64]) -> CategoryId {
-    let c = fx.book.category(name, CategoryKind::Expense).unwrap();
-    let chk = fx.book.account(name, AccountType::Checking).unwrap();
-    for (i, dollars) in amounts.iter().enumerate().filter(|(_, d)| **d != 0) {
-        fx.book
-            .entry(chk, date(&format!("{year}-{:02}-10", i + 1)))
-            .amount(m(&(-dollars).to_string()))
-            .category(c)
-            .save()
-            .unwrap();
-    }
-    c
-}
-
-fn months(fx: &Fx, id: BudgetId, c: CategoryId, year: i32) -> Vec<Money> {
-    (1..=12).map(|x| amount(fx, id, c, year, x)).collect()
-}
-
-fn dollars(v: &[i64]) -> Vec<Money> {
-    v.iter().map(|d| m(&d.to_string())).collect()
-}
-
-#[test]
-fn a_blend_averages_steady_categories_and_leaves_spiky_ones() {
-    let mut fx = fx();
-    let today = fx.book.clock().today();
-    let varied = [90, 110, 100, 95, 105, 120, 80, 100, 100, 130, 70, 101];
-    let steady = [
-        spend(&mut fx, "Groceries", 2025, &varied),
-        // Two bills in one month, none in the one before.
-        spend(
-            &mut fx,
-            "Phone",
-            2025,
-            &[50, 50, 0, 100, 50, 50, 50, 50, 50, 50, 50, 50],
-        ),
-        // Its largest month is two and a half times the typical one.
-        spend(
-            &mut fx,
-            "Supplies",
-            2025,
-            &[100, 100, 100, 100, 100, 100, 100, 250, 100, 100, 100, 100],
-        ),
-        // A steady refund.
-        spend(&mut fx, "Rebate", 2025, &[-20; 12]),
+    let groceries = [
+        "90", "110", "100", "95", "105", "120", "80", "100", "100", "130", "70", "101",
     ];
-    let spiky: Vec<(CategoryId, Vec<i64>)> = [
-        ("Yearly", vec![0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        ("Twice", vec![300, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0, 0]),
-        // Steady but for December.
-        (
-            "Gifts",
-            vec![40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 500],
-        ),
-        // Just over two and a half times.
-        (
-            "Fuel",
-            vec![100, 100, 100, 100, 100, 100, 100, 251, 100, 100, 100, 100],
-        ),
-        // A third of its months are under half the typical one.
-        ("Movies", vec![70, 0, 60, 0, 70, 0, 80, 0, 60, 20, 75, 60]),
-        // Started in July.
-        ("New", vec![0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 60, 60]),
-        // Steady but for one big refund.
-        (
-            "Trip",
-            vec![40, 40, 40, 40, 40, -500, 40, 40, 40, 40, 40, 40],
-        ),
-    ]
-    .into_iter()
-    .map(|(n, v)| (spend(&mut fx, n, 2025, &v), v))
-    .collect();
-
-    let split = budget::blend(fx.book.conn(), today, 2025).unwrap();
-    for c in steady {
-        assert!(split.averaged.contains(&c));
-    }
-    for (c, _) in &spiky {
-        assert!(split.kept.contains(c));
-    }
-    let id = fx
-        .book
-        .write(|tx| budget::create(tx, today, "Blend", 2027, BudgetStart::Blend { year: 2025 }))
-        .unwrap()
-        .id;
-    // 1,201 ÷ 12 = 100.08; 600 ÷ 12 = 50.
-    assert_eq!(months(&fx, id, steady[0], 2027), dollars(&[100; 12]));
-    assert_eq!(months(&fx, id, steady[1], 2027), dollars(&[50; 12]));
-    // 1,350 ÷ 12 = 112.50, half to even.
-    assert_eq!(months(&fx, id, steady[2], 2027), dollars(&[112; 12]));
-    assert_eq!(months(&fx, id, steady[3], 2027), dollars(&[-20; 12]));
-    for (c, v) in &spiky {
-        assert_eq!(months(&fx, id, *c, 2027), dollars(v));
-    }
-    // Every category is one or the other, as copying the year has them.
-    let mut all = [split.averaged, split.kept].concat();
-    all.sort();
-    assert_eq!(budgets::get(fx.book.conn(), id).unwrap().categories, all);
+    let food = spend(&mut fx, "Groceries", 2025, &groceries);
+    let bill = [
+        "0", "0", "600.50", "0", "0", "0", "0", "0", "601.50", "0", "0", "0",
+    ];
+    let water = spend(&mut fx, "Water", 2025, &bill);
+    let sewer = spend(&mut fx, "Sewer", 2025, &bill);
+    let id = create_from(&mut fx, "Mixed", 2027, Y2025, &[water]).id;
+    // 1,201 ÷ 12 = 100.08.
+    assert_eq!(months(&fx, id, food, 2027), dollars(&[100; 12]));
+    // Each month on its own, half to even.
+    assert_eq!(
+        months(&fx, id, water, 2027),
+        dollars(&[0, 0, 600, 0, 0, 0, 0, 0, 602, 0, 0, 0])
+    );
+    // The same bills, not picked: 1,202 ÷ 12 = 100.17.
+    assert_eq!(months(&fx, id, sewer, 2027), dollars(&[100; 12]));
 }
 
 #[test]
-fn a_blend_of_an_unfinished_year_averages_its_finished_months() {
+fn a_recent_spike_takes_each_month_from_the_last_12_whole_ones() {
+    // October 13, 2026: October 2025 through September 2026.
+    let mut fx = fx();
+    let (food, salary, gas) = (fx.food, fx.salary, fx.gas);
+    let id = create_from(
+        &mut fx,
+        "Recent",
+        2027,
+        BudgetSource::Recent,
+        &[food, salary, gas],
+    )
+    .id;
+    assert_eq!(
+        months(&fx, id, food, 2027),
+        dollars(&[100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1230])
+    );
+    // November 2025's, not this October's.
+    assert_eq!(
+        months(&fx, id, salary, 2027),
+        dollars(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60000, 0])
+    );
+    // First used this month: in the budget, at zero.
+    assert!(
+        budgets::get(fx.book.conn(), id)
+            .unwrap()
+            .categories
+            .contains(&gas)
+    );
+    assert_eq!(months(&fx, id, gas, 2027), dollars(&[0; 12]));
+}
+
+#[test]
+fn a_bill_early_in_the_first_month_counts() {
+    // October 13, 2026: one on October 2, 2025 is in the 12 months.
+    let mut fx = fx();
+    let c = fx.book.category("Dues", CategoryKind::Expense).unwrap();
+    let chk = fx.book.account("Dues", AccountType::Checking).unwrap();
+    fx.book
+        .entry(chk, date("2025-10-02"))
+        .amount(m("-240"))
+        .category(c)
+        .save()
+        .unwrap();
+    let id = create(&mut fx, "Average");
+    assert_eq!(months(&fx, id, c, 2026), dollars(&[20; 12]));
+    let id = create_from(&mut fx, "Spike", 2026, BudgetSource::Recent, &[c]).id;
+    assert_eq!(amount(&fx, id, c, 2026, 10), m("240"));
+}
+
+#[test]
+fn an_unfinished_year_averages_its_finished_months() {
     // October 13: nine months are finished; October is half entered.
     let mut fx = fx();
     let today = fx.book.clock().today();
@@ -933,25 +1049,115 @@ fn a_blend_of_an_unfinished_year_averages_its_finished_months() {
         &mut fx,
         "Rent",
         2026,
-        &[90, 90, 90, 90, 90, 90, 90, 90, 180, 10],
+        &["90", "90", "90", "90", "90", "90", "90", "90", "180", "10"],
     );
-    let tax = spend(&mut fx, "Tax", 2026, &[0, 0, 0, 400, 0, 0, 0, 0, 0, 25]);
-    let blend = BudgetStart::Blend { year: 2026 };
-    let id = fx
-        .book
-        .write(|tx| budget::create(tx, today, "Blend", 2027, blend))
-        .unwrap()
-        .id;
+    let tax = spend(
+        &mut fx,
+        "Tax",
+        2026,
+        &["0", "0", "0", "400", "0", "0", "0", "0", "0", "25"],
+    );
+    let id = create_from(&mut fx, "Partial", 2027, Y2026, &[tax]).id;
     assert_eq!(months(&fx, id, rent, 2027), dollars(&[100; 12]));
     assert_eq!(
         months(&fx, id, tax, 2027),
         dollars(&[0, 0, 0, 400, 0, 0, 0, 0, 0, 25, 0, 0])
     );
-    // Too few finished months to tell steady from not: all are kept.
-    let june = budget::blend(fx.book.conn(), date("2026-06-30"), 2026).unwrap();
-    assert!(june.averaged.is_empty() && june.kept.contains(&rent));
-    let july = budget::blend(fx.book.conn(), date("2026-07-01"), 2026).unwrap();
-    assert!(july.averaged.contains(&rent));
+    let c = budget::choices(fx.book.conn(), today, Y2026).unwrap();
+    assert_eq!((c.from, c.to), (date("2026-01-01"), date("2026-09-30")));
+}
+
+#[test]
+fn the_choices_match_the_budget_largest_month_first() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let refund = spend(&mut fx, "Rebate", 2026, &["-20", "-900", "-20"]);
+    let source = BudgetSource::Recent;
+    let c = budget::choices(fx.book.conn(), today, source).unwrap();
+    assert_eq!((c.from, c.to), (date("2025-10-01"), date("2026-09-30")));
+    let order: Vec<CategoryId> = c.rows.iter().map(|r| r.category).take(5).collect();
+    assert_eq!(
+        order,
+        [fx.salary, fx.food, refund, fx.insurance, fx.gift],
+        "a refund by its size"
+    );
+    let row = |id| c.rows.iter().find(|r| r.category == id).unwrap();
+    assert_eq!(
+        (row(fx.food).largest, row(fx.food).largest_month),
+        (m("1230"), 12)
+    );
+    assert_eq!(
+        (row(refund).largest, row(refund).largest_month),
+        (m("-900"), 2)
+    );
+    let id = create_from(&mut fx, "Same", 2027, source, &[]).id;
+    for r in &c.rows {
+        assert_eq!(amount(&fx, id, r.category, 2027, 6), r.average);
+    }
+}
+
+#[test]
+fn the_spikes_are_remembered_and_follow_a_merge_and_a_delete() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let old = fx.book.find_category("Old").unwrap().unwrap();
+    let marked = |fx: &Fx, source| -> Vec<CategoryId> {
+        let c = budget::choices(fx.book.conn(), today, source).unwrap();
+        let mut ids: Vec<_> = c
+            .rows
+            .iter()
+            .filter(|r| r.spike)
+            .map(|r| r.category)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert!(marked(&fx, Y2025).is_empty());
+    create_from(&mut fx, "A", 2027, Y2025, &[old]);
+    assert_eq!(marked(&fx, Y2025), [old]);
+    // 2026 has no Old: it stays remembered.
+    let (insurance, gift, fun, food) = (fx.insurance, fx.gift, fx.fun, fx.food);
+    create_from(&mut fx, "B", 2027, Y2026, &[insurance, gift]);
+    assert_eq!(marked(&fx, Y2025), [old]);
+    let mut want = vec![insurance, gift];
+    want.sort();
+    assert_eq!(marked(&fx, Y2026), want);
+    // Insurance goes into Fun; Gift is averaged next time.
+    fx.book
+        .write(|tx| categories::merge(tx, insurance, fun))
+        .unwrap();
+    let mut want = vec![fun, gift];
+    want.sort();
+    assert_eq!(marked(&fx, Y2026), want);
+    create_from(&mut fx, "C", 2027, Y2026, &[fun]);
+    assert_eq!(marked(&fx, Y2026), [fun]);
+    // A refused budget changes nothing.
+    fx.book
+        .write(|tx| budget::create(tx, today, "C", 2027, Y2026, &[food]))
+        .unwrap_err();
+    assert_eq!(marked(&fx, Y2026), [fun]);
+}
+
+#[test]
+fn create_for_a_coming_year_and_the_years_refused() {
+    let mut fx = fx();
+    let today = fx.book.clock().today();
+    let made = create_from(&mut fx, "Ahead", 2028, BudgetSource::Recent, &[]);
+    assert_eq!(made.years, [2028]);
+    // The same average as for this year.
+    assert_eq!(amount(&fx, made.id, fx.food, 2028, 5), m("111"));
+    for (year, from) in [
+        (2025, BudgetSource::Recent),
+        (2029, BudgetSource::Recent),
+        (2027, BudgetSource::Year { year: 2027 }),
+    ] {
+        assert!(
+            fx.book
+                .write(|tx| budget::create(tx, today, "No", year, from, &[]))
+                .is_err(),
+            "{year} {from:?}"
+        );
+    }
 }
 
 fn on(budget: Option<BudgetId>) -> CardOptions {
@@ -997,6 +1203,13 @@ fn the_card_shows_this_month_and_the_categories_most_over() {
             (fx.insurance, m("5"))
         ]
     );
+
+    // 50 cents over rounds to 0: on budget, so not listed.
+    set(&mut fx.book, id, fx.food, 2026, 10, "79.50");
+    let c = budget::card(fx.book.conn(), today, &on(Some(id)))
+        .unwrap()
+        .unwrap();
+    assert!(c.rows.iter().all(|o| o.category != fx.food));
 }
 
 #[test]

@@ -11,33 +11,35 @@ month. A book can hold several budgets.
 
 Choose **Budget > Create Budget…** and give it a name.
 
-**Budget for** is the year: this one, or either of the next two.
+**Budget for** is the year: this one, or either of the next two. A name
+with one of those years in it, such as 2027, picks that year for you.
 
-**Start from** fills in the amounts, in whole dollars:
+**Amounts from** is where the amounts come from: the last 12 whole
+months, or a year you choose.
 
-- **Average of the last 12 months** picks the categories you used in
-  the last 12 months, and sets every month to that category's average
-  over the 12 whole months before this one.
-- **A year's actuals** picks the categories you used in the **Year to
-  copy**, and sets each month to what you spent or received in the same
-  month. An insurance bill paid each March is budgeted in March only.
-- **A year's actuals, steady categories averaged** does the same, but a
-  category that runs about the same from month to month, such as
-  groceries, gets its average for the year in every month. A category
-  with spikes or gaps, such as insurance or gifts, keeps its own months.
+Every category you used in those months is listed on the left, with its
+monthly average and its largest month. Move the ones that don't run
+evenly to the right:
 
-**Year to copy** starts on the year before the budget's, or the latest
-you have; choose any earlier year instead.
+| List | Each month's budget |
+|:---|:---|
+| **Averaged** (left) | The category's monthly average, the same in every month. |
+| **Spikes** (right) | What the category had in that same month. An insurance bill paid each March is budgeted in March only. |
 
-A category is steady when no month is more than two and a half times its
-typical month, and at least three months in four are half of the typical
-one or more.
-Before you choose **OK**, open **Averaged** and **Kept month by month**
-to see which categories went where.
+Click a category to move it to the other list. **Move all** moves every
+one. Sort by **Largest month** to find the big yearly and quarterly
+bills first.
 
-You can copy this year before it ends. Its unfinished months copy only
-what is entered so far, and averages use its finished months. With fewer
-than six finished months, nothing is averaged. Change any amount afterward.
+A category is in one list or the other. If it holds both a monthly and
+a yearly bill, move it to the right: the monthly bill shows in every
+month, and the yearly one in its own.
+
+Kansha remembers the list on the right and starts there the next time
+you create a budget.
+
+You can choose this year before it ends. Averages then use its finished
+months, and a category on the right gets only what is entered so far.
+Change any amount afterward.
 
 Open a budget again from the **Budget** menu, where each one is listed
 by name.
@@ -62,21 +64,39 @@ transaction dated in a month counts, even a later-dated one.
 
 The band across the top covers expenses only: what you've spent, a bar
 against the budget, and the amount **LEFT** or **OVER**. Being over
-budget is said in words with ⚠, and the bar is striped.
+budget is said in words with ⚠, and the part over is striped. The bar
+works like those in Graph View, below.
 
 ## Graph View
 
 Set **View** to **Graph View**, then choose a **Period**: Monthly,
 Quarterly, Yearly, Quarter to date, Year to date, Last 3 months, or
 Last 6 months. Monthly, Quarterly, and Yearly add ◀ ▶ to move between
-periods, starting on the current one. Last 3 and Last 6 months are
-full months, before the current one.
+periods, starting on the current one. In a budget for a coming year,
+they start on January, and the two "to date" periods show January.
+Last 3 and Last 6 months are full months, before the current one.
 
-Each row's bar is as wide as its budget, with the actual written in
-it. It fills as you spend. Over budget, the whole bar is striped, and
-the part past the budget is lighter. To the right is **N left**,
-**N over**, or **N under** (for a negative budget), then the period's
-**Budget**.
+Each row has the actual, a bar, the balance, and the period's
+**Budget**. A line two-thirds across every bar marks the end of the
+budget, whatever its amount. Anything past the line is over.
+
+| In the bar | Means |
+|:---|:---|
+| Solid | The actual. It covers the budget as you spend |
+| Pale, outlined | Budget left |
+| Striped, past the line | Over budget. The longer, the further over |
+| Arrow at the edge | More than half over, too far to fit |
+| Solid, past the line | More income than budgeted |
+
+A row with nothing budgeted, such as **Everything Else**, says **No
+budget** before the line. Any spending there is striped.
+
+The balance says it in words: **N left** or **⚠ N over**; for income,
+**N to come** or **N more than budgeted**. **⚠ N under** is a negative
+budget not met.
+
+The view shows whole dollars, so 50 cents over or less rounds to 0 and
+counts as on budget: **0 left**, with no ⚠ or stripes.
 
 **Change a period's budget:** point at a row's Budget and type. The
 amount is spread over the period's months, with any remainder in the
@@ -86,9 +106,12 @@ last month. A whole-dollar amount spreads in whole dollars.
 
 Set **View** to **Annual View**. Use ◀ ▶ to change the year, and
 **Show** to choose **Details**, **Budget**, **Balance**, or **Actual**.
-**Details** shows all three for past and current months, and Budget
-alone for future ones. The current month is shaded, with a **To Date**
-column after it, this year only; the last column sums up the year.
+**Details** shows all three for past and current months, and for a
+coming month that already has transactions; other coming months show
+Budget alone. The current month is shaded, with a column to date after
+it, this year only. The last column is for the whole year. Both say
+what they show: with Details, **Balance to date** and **2027
+Balance**, the year's Budget less every Actual entered so far.
 
 **Edit a budget:** click a Budget cell and type. Enter moves down, and
 Tab moves right.
@@ -110,8 +133,13 @@ Graph View.
 
 ## Another Year
 
-Moving to a year the budget doesn't hold asks whether to create it:
-copy its budgets, or only its categories, from the nearest year held.
+You can keep one budget per year, or several years in one budget.
+
+When ◀ or ▶ reaches a year this budget doesn't hold, Kansha opens your
+other budget for that year. If you have none, or there is more than one
+it could be, Kansha asks. You can then add the year to this budget: copy
+its budgets, or only its categories, from the nearest year held.
+
 Last 3 and Last 6 months don't ask; months outside the budget count
 as 0. A year not held shows budgets of 0 and says so.
 

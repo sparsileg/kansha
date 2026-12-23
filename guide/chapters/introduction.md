@@ -173,7 +173,8 @@ Reports, the Calendar, Reminders, Reconcile, and Investments each
 open in a window that fills the space under the bars. Several can be
 open at once. The ones underneath wait in the **dock**, a row of
 labels at the bottom of the main window; click a label to bring that
-window back to the top. Opening an account's register leaves the
+window back to the top. As the dock fills, the labels shorten; point at
+one to see its whole name. Opening an account's register leaves the
 windows in the dock.
 
 ### Keyboard shortcuts

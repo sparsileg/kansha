@@ -1,8 +1,8 @@
 // A report's row tree as the lines the table shows. An expanded group
-// shows a heading line, its rows, and a closing "Total" line carrying its
-// figures, or, with totals on the heading (RPT-020), a heading line
-// carrying them and no closing line; a collapsed group shows one line
-// with its figures.
+// shows a heading line carrying its figures, then its rows; with totals
+// on the heading turned off (RPT-020), the heading has no figures and a
+// closing "Total" line after the rows carries them. A collapsed group
+// shows one line with its figures.
 
 import type { Drill, Row, RowKind } from "../types/bindings";
 

@@ -90,6 +90,29 @@ class BudgetState {
     );
   }
 
+  /** The other budgets that hold `year`. */
+  elsewhere(budget: BudgetId, year: number): Budget[] {
+    return this.list.filter((b) => b.id !== budget && b.years.includes(year));
+  }
+
+  /** The budget to go on to for `year`: the only other one that holds
+   * it, when the two share no year ("2026" and "2027"). Two that share
+   * one are alternatives, not one after the other. */
+  neighbor(budget: BudgetId, year: number): Budget | null {
+    const mine = this.list.find((b) => b.id === budget)?.years ?? [];
+    const others = this.elsewhere(budget, year);
+    return others.length === 1 && !others[0].years.some((y) => mine.includes(y)) ? others[0] : null;
+  }
+
+  /** Go on from one budget's window to another's, on `year` (and the
+   * Graph View's `at`), looking the same. */
+  goOn(from: BudgetWin, budget: BudgetId, year: number, at: GraphAt | null): void {
+    const { view, show, period } = from;
+    this.open(budget, year);
+    const open = Object.values(this.#wins).find((w) => w.budget === budget);
+    if (open) Object.assign(open, { view, show, period, year, at });
+  }
+
   /** A budget was deleted: close its windows. */
   async closeBudget(budget: BudgetId): Promise<void> {
     for (const [id, w] of Object.entries(this.#wins)) {

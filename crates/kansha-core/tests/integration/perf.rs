@@ -329,14 +329,21 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
                 today,
                 "Everything",
                 today.year(),
-                kansha_core::budget::BudgetStart::Average,
+                kansha_core::budget::BudgetSource::Recent,
+                &[],
             )
         })
         .unwrap();
     check("budget, create", t.elapsed(), 2000, &mut failures);
     let t = Instant::now();
-    kansha_core::budget::blend(db.conn(), today, today.year() - 1).unwrap();
-    check("budget, steady categories", t.elapsed(), 500, &mut failures);
+    kansha_core::budget::choices(db.conn(), today, kansha_core::budget::BudgetSource::Recent)
+        .unwrap();
+    check(
+        "budget, categories to create from",
+        t.elapsed(),
+        500,
+        &mut failures,
+    );
     let flows: Vec<_> = kansha_core::persistence::categories::list(db.conn())
         .unwrap()
         .into_iter()

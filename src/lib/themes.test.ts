@@ -118,6 +118,24 @@ describe("overdue alert (Calendar)", () => {
   });
 });
 
+describe("budget bars (BUD-060)", () => {
+  it("every theme keeps the parts 3:1 or better apart in lightness alone", () => {
+    // The budget left is 18% --good on --bg, as BudgetBar mixes it.
+    expect(COMPONENTS["lib/components/budget/BudgetBar.svelte"]).toContain("var(--good) 18%, var(--bg)");
+    const mix = (a: string, b: string, part: number) =>
+      "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * part + parseInt(b.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("");
+    const low = Object.entries(THEME_FILES).flatMap(([file, raw]) => {
+      const css = noComments(raw);
+      const v = (n: string) => css.match(new RegExp(`${n}:\\s*([^;]+);`))?.[1].trim() ?? "";
+      return [
+        { file, part: "actual, budget left", ratio: contrast(v("--good"), mix(v("--good"), v("--bg"), 0.18)) },
+        { file, part: "stripes", ratio: contrast(v("--bad"), v("--bg")) },
+      ].filter((p) => !(p.ratio >= 3));
+    });
+    expect(low).toEqual([]);
+  });
+});
+
 describe("Matrix theme", () => {
   const css = noComments(THEME_FILES["css/themes/matrix.css"]);
   const value = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim() ?? "";

@@ -1,6 +1,7 @@
 <script lang="ts">
   // A report's table: the label column, then the report's columns.
-  // Groups collapse and expand; a figure with a source opens it (RPT-030).
+  // A click on a group's name collapses or expands it; a figure with a
+  // source opens it (RPT-030).
   // With `sort`, the Date, Account, and Num headings sort the report.
   // The heading row stays at the top while the page scrolls, and repeats
   // on every printed page.
@@ -54,6 +55,16 @@
   const WINDOW_FROM = 500;
   const OVERSCAN = 40;
   const lines = $derived(flatten(report.rows, (p) => inst.isCollapsed(p), report.totals_on_heading));
+  /** A click on a group's name, or Enter or Space on it, shows or hides
+   * its rows. */
+  const toggleLine = (l: Line) => {
+    if (l.path !== null) inst.toggle(l.path);
+  };
+  const onKey = (e: KeyboardEvent, l: Line) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    toggleLine(l);
+  };
   const numeric = (c: Column) => c.kind === "money" || c.kind === "quantity" || c.kind === "percent";
   /** Negative amounts show in the theme's negative color, as Quicken's
    * red (RPT-050); the minus sign stays. */
@@ -103,6 +114,41 @@
   // the longest text in each column.
   const allLines = $derived(flatten(report.rows, () => false, report.totals_on_heading));
   const measureLines = $derived(allLines.length > WINDOW_FROM ? widest(allLines) : allLines);
+
+  // The table with a name column sizes itself to its lines, so closing a
+  // group would narrow it and move every column. A last row, no height and
+  // not seen, holds every line's text, open or closed: the widths stay.
+  // On paper nothing toggles, so the table fits what it shows.
+  interface Sizer {
+    bold: boolean;
+    depth: number;
+    text: string;
+  }
+  /** Enough to hold the widest: past this, only the longest texts. */
+  const SIZER_TEXTS = 200;
+  const bold = (l: Line) => l.path !== null || l.closing || l.kind === "total" || l.kind === "section";
+  function sizer(texts: Sizer[]): Sizer[] {
+    const by = new Map<string, { bold: boolean; depth: number; texts: Set<string> }>();
+    for (const t of texts) {
+      const key = `${t.bold}:${t.depth}`;
+      const g = by.get(key) ?? { bold: t.bold, depth: t.depth, texts: new Set<string>() };
+      g.texts.add(t.text);
+      by.set(key, g);
+    }
+    return [...by.values()].map((g) => {
+      const all = [...g.texts];
+      const kept = all.length > SIZER_TEXTS ? all.sort((a, b) => b.length - a.length).slice(0, SIZER_TEXTS) : all;
+      return { bold: g.bold, depth: g.depth, text: kept.join("\n") };
+    });
+  }
+  const labelSizer = $derived(report.compact ? [] : sizer(allLines.map((l) => ({ bold: bold(l), depth: l.depth, text: l.label }))));
+  const cellSizers = $derived(
+    report.compact
+      ? []
+      : report.columns.map((c, i) =>
+          sizer(allLines.map((l) => ({ bold: bold(l), depth: 0, text: formatCell(c.kind, l.cells[i] ?? "", report.cents) }))),
+        ),
+  );
 
   /** The few lines with the longest text in each column, and the
    * deepest (their indent adds width). */
@@ -304,19 +350,29 @@
   {#if px > 0}<tr class="gap" aria-hidden="true"><td colspan={cols} style:height="{px}px"></td></tr>{/if}
 {/snippet}
 
+<!-- A line's name; a group's is its toggle. In a table with a name
+     column the whole cell takes the click, so none is given here. -->
+{#snippet name(l: Line, onclick?: () => void)}
+  {#if l.path !== null}
+    <span
+      class="text tog"
+      role="button"
+      tabindex="0"
+      aria-expanded={!l.collapsed}
+      aria-label={l.collapsed ? `Expand ${l.label}` : `Collapse ${l.label}`}
+      {onclick}
+      onkeydown={(e) => onKey(e, l)}
+      >{l.label}<span class="arrow" class:no-print={!l.collapsed} aria-hidden="true">{l.collapsed ? "▸" : "▾"}</span></span>
+  {:else}
+    <span class="text">{l.label}</span>
+  {/if}
+{/snippet}
+
 {#snippet bodyRow(l: Line, i: number | null = null)}
-  <tr class={l.kind} class:closing={l.closing} class:heading={l.path !== null && !l.collapsed} data-i={i}>
+  <tr class={l.kind} class:closing={l.closing} class:heading={l.path !== null} data-i={i}>
     {#if labelled(l)}
       <td class="label" colspan={span} title={l.label} style:padding-left={indent(l.depth)}>
-        {#if l.path !== null}
-          <button
-            type="button"
-            class="tog"
-            aria-expanded={!l.collapsed}
-            aria-label={l.collapsed ? `Expand ${l.label}` : `Collapse ${l.label}`}
-            onclick={() => inst.toggle(l.path!)}
-          >{l.collapsed ? "▸" : "▾"}</button>
-        {/if}<span class="text">{l.label}</span>
+        {@render name(l, () => toggleLine(l))}
       </td>
     {/if}
     {#each report.columns as c, i (c.id)}
@@ -416,17 +472,11 @@
   <tbody bind:this={body}>
     {#if windowed}{@render gap(tops[range.from], report.columns.length + 1)}{/if}
     {#each shown as l, k (l.key)}
-      <tr class={l.kind} class:closing={l.closing} class:heading={l.path !== null && !l.collapsed} data-i={range.from + k}>
-        <td class="label" style="padding-left: {0.4 + l.depth * 1.2}rem">
-          {#if l.path !== null}
-            <button
-              type="button"
-              class="tog no-print"
-              aria-expanded={!l.collapsed}
-              aria-label={l.collapsed ? `Expand ${l.label}` : `Collapse ${l.label}`}
-              onclick={() => inst.toggle(l.path!)}
-            >{l.collapsed ? "▸" : "▾"}</button>
-          {/if}{l.label}
+      <tr class={l.kind} class:closing={l.closing} class:heading={l.path !== null} data-i={range.from + k}>
+        <!-- The name in the cell is the keyboard's toggle. -->
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <td class="label" style="padding-left: {0.4 + l.depth * 1.2}rem" onclick={() => toggleLine(l)}>
+          {@render name(l)}
         </td>
         {#each report.columns as c, i (c.id)}
           {@const text = formatCell(c.kind, l.cells[i] ?? "", report.cents)}
@@ -446,6 +496,16 @@
     {/each}
     {#if windowed}{@render gap(tops[lines.length] - tops[range.to], report.columns.length + 1)}{/if}
   </tbody>
+  <tfoot class="sizer no-print" aria-hidden="true">
+    <tr>
+      <td class="names">
+        {#each labelSizer as s, i (i)}<div class:strong={s.bold} class:name={s.bold} style:margin-left="{s.depth * 1.2}rem" data-text={s.text}></div>{/each}
+      </td>
+      {#each cellSizers as texts, i (i)}
+        <td class="num">{#each texts as s, k (k)}<div class:strong={s.bold} data-text={s.text}></div>{/each}</td>
+      {/each}
+    </tr>
+  </tfoot>
 </table>
 {/if}
 
@@ -484,12 +544,13 @@
   .label {
     min-width: 10rem;
   }
-  /* Sections in capitals and bold; group headings bold; totals ruled. */
-  .section td.label {
+  /* Sections in capitals and bold; groups bold, open or
+     closed, with their figures; totals ruled. */
+  .section td {
     font-weight: 700;
     padding-top: 0.5rem;
   }
-  .group.heading td.label,
+  .group.heading td,
   .group.closing td,
   .section.closing td {
     font-weight: 600;
@@ -502,15 +563,24 @@
     font-weight: 700;
     padding-top: 0.5rem;
   }
+  /* A group's name is its toggle: its cell in the name column, or in a
+     compact report, which has no such column, the name alone. */
+  .report:not(.compact) .heading td.label,
   .tog {
-    width: 1.3rem;
-    padding: 0;
-    margin-right: 0.15rem;
-    background: none;
-    border: none;
-    font: inherit;
-    color: inherit;
     cursor: pointer;
+  }
+  /* After the name, so names line up. On paper only a closed group has
+     one: it says there are rows not shown. */
+  .arrow {
+    margin-left: 0.35em;
+    font-weight: 400;
+    opacity: 0.6;
+  }
+  /* The row under the mouse, shaded across; not on paper. */
+  @media screen {
+    .report tbody tr[data-i]:hover td {
+      background: var(--hover-bg);
+    }
   }
   .sort {
     background: none;
@@ -544,6 +614,36 @@
   .none {
     opacity: 0.7;
     padding: 1rem;
+  }
+  /* Holds the columns' widths, whatever is closed (see `sizer`). */
+  .sizer td {
+    padding-top: 0;
+    padding-bottom: 0;
+    border: 0;
+  }
+  .sizer div {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: pre;
+  }
+  /* Drawn by CSS, so the text is not in the page twice. */
+  .sizer div::before {
+    content: attr(data-text);
+  }
+  /* As the names' cells: `.label`'s least width, after the indent. */
+  .sizer .names {
+    padding-left: 0.4rem;
+  }
+  .sizer .names div {
+    min-width: 10rem;
+  }
+  .sizer .strong {
+    font-weight: 700;
+  }
+  /* Room for a group's arrow. */
+  .sizer .name {
+    padding-right: 1.4em;
   }
   /* Stands for the lines not drawn. */
   .gap td {
@@ -587,10 +687,6 @@
   .compact td.label {
     min-width: 0;
   }
-  .compact .tog {
-    width: 1.15em;
-    margin-right: 0.15em;
-  }
   /* Top-level rows (a tax form) shaded. */
   .compact tr.section td {
     background: var(--report-shade);
@@ -624,10 +720,6 @@
     }
     .compact col {
       width: var(--wp);
-    }
-    /* Keep the toggle's room so dates stay under their headings. */
-    .compact .tog {
-      visibility: hidden;
     }
     .pages {
       display: block;

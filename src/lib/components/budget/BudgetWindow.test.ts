@@ -35,8 +35,10 @@ const view = {
     long: LONG[i],
     from: `2026-${String(i + 1).padStart(2, "0")}-01`,
     to: `2026-${String(i + 1).padStart(2, "0")}-28`,
+    // December has an actual entered ahead.
+    detailed: i < 10 || i === 11,
   })),
-  summary: { range: "Jan 2026 - Dec 2026", spending: "105.00", budget: "103.00", amount: "2.00", over: true, bar: { fill: 1000, split: 981 } },
+  summary: { range: "Jan 2026 - Dec 2026", spending: "105.00", budget: "103.00", amount: "2.00", over: true, bar: { end: 666, budgeted: true, used: 666, past: 13, beyond: false } },
   groups: [
     {
       kind: "expense",
@@ -103,6 +105,32 @@ describe("BudgetWindow, Annual View", () => {
     expect(other.querySelectorAll("input")).toHaveLength(0);
     expect(other.textContent).toContain("25");
     expect(other.textContent).not.toContain("-25");
+  });
+
+  it("names the figure in the to-date and year headings (BUD-070)", async () => {
+    const id = open();
+    const w = budgetState.win(id)!;
+    w.year = 2026;
+    render(BudgetWindow, { id });
+    for (const [show, name] of [
+      ["details", "Balance"],
+      ["budget", "Budget"],
+      ["balance", "Balance"],
+      ["actual", "Actual"],
+    ] as const) {
+      w.show = show;
+      await screen.findByRole("columnheader", { name: `${name} to date` });
+      expect(screen.getByRole("columnheader", { name: `2026 ${name}` })).toBeTruthy();
+    }
+  });
+
+  it("Details shows three columns for a coming month with an actual (BUD-070)", async () => {
+    const id = open();
+    Object.assign(budgetState.win(id)!, { show: "details", year: 2026 });
+    render(BudgetWindow, { id });
+    await screen.findByText("Groceries");
+    const span = (month: string) => (screen.getByText(month, { selector: "th.month" }) as HTMLTableCellElement).colSpan;
+    expect(["Oct", "Nov", "Dec"].map(span)).toEqual([3, 1, 3]);
   });
 
   it("gives figure cells no class the window itself carries", async () => {
@@ -201,10 +229,40 @@ describe("BudgetWindow, Annual View", () => {
     const choose = vi.spyOn(confirmState, "choose").mockResolvedValue("Copy 2026's budget");
     await fireEvent.click(screen.getByRole("button", { name: "Next year" }));
     await waitFor(() => expect(budgetYearCreate).toHaveBeenCalledWith(1, 2027, 2026));
-    expect(choose).toHaveBeenCalledWith("No budget for 2027. Create one?", ["Copy 2026's budget", "Copy only the categories"]);
+    expect(choose).toHaveBeenCalledWith("“Household” has no budget for 2027. Add one to it?", ["Copy 2026's budget", "Copy only the categories"]);
     choose.mockResolvedValue(null);
     budgetYearCreate.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Previous year" }));
     expect(budgetYearCreate).not.toHaveBeenCalled();
   });
+  it("◀ ▶ go on to the budget that holds the year, looking the same (BUD-050)", async () => {
+    budgetState.list = [view.budget, { ...view.budget, id: 2, name: "Next", years: [2027] }] as never;
+    const choose = vi.spyOn(confirmState, "choose").mockResolvedValue(null);
+    const id = open();
+    Object.assign(budgetState.win(id)!, { show: "budget", year: 2026 });
+    render(BudgetWindow, { id });
+    await screen.findByText("Groceries");
+    await fireEvent.click(screen.getByRole("button", { name: "Next year" }));
+    await waitFor(() => expect(windowState.shown).not.toBe(id));
+    expect(budgetState.win(windowState.shown!)).toMatchObject({ budget: 2, year: 2027, show: "budget" });
+    expect(budgetState.win(id)!.year).toBe(2026);
+    expect(choose).not.toHaveBeenCalled();
+    await budgetState.closeBudget(2);
+  });
+
+  it("asks when two budgets hold the year, offering each (BUD-050)", async () => {
+    const next = (id: number, name: string) => ({ ...view.budget, id, name, years: [2027] });
+    budgetState.list = [view.budget, next(2, "Next"), next(3, "Lean")] as never;
+    const choose = vi.spyOn(confirmState, "choose").mockResolvedValue("Open “Lean”");
+    const id = open();
+    budgetState.win(id)!.year = 2026;
+    render(BudgetWindow, { id });
+    await screen.findByText("Groceries");
+    await fireEvent.click(screen.getByRole("button", { name: "Next year" }));
+    await waitFor(() => expect(budgetState.win(windowState.shown!)).toMatchObject({ budget: 3, year: 2027 }));
+    expect(choose.mock.calls[0][1]).toEqual(["Open “Next”", "Open “Lean”", "Copy 2026's budget", "Copy only the categories"]);
+    expect(budgetYearCreate).not.toHaveBeenCalled();
+    await budgetState.closeBudget(3);
+  });
+
 });

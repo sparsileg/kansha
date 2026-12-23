@@ -99,14 +99,68 @@ describe("ReportTable", () => {
     expect(document.querySelector("tbody tr.gap")).toBeNull();
   });
 
+  it.each([false, true])("a click on a group's name toggles it; its figure opens (compact: %s)", async (compact) => {
+    const report = big(3, compact);
+    report.rows[0].drill = { kind: "category", category: 1 } as never;
+    const ondrill = vi.fn();
+    render(ReportTable, { report: { ...report, totals_on_heading: true }, inst: collapsible(), ondrill });
+    const rows = () => document.querySelectorAll("tbody tr");
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    const line = () => document.querySelector("tr.heading")!;
+    await fireEvent.click(line().querySelector(".tog")!);
+    expect(rows()).toHaveLength(1);
+    // Still marked as a group while closed: it is drawn bold, and its
+    // arrow prints; an open group's does not.
+    const arrow = () => line().querySelector(".arrow")!;
+    expect(arrow().textContent).toBe("▸");
+    expect(arrow().classList.contains("no-print")).toBe(false);
+    await fireEvent.click(line().querySelector(".tog")!);
+    expect(rows()).toHaveLength(4);
+    expect(arrow().textContent).toBe("▾");
+    expect(arrow().classList.contains("no-print")).toBe(true);
+    // The rest of the name column toggles; a compact report has none.
+    await fireEvent.click(line().querySelector("td.label")!);
+    expect(rows()).toHaveLength(compact ? 4 : 1);
+    if (!compact) await fireEvent.click(line().querySelector("td.label")!);
+    await fireEvent.click(line().querySelector("td.num")!);
+    expect(rows()).toHaveLength(4);
+    expect(ondrill).not.toHaveBeenCalled();
+    await fireEvent.click(line().querySelector("button.fig")!);
+    expect(ondrill).toHaveBeenCalledTimes(1);
+    expect(rows()).toHaveLength(4);
+    // The keyboard toggles from the name.
+    const name = () => line().querySelector("[role=button]")!;
+    expect(name().getAttribute("aria-expanded")).toBe("true");
+    await fireEvent.keyDown(name(), { key: "Enter" });
+    expect(rows()).toHaveLength(1);
+    expect(name().getAttribute("aria-expanded")).toBe("false");
+    await fireEvent.keyDown(name(), { key: " " });
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("a table with a name column keeps the room of a closed group's rows", async () => {
+    // jsdom has no layout: check the texts that hold the widths.
+    render(ReportTable, { report: big(12, false), inst: collapsible(), ondrill: vi.fn() });
+    const held = () => [...document.querySelectorAll<HTMLElement>("tfoot.sizer td")].map((td) => [...td.children].map((d) => (d as HTMLElement).dataset.text));
+    const before = held();
+    expect(before[0].join("\n")).toContain("Food");
+    expect(before[2].join("\n")).toContain("Payee 11");
+    expect(before[3].join("\n")).toContain("-100.00");
+    await fireEvent.click(document.querySelector("tr.heading .tog")!);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(held()).toEqual(before);
+    // Not in the page as text: nothing to find, copy, or read aloud.
+    expect(document.querySelector("tfoot.sizer")!.textContent!.trim()).toBe("");
+  });
+
   it("a compact report keeps its widths when a group collapses or expands", async () => {
     render(ReportTable, { report: big(20, true), inst: collapsible(), ondrill: vi.fn() });
     const table = () => document.querySelector("table.report.compact")!;
     await waitFor(() => expect(table().classList.contains("measuring")).toBe(false));
-    await fireEvent.click(document.querySelector("button.tog")!);
+    await fireEvent.click(document.querySelector("tr.heading .tog")!);
     expect(table().classList.contains("measuring")).toBe(false);
     expect(document.querySelectorAll("tbody tr")).toHaveLength(1);
-    await fireEvent.click(document.querySelector("button.tog")!);
+    await fireEvent.click(document.querySelector("tr.heading .tog")!);
     expect(table().classList.contains("measuring")).toBe(false);
     expect(document.querySelectorAll("tbody tr")).toHaveLength(21);
   });

@@ -535,11 +535,9 @@ impl ReportSettings {
     }
 
     /// Whether a group's totals go on its heading line: as set, else on
-    /// for the compact reports (RPT-020) and Budget vs. Actual, which
-    /// reads as the Annual View does.
+    /// (RPT-020). A closing "Total" line would break the names' order.
     pub fn totals_on_heading(&self) -> bool {
-        self.totals_on_heading
-            .unwrap_or(self.kind.compact() || self.kind == ReportKind::BudgetActual)
+        self.totals_on_heading.unwrap_or(true)
     }
 
     fn includes<T: PartialEq>(filter: &Option<Vec<T>>, value: &T) -> bool {

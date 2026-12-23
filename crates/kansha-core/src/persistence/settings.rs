@@ -40,6 +40,19 @@ pub fn remove(tx: &Tx<'_>, key: &str) -> Result<()> {
 /// The categories chosen on the Budget card (CARD-090), a JSON list.
 pub const CARD_BUDGET_CATEGORIES: &str = "card_budget_categories";
 
+/// The categories last budgeted month by month (BUD-020), a JSON list.
+pub const BUDGET_SPIKES: &str = "budget_spikes";
+
+/// The list [`BUDGET_SPIKES`] holds.
+pub fn budget_spikes(conn: &Connection) -> Result<Vec<CategoryId>> {
+    Ok(list(conn, BUDGET_SPIKES)?.unwrap_or_default())
+}
+
+/// A stored list; `None` if unset or unreadable.
+fn list(conn: &Connection, key: &str) -> Result<Option<Vec<CategoryId>>> {
+    Ok(get(conn, key)?.and_then(|v| serde_json::from_str(&v).ok()))
+}
+
 /// Store a list as JSON; an empty one is unset.
 pub fn put_list(tx: &Tx<'_>, key: &str, list: &[CategoryId]) -> Result<()> {
     if list.is_empty() {
@@ -50,19 +63,19 @@ pub fn put_list(tx: &Tx<'_>, key: &str, list: &[CategoryId]) -> Result<()> {
 }
 
 /// A category was deleted (`to` = `None`) or merged: the Budget card's
-/// chosen ones follow, as spending cards do.
+/// chosen ones and the remembered spikes follow, as spending cards do.
 pub(crate) fn replace_category(
     tx: &Tx<'_>,
     from: CategoryId,
     to: Option<CategoryId>,
 ) -> Result<()> {
-    let Some(mut list) = get(tx.conn(), CARD_BUDGET_CATEGORIES)?
-        .and_then(|v| serde_json::from_str::<Vec<CategoryId>>(&v).ok())
-    else {
-        return Ok(());
-    };
-    if super::spending::swap(&mut list, from, to) {
-        put_list(tx, CARD_BUDGET_CATEGORIES, &list)?;
+    for key in [CARD_BUDGET_CATEGORIES, BUDGET_SPIKES] {
+        let Some(mut ids) = list(tx.conn(), key)? else {
+            continue;
+        };
+        if super::spending::swap(&mut ids, from, to) {
+            put_list(tx, key, &ids)?;
+        }
     }
     Ok(())
 }
