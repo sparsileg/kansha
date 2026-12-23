@@ -247,7 +247,7 @@
       ((preview?.errors.length ?? 0) > 0 && !options.skip_errors),
   );
   const shownRows = $derived(
-    preview?.rows.filter((r) => allRows || r.status === "new" || r.status === "near" || r.status === "error") ?? [],
+    preview?.rows.filter((r) => allRows || r.status === "new" || r.status === "near" || r.status === "error" || r.check) ?? [],
   );
   const range = (a: string | null, b: string | null) => (a && b ? `${displayDate(a)} – ${displayDate(b)}` : "");
   // The parts of the preview, listed at its top so none is missed.
@@ -318,8 +318,11 @@
         <tr>
           <th>Transactions</th>
           <td>
-            {preview.transactions} to import; {preview.duplicates} already in the registers, {preview.near} near matches,
-            {preview.before_start} before the start dates, {preview.left_out} left out
+            {preview.transactions} to import; {preview.duplicates} already in the registers{preview.changed
+              ? ` (⚠ ${preview.changed} with other figures)`
+              : ""}, {preview.near} near matches, {preview.before_start} before the start dates{preview.late
+              ? ` (⚠ ${preview.late} not in the registers)`
+              : ""}, {preview.left_out} left out
           </td>
         </tr>
       </tbody>
@@ -466,7 +469,7 @@
                     <option value="update">Update register entry</option>
                   </select>
                 {:else}
-                  {STATUS[r.status]}
+                  {r.check ? "⚠ " : ""}{STATUS[r.status]}
                 {/if}
               </td>
               <td class="note-cell">

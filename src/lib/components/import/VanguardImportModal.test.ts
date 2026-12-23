@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { VanguardOptions, VgHoldingCheck, VgPreview, VgResult } from "../../types/bindings";
 
-const calls = vi.hoisted(() => ({ list: [] as string[], runs: [] as { options: VanguardOptions; dryRun: boolean }[] }));
+const calls = vi.hoisted(() => ({
+  list: [] as string[],
+  runs: [] as { options: VanguardOptions; dryRun: boolean }[],
+  edit: null as ((p: VgPreview) => void) | null,
+}));
 
 const A = "90001234";
 
@@ -57,6 +61,7 @@ function preview(o?: VanguardOptions): VgPreview {
         share_out: null,
         price_from_list: false,
         choose_lots: false,
+        check: false,
       },
       {
         id: 3,
@@ -80,12 +85,15 @@ function preview(o?: VanguardOptions): VgPreview {
         share_out: null,
         price_from_list: false,
         choose_lots: false,
+        check: false,
       },
     ],
     transactions: 1,
     duplicates: 0,
     near: 0,
     before_start: 0,
+    late: 0,
+    changed: 0,
     left_out: 0,
     warnings: [],
     errors: [],
@@ -165,7 +173,9 @@ vi.mock("../../api", async (orig) => {
       pickVanguardFiles: () => Promise.resolve(["/d/vg.csv"]),
       vanguardOpen: () => {
         calls.list.push("open");
-        return ok(preview());
+        const p = preview();
+        calls.edit?.(p);
+        return ok(p);
       },
       vanguardPreview: (o: VanguardOptions) => {
         calls.list.push("preview");
@@ -202,6 +212,7 @@ beforeEach(() => {
   cleanup();
   calls.list = [];
   calls.runs = [];
+  calls.edit = null;
   // jsdom has no layout: the result is scrolled into view.
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -301,5 +312,22 @@ describe("Import from Vanguard (MIG-205)", () => {
     const last = calls.runs.at(-1)!;
     expect(last.options.update_near).toEqual([3]);
     expect(last.options.import_near).toEqual([]);
+  });
+
+  it("lists a late row that is not in the register, without Show all rows (#125)", async () => {
+    calls.edit = (p) => {
+      const near = p.rows[1]!;
+      p.rows.push(
+        { ...near, id: 4, date: "2026-12-01", status: "before_start", check: true, note: "before the start date 2026-12-13; not in the register" },
+        { ...near, id: 5, date: "2026-12-02", status: "before_start", note: "before the start date 2026-12-13" },
+      );
+      p.before_start = 2;
+      p.late = 1;
+    };
+    await open();
+    screen.getByText("⚠ Before start");
+    screen.getByText("before the start date 2026-12-13; not in the register");
+    expect(screen.queryByText("before the start date 2026-12-13")).toBeNull();
+    screen.getByText(/2 before the start dates \(⚠ 1 not in the registers\)/);
   });
 });

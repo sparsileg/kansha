@@ -4978,6 +4978,10 @@ export type VgPreview = {
 	duplicates: number,
 	near: number,
 	before_start: number,
+	/**  Of those before the start dates, the ones not in the register. */
+	late: number,
+	/**  Of the duplicates, the ones whose register entry has other figures. */
+	changed: number,
 	left_out: number,
 	warnings: ImportNote[],
 	/**  Rows that cannot be imported, and mapping problems (no line). */
@@ -5055,6 +5059,11 @@ export type VgRow = {
 	 *  afterwards to choose them.
 	 */
 	choose_lots: boolean,
+	/**
+	 *  Left out, but look at it: before the start date and not in the
+	 *  register, or changed since it was imported (#125).
+	 */
+	check: boolean,
 };
 
 export type VgSecurityPreview = {

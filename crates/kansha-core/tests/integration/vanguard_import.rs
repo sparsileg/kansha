@@ -356,6 +356,8 @@ fn duplicates_by_date_window_total_combination_and_near() {
     let pv = preview(&b, &f, &VanguardOptions::default());
     assert_eq!(pv.accounts[0].default_start, Some(date("2026-06-26")));
     assert_eq!(pv.before_start, 4);
+    // All four are in the register, so none is named (#125).
+    assert_eq!((pv.late, pv.warnings.len()), (0, 0), "{:?}", pv.warnings);
 
     let o = no_start(&[A]);
     let pv = preview(&b, &f, &o);
@@ -422,6 +424,71 @@ fn rows_before_the_start_date_are_left_out() {
     let mut o = VanguardOptions::default();
     o.start_dates.insert(A.into(), Some(date("2026-03-01")));
     assert_eq!(preview(&b, &f, &o).before_start, 2);
+}
+
+/// A transaction dated after today does not move the default start date
+/// (MIG-205, #125).
+#[test]
+fn the_default_start_date_ignores_future_transactions() {
+    let (mut b, a, vti, _) = setup();
+    // Today is 2026-12-19.
+    for day in ["2026-12-19", "2027-01-20"] {
+        b.invest(&trade(InvAction::Buy, a, vti, day, "2", "500.00"))
+            .unwrap();
+    }
+    let f = files(
+        "",
+        &[row(
+            A,
+            "2026-12-18",
+            "2026-12-18",
+            "Buy",
+            "VTI",
+            "1",
+            "250.00",
+            "-250.00",
+            "0",
+            "-250.00",
+        )],
+    );
+    let pv = preview(&b, &f, &VanguardOptions::default());
+    assert_eq!(pv.accounts[0].default_start, Some(date("2026-12-14")));
+    assert_eq!((pv.transactions, pv.before_start), (1, 0));
+}
+
+/// A row posted late, dated before the start date and not in the
+/// register, stays left out but is named; one in the register is not
+/// (MIG-205, #125).
+#[test]
+fn a_row_before_the_start_date_and_not_in_the_register_is_named() {
+    let (mut b, a, vti, vxus) = setup();
+    for (day, sec) in [("2026-06-01", vti), ("2026-07-01", vxus)] {
+        b.invest(&trade(InvAction::Buy, a, sec, day, "2", "500.00"))
+            .unwrap();
+    }
+    let buy = |day: &str, sym: &str, shares: &str, net: &str| {
+        row(A, day, day, "Buy", sym, shares, "250.00", net, "0", net)
+    };
+    let f = files(
+        "",
+        &[
+            buy("2026-06-01", "VTI", "2", "-500.00"),
+            buy("2026-06-02", "VTI", "1", "-250.00"),
+        ],
+    );
+    let pv = preview(&b, &f, &VanguardOptions::default());
+    assert_eq!((pv.transactions, pv.before_start, pv.late), (0, 2, 1));
+    let check: Vec<bool> = pv.rows.iter().map(|r| r.check).collect();
+    assert_eq!(check, vec![false, true]);
+    assert_eq!(pv.rows[1].status, VgStatus::BeforeStart);
+    assert_eq!(pv.warnings.len(), 1, "{:?}", pv.warnings);
+    let w = &pv.warnings[0].message;
+    assert!(w.contains("2026-06-02 Buy VTI 250.00"), "{w}");
+    assert!(!w.contains("2026-06-01"), "{w}");
+
+    // With an earlier start date it is imported, and nothing is named.
+    let pv = preview(&b, &f, &no_start(&[A]));
+    assert_eq!((pv.transactions, pv.late, pv.warnings.len()), (1, 0, 0));
 }
 
 /// The start date defaults to five days before the newest entry, so a

@@ -188,6 +188,9 @@ fn a_qfx_download_imports_and_a_second_download_leaves_out_its_fitids() {
     let buy = pv.rows.iter().find(|r| r.vanguard == "Buy").unwrap();
     assert_eq!(buy.status, VgStatus::Duplicate);
     assert!(buy.note.contains("FITID"), "{}", buy.note);
+    // Its new date is named (#125).
+    assert!(buy.check && pv.changed == 1, "{}", buy.note);
+    assert!(buy.note.contains("dated 2026-03-19 here, 2026-03-05"));
     assert!(buy.matched.is_some());
     let r2 = f2.run(b.db_mut(), &clock, &o, false, None).unwrap();
     assert!(r2.committed, "{:?}", r2.errors);
@@ -200,6 +203,105 @@ fn a_qfx_download_imports_and_a_second_download_leaves_out_its_fitids() {
     rollback(b.db_mut(), &clock, batch).unwrap();
     assert_eq!(fitids(&b), 0);
     assert_eq!(cash(&b, a), m("10000.00"));
+}
+
+/// Vanguard lists a dividend and its later reinvestment as two rows; the
+/// reinvestment alone may have been imported before they were paired.
+#[test]
+fn a_dividend_reinvested_later_is_entered_once() {
+    let (mut b, a, o) = setup();
+    let clock = *b.clock();
+    let re = reinvest("R1", "09", "FUNDA", "0.5", "50", "25.00");
+    let div = "<INCOME><INVTRAN><FITID>I1<DTTRADE>20260306<DTSETTLE>20260309</INVTRAN>\
+        <SECID><UNIQUEID>FUNDA<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV\
+        <TOTAL>25.00</INCOME>\r\n"
+        .to_string();
+    let both = files("both.qfx", &[div, re.clone()]);
+    let pv = preview(&b, &both, &o);
+    assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+    assert_eq!(pv.transactions, 1);
+    assert_eq!(pv.rows[0].date, date("2026-03-09"));
+    let before = cash(&b, a);
+    let r = both.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r.committed);
+    assert_eq!(cash(&b, a), before);
+    let pv = preview(&b, &both, &o);
+    assert_eq!((pv.transactions, pv.duplicates), (0, 1));
+
+    // The reinvestment imported by itself, then both rows.
+    let (mut b, _, o) = setup();
+    let r = files("one.qfx", &[re])
+        .run(b.db_mut(), &clock, &o, false, None)
+        .unwrap();
+    assert!(r.committed);
+    let pv = preview(&b, &both, &o);
+    assert_eq!((pv.transactions, pv.duplicates), (0, 1));
+}
+
+/// A row taken by FITID stays left out when the broker corrects it, and
+/// both figures are named; the same file again names nothing (#125).
+#[test]
+fn a_row_changed_since_it_was_imported_is_named() {
+    let (mut b, a, o) = setup();
+    let clock = *b.clock();
+    let f = files("march.qfx", &march());
+    let r = f.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r.committed, "{:?}", r.errors);
+    let again = preview(&b, &f, &o);
+    assert_eq!((again.transactions, again.changed, again.late), (0, 0, 0));
+    assert!(again.warnings.is_empty(), "{:?}", again.warnings);
+
+    let mut fixed = march();
+    fixed[4] = reinvest("R1", "10", "FUNDA", "0.6", "50", "30.00");
+    let pv = preview(&b, &files("fixed.qfx", &fixed), &o);
+    assert_eq!((pv.transactions, pv.changed), (0, 1));
+    let row = pv.rows.iter().find(|r| r.check).unwrap();
+    assert_eq!(row.status, VgStatus::Duplicate);
+    assert_eq!(pv.warnings.len(), 1, "{:?}", pv.warnings);
+    let w = &pv.warnings[0].message;
+    assert!(
+        w.contains("amount 30.00 here, 25.00 in the register"),
+        "{w}"
+    );
+    assert!(w.contains("shares 0.6 here, 0.5 in the register"), "{w}");
+    // The register keeps its figures.
+    assert_eq!(cash(&b, a), m("10501.23"));
+}
+
+/// Two rows that went to one hand-typed entry are compared as their
+/// total (#125).
+#[test]
+fn rows_taken_as_a_total_are_compared_as_a_total() {
+    let (mut b, a, o) = setup();
+    let fund = kansha_core::persistence::securities::find_by_ticker(b.conn(), "EXAAX")
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut buy = InvInput::new(a, InvAction::Buy, date("2026-03-05"));
+    buy.security = Some(fund);
+    buy.quantity = Some(q("10"));
+    buy.amount = Some(m("500.00"));
+    b.invest(&buy).unwrap();
+    let body = |second: &str, total: &str| {
+        vec![
+            trade("BUYMF", "B1", "05", "FUNDA", "4", "50", "-200.00"),
+            trade("BUYMF", "B2", "05", "FUNDA", second, "50", total),
+        ]
+    };
+    let clock = *b.clock();
+    let f = files("two.qfx", &body("6", "-300.00"));
+    let r = f.run(b.db_mut(), &clock, &o, false, None).unwrap();
+    assert!(r.committed && r.transactions == 0, "{:?}", r.errors);
+    assert_eq!(preview(&b, &f, &o).changed, 0);
+    let pv = preview(&b, &files("two2.qfx", &body("7", "-350.00")), &o);
+    assert_eq!(pv.changed, 2);
+    assert!(
+        pv.warnings[0]
+            .message
+            .contains("amount 550.00 here, 500.00 in the register"),
+        "{:?}",
+        pv.warnings
+    );
 }
 
 #[test]

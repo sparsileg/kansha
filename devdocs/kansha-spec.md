@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.172 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.176 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-23                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -1620,12 +1620,17 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     in another shape (a Cash out on the dividend's date for the
     dividend's amount, where Vanguard's withdrawal follows days later
     with the interest in it) is not imported again. It defaults to
-    5 days before the newest transaction already in the account (the
-    duplicate window), so rows from those days are still checked
-    against the register and a trade typed by hand just before it
-    (a Sell without its fee) shows as a near match (0.7.142); or none
-    for an account with no transactions. It can be changed or
-    cleared.
+    5 days before the newest transaction already in the account, not
+    counting any dated after today (0.7.174) (the duplicate window),
+    so rows from those days are still checked against the register and
+    a trade typed by hand just before it (a Sell without its fee)
+    shows as a near match (0.7.142); or none for an account with no
+    transactions. It can be changed or
+    cleared. Rows before it are still compared with the register, by
+    the duplicate rules below: those neither there, not even as a near
+    match, nor imported before may have been posted late. They stay
+    left out, but are counted, listed with the rows to import, and
+    named in one note per account (0.7.174).
   - *Repeated files.* A row that repeats, field for field (all but
     the file and line), a row of another file chosen in the same
     import is entered once: each copy is kept as many times as the
@@ -1874,10 +1879,15 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   - *Accounts.* By `ACCTID`, as the CSV's account number, so a
     mapping made for the CSV carries over.
   - *Funds.* By the `SECLIST` ticker; a security with no ticker is
-    an error row and its transaction left out.
+    an error row and its transaction left out. A security listed more
+    than once takes a real ticker over its id given as ticker, or none,
+    whichever comes last (0.7.173).
   - *Types.* `BUY*` Buy; `SELL*` Sell, with tax withheld `WITHHOLDING`
     a Tax withheld row; `REINVEST` Dividend + Reinvestment; `INCOME`
-    Dividend (every `INCOMETYPE`), with tax withheld; `INVBANKTRAN`
+    Dividend (every `INCOMETYPE`), with tax withheld; an `INCOME` with
+    nothing withheld and a `REINVEST` of the same fund and amount,
+    dated from the `INCOME`'s trade date to its settlement date, are
+    one Dividend + Reinvestment (0.7.175); `INVBANKTRAN`
     Funds received or Withdrawal; `TRANSFER` with a security Shares
     received (value `AVGCOSTBASIS`, else units × price) or an outgoing
     share transfer, without one Funds received or Withdrawal. A sell
@@ -1888,7 +1898,9 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     sweep: matched to a row it pays for or takes in, within MIG-205's
     window, one to one by amount, nearest first, else against one
     day's total, else several sweeps in a row within the window
-    against one transaction they add up to. The settlement fund's own
+    against one transaction they add up to, else several sweeps in a
+    row against several transactions in a row of the same total, all
+    within the window (0.7.175). The settlement fund's own
     dividend paid in cash is swept in like any. A sweep matched by
     nothing stands for money moved in
     or out: Funds received before it, or Withdrawal after it.
@@ -1903,7 +1915,12 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     and `FITID`. A later download leaves out a row whose `FITID` an
     import still in place took, even if its date or amount moved, or
     its transaction was deleted since (noted so); a
-    near match not chosen keeps nothing. Rollback, and clearing history
+    near match not chosen keeps nothing. A row left out so whose
+    register entry has another amount, other shares, or a date more
+    than 5 days off (corrected by the broker, or changed by hand) is
+    counted, listed, and named with both figures; rows that went to one
+    entry as its total are compared as their total. The entry is not
+    changed (0.7.174). Rollback, and clearing history
     (a new book from this one, UI-085), drop them. Batch format `qfx`.
 
 ### 12. Reports and Insights (RPT, CARD, INS)
@@ -2887,10 +2904,14 @@ platform has one.
 - **UI-047** [1.0][S] Help > About Kansha shows the 感謝 mark and
   what *kansha* means ("Japanese for gratitude"), the app version, the
   schema version (the newest this build opens), a short description,
-  the line "© 2026 sparsile. MIT License." with a License button that
-  shows the bundled LICENSE text, and the address for suggestions and
-  bug reports, feedback@astryx.tools, as plain text. The installers
-  carry the license too (0.7.101).
+  and three headed sections (0.7.176, #127): Feedback and suggestions,
+  with the address feedback@astryx.tools as plain text; Disclaimer and
+  warning (where the data is, the passphrase can't be recovered, no
+  tax, investment, or legal advice, no warranty, back up); and License,
+  "Kansha is released under the MIT License. © 2026 sparsile." with a
+  License button that shows the bundled LICENSE text. Close stays in
+  view while the text scrolls. The installers carry the license too
+  (0.7.101).
 
 - **UI-048** [1.0][S] The Kansha User's Guide (0.7.95). The Help
   menu has Help for this screen (F1), User's Guide, and User's
@@ -4401,6 +4422,10 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.176 | 2026-12-23 | UI-047 (#127): About Kansha has three headed sections, Feedback and suggestions, Disclaimer and warning, and License, in place of the license and address lines. No schema or API change. |
+| 0.7.175 | 2026-12-23 | MIG-208 (#126): an `INCOME` and a later `REINVEST` of the same fund and amount are one Reinvest dividend (they counted the dividend twice); a run of settlement fund sweeps is also matched to a run of transactions of the same total within the window (each sweep left over made a false Withdrawal or Funds received). No schema or API change. |
+| 0.7.174 | 2026-12-23 | MIG-205, MIG-208 (#125): rows before the start date that are not in the register, and rows left out by `FITID` whose register entry has other figures, are counted, listed, and named in the notes; both stay left out. The default start date ignores transactions dated after today. Guide: Investments. No schema change. **API change:** `VgPreview` gains `late` and `changed`; `VgRow` gains `check`. |
+| 0.7.173 | 2026-12-23 | MIG-208 (#124): a security listed more than once in `SECLIST` takes a real ticker over its id given as ticker, or none, in any order; the settlement fund's sweeps were offered as buys and sells of a new security. No schema or API change. |
 | 0.7.172 | 2026-12-23 | MIG-205: *Adjust*: a gap made up by the file's newest transactions (one, or all from some day on, within 5 days of today) is named as probably not in the file's balance yet, and never ticked. The gap ticked after a test import is now under 0.01 share (was one share). Guide: Investments. No schema change. **API change:** `VgHoldingCheck` gains `unposted` (new type `VgUnposted`); `small` is under 0.01 share and not `unposted`. |
 | 0.7.171 | 2026-12-22 | BUD-020 (#120): Create Budget… lists every category as averaged and lets the user move those with spikes to a second list, budgeted month by month, in place of the three ways to start and the steady-category test. Amounts come from the last 12 whole months or a chosen year. The spikes are remembered in the book. A name holding an offered year picks that year. BUD-050: ◀ ▶ go on to another budget that holds the year. BUD-070: in Details, a future month with an actual shows all three columns; the to-date and year headings name their figure; the row under the mouse is shaded. BUD-060: the Graph View starts on the nearest period the budget holds, to-date periods included; its bars end every budget at the same line, with stripes only past it, and read without color; extra income is no longer shown as over; the actual has its own column; the row under the mouse is shaded. BUD-040: the same bar in the summary band; an amount over that rounds to $0 is on budget, also in BUD-060 and CARD-090. CAT-010: a category name already in use says where, its kind, and whether it is hidden. **API change:** `Bar` is now `end`, `budgeted`, `used`, `past`, `beyond`; `Standing` gains `to_come`, `more`, `less`; `Summary.bar` is always set; `MonthColumn` gains `detailed`; `budget_create` takes `source` (`BudgetSource`) and `spikes` in place of `start`; `budget_choices` replaces `budget_blend`; `budget_source_years` replaces `budget_actual_years`. No schema change. |
 | 0.7.170 | 2026-12-22 | RPT-020: Totals on group heading is on by default for every report, not only the tax, itemized, and budget ones: a group's totals sit on its own line, in the window, Save PDF, and CSV, and no closing "Total …" line follows. The overall total stays. A group's line is bold, open or closed, and its name is the toggle, with a faint arrow after it (in a PDF, only on closed groups). Opening or closing a group no longer moves the columns. The row under the mouse is shaded across. UI-040: closing a report opened from another report's or a budget's window goes back to that window; dock labels shorten to stay on one row, a detail report's subject first. No API or schema change. |

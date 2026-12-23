@@ -320,11 +320,9 @@ differs.
 2. Under **Accounts**, each Vanguard account number goes to the
    investment account with the same **Account number** (see
    [Accounts](accounts.md)). Choose another, or **Skip**.
-3. Check the **Start date**: rows before it are left out. It starts
-   5 days before the newest transaction already in the account, so
-   anything you typed in those days is checked against the file (a
-   sale entered without its fee shows as a near match). Tick **None**
-   to check every row.
+3. Check each account's **Start date**. Rows before it are left out.
+   The date Kansha fills in is usually right; see **The start date**
+   below.
 4. Answer what the file cannot say:
    - **Money from / to**, once per account: where contributions come
      from and withdrawals go (a **Transfer (Outgoing)** of cash is a
@@ -366,6 +364,27 @@ summary, the line listing its four parts, the Accounts table with
 Import into, Start date, and Money from / to, the Securities table
 with one new fund, and the Rows table fading out at the bottom.
 :::
+
+**The start date.** A download often goes back over months you
+already have. The start date tells Kansha where to begin in each
+account, so old history you entered in another way isn't added again.
+
+- Kansha sets it to five days before the newest transaction in that
+  account's register, not from the file. Transactions dated after
+  today don't count. An account with no transactions has none, so
+  every row is read.
+- Those five days let Kansha compare the file with what you typed
+  lately. A sale you entered without its fee shows as a near match.
+- **Set an earlier date** when a row before it is missing from your
+  register, perhaps because the broker posted it late. Such rows are
+  marked **⚠ Before start** under **Rows** and named under **Notes**.
+  Rows already in your register are still recognized, but check any
+  marked **Import** before you go on: old history entered differently
+  may not match.
+- **Set a later date** to skip rows you don't want.
+- **None** reads every row. Use it for a new account.
+- **Default** changes it back to five days before the newest
+  transaction. A date you change applies to this import only.
 
 The result shows each fund's shares and the cash, Vanguard's beside
 Kansha's after the import; **≠** marks a difference. The holdings in
@@ -448,12 +467,18 @@ differs:
   later download leaves it out by that id, even if the broker
   changed its date or amount, or you deleted the transaction (the
   row then says **imported before, since deleted**; enter it by hand
-  if you want it back). A near match you did not choose is not
-  remembered, so it comes back next time.
+  if you want it back). When the amount or shares differ from your
+  register, or the date is more than five days off, the row is marked
+  **⚠** and **Notes** names both figures. Nothing is changed: if the
+  file is right, correct the transaction yourself. A near match you
+  did not choose is not remembered, so it comes back next time.
 - Money moving through the settlement fund is paired with the buy,
   sale or dividend it paid for. A settlement-fund purchase with
   nothing to pair shows as **Funds received**; a sale with nothing to
   pair, as **Withdrawal**. Each needs a money source, as in the CSV.
+- A dividend and its reinvestment listed as two rows become one
+  reinvested dividend, even when the reinvestment is dated some days
+  later.
 - A transaction type the import does not know (a split, a return of
   capital) is listed as an error with its type, not guessed. Enter
   it by hand.

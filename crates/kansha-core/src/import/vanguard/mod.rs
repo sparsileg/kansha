@@ -176,6 +176,9 @@ pub struct VgRow {
     /// Lots by FIFO in an account that chooses lots by hand: edit it
     /// afterwards to choose them.
     pub choose_lots: bool,
+    /// Left out, but look at it: before the start date and not in the
+    /// register, or changed since it was imported (#125).
+    pub check: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -233,6 +236,10 @@ pub struct VgPreview {
     pub duplicates: i64,
     pub near: i64,
     pub before_start: i64,
+    /// Of those before the start dates, the ones not in the register.
+    pub late: i64,
+    /// Of the duplicates, the ones whose register entry has other figures.
+    pub changed: i64,
     pub left_out: i64,
     pub warnings: Vec<ImportNote>,
     /// Rows that cannot be imported, and mapping problems (no line).

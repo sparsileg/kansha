@@ -1,7 +1,8 @@
 //! An investment download in QFX or OFX (MIG-208, #109), read into the
 //! CSV's rows under Vanguard's type names, so one plan serves both.
 //!
-//! A reinvestment is a Dividend and its Reinvestment. A buy and a sale
+//! A reinvestment is a Dividend and its Reinvestment, whether the file
+//! gives them as one transaction or two. A buy and a sale
 //! of the same amount on one day are an exchange. The settlement fund's
 //! buys and sales are sweeps: one that moves the cash of a sale, an
 //! income or a deposit (or pays for a purchase or a withdrawal) within
@@ -90,6 +91,8 @@ struct Item<'a> {
     exchange: bool,
     /// A sweep that matched the cash it moves.
     matched: bool,
+    /// An income and a reinvestment of it, listed as two transactions.
+    paired: bool,
 }
 
 /// A transaction whose cash a sweep may move.
@@ -134,6 +137,101 @@ fn sweep_matches(date: Date, cents: i64, cands: &mut [Cand]) -> bool {
         }
     }
     false
+}
+
+/// Pair each reinvestment with an income listed by itself: the same fund
+/// and amount, nothing withheld, the reinvestment dated from the income's
+/// trade date to its settlement date, the nearest first (#126).
+fn pair_reinvestments(items: &mut [Item<'_>]) {
+    let mut order: Vec<usize> = (0..items.len())
+        .filter(|&i| items[i].class == Class::Reinvest && items[i].cash != 0)
+        .collect();
+    order.sort_by_key(|&i| (items[i].date, i));
+    for i in order {
+        let re = &items[i];
+        let income = items
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| {
+                d.class == Class::Income
+                    && !d.paired
+                    && d.ticker == re.ticker
+                    && d.cash == re.cash
+                    && d.t.withholding.is_zero()
+                    && d.t.total.is_some_and(|t| t > Decimal::ZERO)
+                    && d.date <= re.date
+                    && re.date <= d.t.settle.unwrap_or(d.date).max(d.date)
+            })
+            .min_by_key(|(j, d)| (days(re.date, d.date), *j))
+            .map(|(j, _)| j);
+        if let Some(j) = income {
+            items[i].paired = true;
+            items[j].paired = true;
+        }
+    }
+}
+
+/// Match what is left: a run of sweeps of one `class` that together move
+/// the cash of a run of transactions, each in date order, all within the
+/// window, the totals equal; the shortest runs first (#126).
+fn match_runs(items: &mut [Item<'_>], class: Class, pool: &mut [Cand]) {
+    let mut sweeps: Vec<usize> = (0..items.len())
+        .filter(|&i| items[i].settlement && items[i].class == class && !items[i].matched)
+        .collect();
+    sweeps.sort_by_key(|&i| (items[i].date, i));
+    let mut cands: Vec<usize> = (0..pool.len()).filter(|&i| !pool[i].used).collect();
+    cands.sort_by_key(|&i| (pool[i].date, i));
+    // Each run within the window: its places, dates and total.
+    let runs = |entries: &[(Date, i64)]| {
+        let mut out: Vec<(usize, usize, Date, Date, i64)> = Vec::new();
+        for a in 0..entries.len() {
+            let mut sum = 0;
+            for (b, &(date, cents)) in entries.iter().enumerate().skip(a) {
+                if days(entries[a].0, date) > WINDOW {
+                    break;
+                }
+                sum += cents;
+                out.push((a, b, entries[a].0, date, sum));
+            }
+        }
+        out
+    };
+    let moved = runs(
+        &sweeps
+            .iter()
+            .map(|&i| (items[i].date, items[i].cash))
+            .collect::<Vec<_>>(),
+    );
+    let mut by_total: HashMap<i64, Vec<(usize, usize, Date, Date)>> = HashMap::new();
+    for (c, d, first, last, sum) in runs(
+        &cands
+            .iter()
+            .map(|&i| (pool[i].date, pool[i].cents))
+            .collect::<Vec<_>>(),
+    ) {
+        by_total.entry(sum).or_default().push((c, d, first, last));
+    }
+    let mut found: Vec<(usize, usize, usize, usize, usize)> = Vec::new();
+    for (a, b, first, last, sum) in moved {
+        for &(c, d, cf, cl) in by_total.get(&sum).into_iter().flatten() {
+            if days(first.min(cf), last.max(cl)) <= WINDOW {
+                found.push((b - a + d - c, a, b, c, d));
+            }
+        }
+    }
+    found.sort_unstable();
+    for (_, a, b, c, d) in found {
+        let free = sweeps[a..=b].iter().all(|&i| !items[i].matched)
+            && cands[c..=d].iter().all(|&i| !pool[i].used);
+        if free {
+            for &i in &sweeps[a..=b] {
+                items[i].matched = true;
+            }
+            for &i in &cands[c..=d] {
+                pool[i].used = true;
+            }
+        }
+    }
 }
 
 fn statement(
@@ -208,8 +306,11 @@ fn statement(
             cash,
             exchange: false,
             matched: false,
+            paired: false,
         });
     }
+
+    pair_reinvestments(&mut items);
 
     // Exchanges: a sale and a purchase of other funds, one day, one
     // amount.
@@ -241,6 +342,7 @@ fn statement(
                 // swept in like any other.
                 (!it.settlement || it.class == Class::Income)
                     && !it.exchange
+                    && !it.paired
                     && it.cash != 0
                     && if inflow {
                         matches!(it.class, Class::Sell | Class::Income)
@@ -311,6 +413,9 @@ fn statement(
             }
         }
     }
+
+    match_runs(&mut items, Class::Buy, &mut inflows);
+    match_runs(&mut items, Class::Sell, &mut outflows);
 
     for it in &items {
         match rows(it, &key, &account, file) {
@@ -525,15 +630,18 @@ fn rows(it: &Item<'_>, key: &str, account: &str, file: usize) -> Result<Vec<Row>
             }
         }
         Class::Reinvest => {
-            out.push(row(
-                "Dividend",
-                tk(),
-                Decimal::ZERO,
-                total,
-                total,
-                Money::ZERO,
-                "#div",
-            )?);
+            // A paired one's Dividend is the income listed by itself.
+            if !it.paired {
+                out.push(row(
+                    "Dividend",
+                    tk(),
+                    Decimal::ZERO,
+                    total,
+                    total,
+                    Money::ZERO,
+                    "#div",
+                )?);
+            }
             out.push(row(
                 "Reinvestment",
                 tk(),
@@ -779,6 +887,28 @@ mod tests {
     }
 
     #[test]
+    fn a_settlement_fund_also_listed_by_its_id_is_still_the_settlement_fund() {
+        // Vanguard adds an entry for one transaction, its id for ticker.
+        let secs = format!(
+            "{SECS}<MFINFO><SECINFO><SECID><UNIQUEID>SETTLE<UNIQUEIDTYPE>CUSIP</SECID>\
+             <SECNAME>Federal Money Market<TICKER>SETTLE</SECINFO></MFINFO>"
+        );
+        let body = [
+            trade("SELLMF", "INVSELL", "S1", "02", "FUNDA", "-10", "500.00"),
+            trade("BUYMF", "INVBUY", "W1", "03", "SETTLE", "500", "-500.00"),
+        ]
+        .concat();
+        let p = read_all(&head(&body, "", &secs));
+        assert_eq!(
+            kinds(&p),
+            vec![
+                k("Sell", Some("EXA"), "500", "S1"),
+                k("Sweep in", Some("VMFXX"), "-500", "W1"),
+            ]
+        );
+    }
+
+    #[test]
     fn a_withdrawal_paid_by_two_sweeps_and_the_money_markets_own_dividend_swept_in_are_only_sweeps()
     {
         let body = [
@@ -807,6 +937,92 @@ mod tests {
                 k("Dividend", Some("VMFXX"), "5", "I1"),
                 k("Sweep out", Some("VMFXX"), "5", "W2"),
                 k("Sweep in", Some("VMFXX"), "-5", "W3"),
+            ]
+        );
+    }
+
+    fn income(fitid: &str, day: &str, settle: &str, sec: &str, total: &str) -> String {
+        format!(
+            "<INCOME><INVTRAN><FITID>{fitid}<DTTRADE>202603{day}<DTSETTLE>202603{settle}</INVTRAN>\
+             <SECID><UNIQUEID>{sec}<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV\
+             <TOTAL>{total}<SUBACCTSEC>CASH</INCOME>\n"
+        )
+    }
+
+    #[test]
+    fn a_dividend_reinvested_on_a_later_day_is_one_dividend() {
+        let reinvest = |fitid: &str, day: &str, total: &str| {
+            format!(
+                "<REINVEST><INVTRAN><FITID>{fitid}<DTTRADE>202603{day}</INVTRAN>\
+                 <SECID><UNIQUEID>FUNDA<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>MISC\
+                 <TOTAL>{total}<UNITS>0.250<UNITPRICE>100</REINVEST>\n"
+            )
+        };
+        let body = [
+            // The reinvestment is listed first; its dividend is still its.
+            reinvest("R1", "09", "25.00"),
+            income("I1", "06", "09", "FUNDA", "25.00"),
+            // Another fund's dividend of that amount, and one settled
+            // before the reinvestment, are paid in cash.
+            income("I2", "06", "09", "FUNDB", "25.00"),
+            income("I3", "02", "03", "FUNDA", "25.00"),
+            // The reinvested dividend's cash is not what a sweep moves.
+            trade("BUYMF", "INVBUY", "W1", "09", "SETTLE", "25", "-25.00"),
+            trade("BUYMF", "INVBUY", "W2", "03", "SETTLE", "25", "-25.00"),
+            trade("BUYMF", "INVBUY", "W3", "10", "SETTLE", "25", "-25.00"),
+        ]
+        .concat();
+        let p = read_all(&head(&body, "", SECS));
+        assert!(p.bad.is_empty(), "{:?}", p.bad);
+        assert_eq!(
+            kinds(&p),
+            vec![
+                k("Reinvestment", Some("EXA"), "-25", "R1"),
+                k("Dividend", Some("EXA"), "25", "I1"),
+                k("Dividend", Some("EXB"), "25", "I2"),
+                k("Dividend", Some("EXA"), "25", "I3"),
+                k("Sweep in", Some("VMFXX"), "-25", "W1"),
+                k("Sweep in", Some("VMFXX"), "-25", "W2"),
+                k("Funds received", None, "25", "W3#cash"),
+                k("Sweep in", Some("VMFXX"), "-25", "W3"),
+            ]
+        );
+    }
+
+    #[test]
+    fn sweeps_that_together_pay_for_several_transactions_are_only_sweeps() {
+        let body = [
+            // 100.00 + 700.00 + 800.00 paid by sweeps of 1,597.00 and 3.00.
+            trade("BUYMF", "INVBUY", "B1", "10", "FUNDA", "1", "-100.00"),
+            trade(
+                "SELLMF", "INVSELL", "W1", "11", "SETTLE", "-1597", "1597.00",
+            ),
+            bank("K1", "11", "-700.00"),
+            bank("K2", "11", "-800.00"),
+            trade("SELLMF", "INVSELL", "W2", "12", "SETTLE", "-3", "3.00"),
+            // Equal to the cent, but too far apart: money moved out.
+            trade("SELLMF", "INVSELL", "W3", "18", "SETTLE", "-60", "60.00"),
+            trade("SELLMF", "INVSELL", "W4", "19", "SETTLE", "-40", "40.00"),
+            bank("K3", "25", "-30.00"),
+            bank("K4", "26", "-70.00"),
+        ]
+        .concat();
+        let p = read_all(&head(&body, "", SECS));
+        assert!(p.bad.is_empty(), "{:?}", p.bad);
+        assert_eq!(
+            kinds(&p),
+            vec![
+                k("Buy", Some("EXA"), "-100", "B1"),
+                k("Sweep out", Some("VMFXX"), "1597", "W1"),
+                k("Withdrawal", None, "-700", "K1"),
+                k("Withdrawal", None, "-800", "K2"),
+                k("Sweep out", Some("VMFXX"), "3", "W2"),
+                k("Sweep out", Some("VMFXX"), "60", "W3"),
+                k("Withdrawal", None, "-60", "W3#cash"),
+                k("Sweep out", Some("VMFXX"), "40", "W4"),
+                k("Withdrawal", None, "-40", "W4#cash"),
+                k("Withdrawal", None, "-30", "K3"),
+                k("Withdrawal", None, "-70", "K4"),
             ]
         );
     }

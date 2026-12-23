@@ -82,6 +82,18 @@ pub struct InvSecurity {
     pub ticker: String,
 }
 
+impl InvSecurity {
+    /// How good the ticker is: 2 a real one, 1 only the security's
+    /// `id` again, 0 none.
+    fn ticker_rank(&self, id: &str) -> u8 {
+        match self.ticker.as_str() {
+            "" => 0,
+            t if t.eq_ignore_ascii_case(id) => 1,
+            _ => 2,
+        }
+    }
+}
+
 /// Something in the file that could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvProblem {
@@ -237,7 +249,12 @@ pub fn parse(text: &str) -> Result<InvFile, String> {
                     if let Some((id, info)) = sec.take()
                         && !id.is_empty()
                     {
-                        file.securities.insert(id, info);
+                        // Vanguard lists a fund again for one transaction,
+                        // its id for ticker: that never replaces a real one.
+                        let known = file.securities.get(&id).map(|k| k.ticker_rank(&id));
+                        if known.is_none_or(|k| info.ticker_rank(&id) >= k) {
+                            file.securities.insert(id, info);
+                        }
                     }
                 } else if n == "INVSTMTRS"
                     && let Some(s) = stmt.take()
@@ -402,6 +419,33 @@ mod tests {
         let info = &f.securities["000000001"];
         assert_eq!(info.name, "Example Index Fund & Co");
         assert_eq!(info.ticker, "EXMPX");
+    }
+
+    #[test]
+    fn a_real_ticker_wins_over_the_id_when_a_security_is_listed_twice() {
+        let entry = |ticker: &str| {
+            format!(
+                "<MFINFO><SECINFO><SECID><UNIQUEID>00000000x<UNIQUEIDTYPE>CUSIP</SECID>\
+                 <SECNAME>Example{ticker}</SECINFO></MFINFO>"
+            )
+        };
+        let ticker = |entries: &[&str]| {
+            let list: String = entries.iter().map(|t| entry(t)).collect();
+            let text = format!(
+                "<OFX><INVSTMTRS></INVSTMTRS><SECLISTMSGSRSV1><SECLIST>{list}</SECLIST></SECLISTMSGSRSV1></OFX>"
+            );
+            parse(&text).unwrap().securities["00000000x"].ticker.clone()
+        };
+        let (real, id, none) = ("<TICKER>EXMPX", "<TICKER>00000000X", "");
+        assert_eq!(ticker(&[real, id]), "EXMPX");
+        assert_eq!(ticker(&[id, real]), "EXMPX");
+        assert_eq!(ticker(&[real, none]), "EXMPX");
+        assert_eq!(ticker(&[none, real]), "EXMPX");
+        // Listed only by its id, it keeps it.
+        assert_eq!(ticker(&[id]), "00000000X");
+        assert_eq!(ticker(&[id, none]), "00000000X");
+        // Two real tickers: the last.
+        assert_eq!(ticker(&[real, "<TICKER>EXNEW"]), "EXNEW");
     }
 
     #[test]

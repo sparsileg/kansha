@@ -140,6 +140,10 @@ pub(super) struct Event {
     pub fitids: Vec<Fitid>,
     /// Left out because an import still in place took its FITID.
     pub fitid_seen: bool,
+    /// Before the start date and not in the register (#125).
+    pub late: bool,
+    /// Taken by FITID, but the register entry has other figures (#125).
+    pub changed: bool,
 }
 
 impl Event {
@@ -298,9 +302,13 @@ impl Plan {
                 share_out: e.share_out.clone(),
                 price_from_list: e.price_from_list,
                 choose_lots: e.choose_lots,
+                check: e.late || e.changed,
             })
             .collect();
         let total = |f: fn(&VgAccountPreview) -> i64| accounts.iter().map(f).sum::<i64>();
+        let flagged = |f: fn(&Event) -> bool| {
+            i64::try_from(self.events.iter().filter(|e| f(e)).count()).unwrap_or(i64::MAX)
+        };
         let dates = self.events.iter().map(|e| e.date);
         VgPreview {
             files: names.to_vec(),
@@ -310,6 +318,8 @@ impl Plan {
             duplicates: total(|a| a.duplicates),
             near: total(|a| a.near),
             before_start: total(|a| a.before_start),
+            late: flagged(|e| e.late),
+            changed: flagged(|e| e.changed),
             left_out: total(|a| a.left_out),
             securities: self
                 .securities
@@ -554,6 +564,8 @@ fn event(row: &Row, acct: usize, kind: Kind) -> Event {
         choose_lots: false,
         fitids: row.fitid.iter().cloned().collect(),
         fitid_seen: false,
+        late: false,
+        changed: false,
     }
 }
 
@@ -923,6 +935,7 @@ pub(super) fn build(
             continue;
         }
         let mut regs = register_entries(register, &tickers, &mmf, a.mmf_cash);
+        flag_changed(&mut p.events, ai, &regs);
         for r in &mut regs {
             r.used |= taken.contains(&r.txn);
         }
@@ -934,6 +947,7 @@ pub(super) fn build(
             v
         };
         match_duplicates(&mut p.events, &mine, &mut regs);
+        flag_late(&mut p.events, &mine, &mut regs);
     }
 
     // Conversion targets.
@@ -953,6 +967,7 @@ pub(super) fn build(
         }
     }
     pair_conversions(&mut p);
+    warn_late_and_changed(&mut p);
 
     // Near matches chosen.
     for e in &mut p.events {
@@ -1103,8 +1118,10 @@ fn account_plan(
     a.cash_account = Some(invest_repo::cash_account(conn, id)?);
     let register = invest::register(conn, id, today)?.rows;
     // Five days (WINDOW) before the newest entry, so trades typed by hand
-    // just before it are still checked against the file (MIG-205).
-    a.default_start = register.iter().map(|r| r.date).max().map(|d| {
+    // just before it are still checked against the file (MIG-205). Entries
+    // dated after today don't count (#125).
+    let newest = register.iter().filter(|r| !r.future).map(|r| r.date).max();
+    a.default_start = newest.map(|d| {
         d.naive()
             .checked_sub_days(chrono::Days::new(WINDOW.unsigned_abs()))
             .map_or(d, Date::from_naive)
@@ -1394,6 +1411,149 @@ fn match_duplicates(events: &mut [Event], mine: &[usize], regs: &mut [Reg]) {
     }
 }
 
+/// Rows before the start date with nothing like them in what the other
+/// rows left of the register: posted late, perhaps (#125). They stay
+/// left out.
+fn flag_late(events: &mut [Event], mine: &[usize], regs: &mut [Reg]) {
+    let before: Vec<usize> = mine
+        .iter()
+        .copied()
+        .filter(|&i| events[i].status == VgStatus::BeforeStart)
+        .collect();
+    let mut tried: Vec<Event> = before
+        .iter()
+        .map(|&i| Event {
+            status: VgStatus::New,
+            ..events[i].clone()
+        })
+        .collect();
+    let all: Vec<usize> = (0..tried.len()).collect();
+    match_duplicates(&mut tried, &all, regs);
+    for (&i, t) in before.iter().zip(&tried) {
+        if t.status == VgStatus::New {
+            events[i].late = true;
+            events[i].note.push_str("; not in the register");
+        }
+    }
+}
+
+/// Rows left out by FITID whose register entry has another amount, other
+/// shares, or a date beyond the window: corrected by the broker, or
+/// changed by hand (#125). Rows that went to one entry as its total are
+/// compared as their total.
+fn flag_changed(events: &mut [Event], acct: usize, regs: &[Reg]) {
+    let mut by_txn: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (i, e) in events.iter().enumerate() {
+        if e.acct == acct
+            && e.fitid_seen
+            && let Some(t) = e.matched
+        {
+            by_txn.entry(t.0).or_default().push(i);
+        }
+    }
+    for (txn, members) in by_txn {
+        let Some(r) = regs.iter().find(|r| r.txn.0 == txn) else {
+            continue;
+        };
+        let first = &events[members[0]];
+        let mut why: Vec<String> = Vec::new();
+        if first.moves_cash() || first.kind == Kind::Reinvest {
+            let amount = Money::from_cents(members.iter().map(|&i| events[i].amount.cents()).sum());
+            if amount != r.amount {
+                why.push(format!(
+                    "amount {amount} here, {} in the register",
+                    r.amount
+                ));
+            }
+        }
+        let qty = Quantity::from_raw(members.iter().map(|&i| events[i].qty.raw()).sum());
+        let places = members.iter().map(|&i| events[i].places).max().unwrap_or(6);
+        if let Some(rq) = r.qty
+            && !qty.is_zero()
+            && !rq.is_zero()
+            && !qty_eq(qty, places, rq, raw_places(rq))
+        {
+            why.push(format!("shares {qty} here, {rq} in the register"));
+        }
+        if days(first.date, r.date) > WINDOW {
+            why.push(format!(
+                "dated {} here, {} in the register",
+                first.date, r.date
+            ));
+        }
+        if why.is_empty() {
+            continue;
+        }
+        let why = why.join("; ");
+        for i in members {
+            events[i].changed = true;
+            events[i].note = format!("imported before (same FITID), but differs: {why}");
+        }
+    }
+}
+
+/// Rows named in one note before "and N more".
+const NAMED: usize = 5;
+
+/// One note per account for its late rows, one for its changed rows.
+fn warn_late_and_changed(p: &mut Plan) {
+    for (ai, a) in p.accounts.iter().enumerate() {
+        let named = |flag: fn(&Event) -> bool, figures: bool| {
+            let mut rows: Vec<&Event> = p
+                .events
+                .iter()
+                .filter(|e| e.acct == ai && flag(e))
+                .collect();
+            rows.sort_by_key(|e| (e.date, e.id));
+            let mut names: Vec<String> = rows
+                .iter()
+                .take(NAMED)
+                .map(|e| {
+                    let mut s = format!("{} {}", e.date, e.label());
+                    if let Some(t) = &e.ticker {
+                        s.push_str(&format!(" {t}"));
+                    }
+                    if figures {
+                        if e.amount != Money::ZERO {
+                            s.push_str(&format!(" {}", e.amount));
+                        }
+                    } else if let Some((_, why)) = e.note.split_once("differs: ") {
+                        s.push_str(&format!(" ({why})"));
+                    }
+                    s
+                })
+                .collect();
+            if rows.len() > NAMED {
+                names.push(format!("and {} more", rows.len() - NAMED));
+            }
+            (rows.len(), names.join(", "))
+        };
+        let (late, late_names) = named(|e| e.late, true);
+        let (changed, changed_names) = named(|e| e.changed, false);
+        if late > 0 {
+            p.warnings.push(mapping(
+                &a.number,
+                format!(
+                    "{}: {late} row(s) before the start date {} are left out but not in the \
+                     register: {late_names}. If one is missing, set an earlier start date.",
+                    a.number,
+                    a.start.map_or_else(String::new, |d| d.to_string()),
+                ),
+            ));
+        }
+        if changed > 0 {
+            p.warnings.push(mapping(
+                &a.number,
+                format!(
+                    "{}: {changed} row(s) imported before differ from the register: \
+                     {changed_names}. If the file is right, correct the register entry.",
+                    a.number,
+                ),
+            ));
+        }
+    }
+}
+
 fn conversion_target(
     conn: &Connection,
     book: &[Account],
@@ -1478,7 +1638,11 @@ fn pair_conversions(p: &mut Plan) {
             }
             None if start.is_some_and(|s| e.date < s) => {
                 e.status = VgStatus::BeforeStart;
-                e.note = format!("before the start date {}", start.unwrap_or(e.date));
+                e.late = true;
+                e.note = format!(
+                    "before the start date {}; not in the register",
+                    start.unwrap_or(e.date)
+                );
             }
             // Nothing to enter on this side: say so, and go on.
             None => {
