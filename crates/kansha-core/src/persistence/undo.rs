@@ -82,7 +82,7 @@ pub fn read(conn: &Connection, id: TxnId) -> Result<TxnRows> {
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT * FROM {table} WHERE {filter} ORDER BY {order}"
         ))?;
-        let columns: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+        let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
         let n = columns.len();
         let rows = stmt
             .query_map([id], |r| (0..n).map(|i| r.get::<_, Value>(i)).collect())?

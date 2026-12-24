@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.179 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.180 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-23                                                                                                                                                       |
+| **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -3578,13 +3578,13 @@ Rationale:
 
 **DR-03 — Rust→TypeScript type generation: `tauri-specta` (D-120,
 decided 2026-09-24).**  `tauri-specta` + `specta` +
-`specta-typescript`, pinned to the exact release candidate
-`2.0.0-rc.25` (the newest versions compatible with Tauri v2 at the
-time of writing — `tauri-specta`'s last version compatible with Tauri
-v1 pulls in a conflicting `gtk-sys`, so it cannot be used with Tauri
-v2 at all). Verified in Phase 0: a command decorated with
-`#[specta::specta]`, registered through `tauri_specta::Builder`,
-compiles against Tauri v2 and generates a matching
+`specta-typescript`, pinned to exact versions that belong together:
+`2.0.0-rc.29`, `2.0.0-rc.28` and `0.0.15` (0.7.180; first `rc.25`).
+`tauri-specta`'s last version compatible with Tauri v1 pulls in a
+conflicting `gtk-sys`, so it cannot be used with Tauri v2 at all.
+Verified in Phase 0: a command decorated with `#[specta::specta]`,
+registered through `tauri_specta::Builder`, compiles against Tauri v2
+and generates a matching
 `commands.appVersion()` wrapper in `src/lib/types/bindings.ts`
 (including its doc comment) on every debug build.  Rationale:
 
@@ -3598,10 +3598,14 @@ compiles against Tauri v2 and generates a matching
   it does not generate command wrappers, so `src/lib/api/` would still
   be hand-written and could still drift from the Rust signatures.
 - Risk accepted: both `tauri-specta` and `specta` are pre-1.0 (release
-  candidates, `rc.25` at the time of writing) and their API has
-  changed across `rc` versions before. The version is pinned exactly
-  (`=2.0.0-rc.25`) rather than with a caret range; bumping it is a
-  deliberate, tested change, not an automatic `cargo update`.
+  candidates) and their API has changed across `rc` versions before.
+  The versions are pinned exactly rather than with a caret range;
+  bumping them is a deliberate, tested change, not an automatic
+  `cargo update`.
+- Set in `specta_builder()` since `rc.29`, whose defaults changed:
+  commands return their error as a value (`ErrorHandlingMode::Result`),
+  and one TypeScript type stands for each Rust type in both directions
+  (`disable_serde_phases`).
 - `bindings.ts` is generated but checked into the repository (§17.3,
   CONVENTIONS.md) so frontend-only tooling (`svelte-check`, `vite
   build`, CI's frontend job) doesn't need the Rust toolchain. It's
@@ -3637,16 +3641,15 @@ compiles against Tauri v2 and generates a matching
   calls are the one allowed `unsafe` (CONVENTIONS §3).
 - Encryption of backups and the key file: `age` crate (X25519
   recipients, scrypt-locked private key). Backup files: `zip` crate.
-  No OS keyring (SECU-010). Both pinned (`=0.12.1`, `=7.2.0`, the
-  newest for MSRV 1.85 when chosen). The database key comes from
-  `getrandom`; the snapshot is gzipped with `flate2` (both already
-  under `age` and `zip`). Import files are hashed with `sha2`
-  (`=0.10.9`, already under `age`; MIG-170).
+  No OS keyring (SECU-010). The database key comes from `getrandom`;
+  the snapshot is gzipped with `flate2`. Import files are hashed with
+  `sha2` (MIG-170). All pinned exactly: `age =0.13.0`, `zip =9.10.1`,
+  `getrandom =0.4.4`, `flate2 =1.1.11`, `sha2 =0.11.3`.
 - Folder and file pickers (backup folder, restore, import):
   `tauri-plugin-dialog`, called from Rust only, so the webview gets
   no dialog permission.
 - Price download (PRC-040): `ureq` (blocking HTTPS with `rustls`),
-  pinned `=2.12.1` (MSRV 1.71), in `src-tauri` only. The reply is
+  pinned `=3.6.0`, in `src-tauri` only. The reply is
   read in `kansha-core` with `serde_json`'s `raw_value` feature, so
   numbers keep their written text and never pass through a float.
 - Testing: see Section 20.
@@ -3657,6 +3660,24 @@ webview has no network permission: price download (PRC-040) runs in
 Rust, and only when enabled (SECU-070). The window's own file
 drag-and-drop is off (`dragDropEnabled: false`) so a dropped file
 reaches the page (PRC-030).
+
+#### 16.4 Software held below its newest version
+
+Everything else is at its latest stable release (0.7.180). `just
+outdated` lists what has a newer one. The minimum Rust version is 1.94,
+which `tauri-plugin-dialog` 2.9 needs.
+
+| Held | Newest | Reason |
+|---|---|---|
+| `specta` rc.28, `specta-typescript` 0.0.15, `tauri-specta` rc.29 | rc.29, 0.0.16, rc.30 | The newest set needs Rust 1.95; the minimum is 1.94 |
+| `windows-core` 0.62.2 | 0.101.0 | Must be the version `webview2-com` 0.39.1 and `wry` use |
+| `jsdom` 29 (tests only) | 31.3.0 | 30 and later need Node 22.22.2 |
+| X25519 keys in `age` 0.13 | | Kept, though `age` marks them deprecated: the key file and every backup made so far use them |
+
+`cargo audit` finds no vulnerability. It reports six crates as no
+longer maintained, with no fixed version: `chrono` (used directly, for
+dates), and `basic-toml`, `paste`, `zbus_names`, `zvariant` and
+`zvariant_derive` (used by other crates).
 
 ### 17. Architecture
 
@@ -4351,7 +4372,7 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
 | D-90  | Confirm 1.0 report list (Section 12.2)                                               | **Decided** (2026-10-07)   | As listed, except RPT-120 and RPT-200 moved to [Later] (0.7.48); RPT-190 is an Income/Expense option (0.7.49)                                                                             |
 | D-100 | Confirm account type list, including 401(k) and Loan/Mortgage                        | **Decided**                | As listed in ACCT-010/020                                                                                                                                                                 |
 | D-110 | Encryption during the prototype                                                      | **Decided**                | Unencrypted prototype database (synthetic data only) using the same SQLCipher build; encryption enabled in Phase 8 (decided 2026-09-29)                                                   |
-| D-120 | Rust→TypeScript type generation for IPC                                              | **Decided**                | `tauri-specta` + `specta` + `specta-typescript`, pinned to `2.0.0-rc.25` (DR-03)                                                                                                          |
+| D-120 | Rust→TypeScript type generation for IPC                                              | **Decided**                | `tauri-specta` + `specta` + `specta-typescript`, pinned to exact versions (DR-03)                                                                                                         |
 | D-130 | Prototype data                                                                       | **Decided** (2026-10-05)   | Synthetic data only through the prototype; ended 2026-10-01, when Stan's imported book became his production book                                                                         |
 | D-140 | Chart library                                                                        | **Decided** (2026-09-27)   | None: hand-drawn SVG. Rust places values on the axis; the frontend only scales. Series differ by pattern and shape as well as color (red-green colorblind).                               |
 | D-150 | CLI one-shot secret file (CLI-030): the backup passphrase, or the database key alone | **Withdrawn** (2026-10-12) | No secret file and no stored key: entry writes to an inbox and needs no key (CLI-030)                                                                                                     |
@@ -4441,6 +4462,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.180 | 2026-12-24 | §16 (#128): the held software is updated: `rusqlite` 0.44 (SQLite 3.54.1 in its SQLCipher), `age` 0.13, `zip` 9.10, `ureq` 3.6, Tauri 2.13, the specta set, Rust 1.100.1, TypeScript 7 and others. New §16.4 lists what stays held and why. Minimum Rust version raised from 1.93 to 1.94. No schema change. No command signature changed; `bindings.ts` is regenerated in the new generator's form. |
 | 0.7.179 | 2026-12-23 | CLI-040, MIG-207: entries are split in Review entries: Split in the row being edited gives an entry split lines, and a split's lines and total change there too. Approve is offered for a split, beside Approve and open. Guide: Command Line (Review Entries), Registers (Rows for Review). No schema change. **API change**: `EntryEdit.splits` (`SplitEdit`: amount, category, memo) replaces `split_categories` |
 | 0.7.178 | 2026-12-23 | CARD-090 (#123): in a budget that lacks this year, the Budget card shows the nearest year it holds, not this year's dates and spending; "Starts <date>" or the percent alone in place of the day count. No schema change. **API change:** `BudgetCard` has `pace` (`CardPace`) in place of `day` and `days`; `year` is the year shown, and `held` is false only with no years. |
 | 0.7.177 | 2026-12-23 | §16.3 R4, PDF export on Windows (RPT-050): `webview2-com` 0.39.1 and `windows-core` 0.62.2, the versions wry 0.57 uses. No behavior, schema or API change. |

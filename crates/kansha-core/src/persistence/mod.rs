@@ -134,7 +134,7 @@ impl Db {
     /// A consistent, unencrypted image of the database, in memory only
     /// (BAK-050): exported into an attached in-memory database, then
     /// serialized. Never written to disk.
-    pub fn snapshot(&self) -> Result<Vec<u8>> {
+    pub fn snapshot(&mut self) -> Result<Vec<u8>> {
         const SNAP: &str = "kansha_snapshot";
         self.conn
             .execute(&format!("ATTACH ':memory:' AS {SNAP} KEY ''"), [])?;

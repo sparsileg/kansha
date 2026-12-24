@@ -173,7 +173,7 @@ pub(crate) fn parse_parts(book: &str, name: &str) -> Option<(Timestamp, BackupKi
 /// place. An existing file is never overwritten: a taken name gets `-2`,
 /// `-3`, … before `.zip`.
 pub fn write(
-    db: &Db,
+    db: &mut Db,
     key_file: &KeyFile,
     folder: &Path,
     book: &str,
@@ -204,7 +204,7 @@ struct Image {
 }
 
 impl Image {
-    fn take(db: &Db) -> Result<Image> {
+    fn take(db: &mut Db) -> Result<Image> {
         Ok(Image {
             bytes: db.snapshot()?,
             schema_version: db.schema_version()?,
@@ -318,7 +318,7 @@ pub struct Taken {
 
 impl Taken {
     /// Pick the folder (BAK-030) and take the image (BAK-050).
-    pub fn take(db: &Db, key_file: &KeyFile, downloads: Option<&Path>) -> Result<Taken> {
+    pub fn take(db: &mut Db, key_file: &KeyFile, downloads: Option<&Path>) -> Result<Taken> {
         let s = settings::load(db.conn())?;
         let (folder, folder_missing) =
             target_folder(s.backup_folder.as_deref().map(Path::new), downloads)?;
@@ -558,7 +558,10 @@ fn entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>
 
 fn inspect(bytes: &[u8]) -> Result<Manifest> {
     let mut zip = zip_archive(bytes)?;
-    let mut names: Vec<&str> = zip.file_names().collect();
+    let mut names = zip
+        .file_names()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| damaged("its contents are not a Kansha backup's"))?;
     names.sort_unstable();
     let mut want = [DATABASE, MANIFEST, PRIVATE_KEY];
     want.sort_unstable();

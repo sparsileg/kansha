@@ -4,14 +4,14 @@
 //! dates and timestamps are canonical TEXT. A value that does not parse
 //! is an error, never a silent default.
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 
 use crate::date::{Date, Timestamp};
 use crate::money::{Money, Price, Quantity, Rate};
 
 impl ToSql for Money {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(self.cents().into())
+    fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+        self.cents().into_sql(to)
     }
 }
 
@@ -24,8 +24,8 @@ impl FromSql for Money {
 macro_rules! scaled_sql {
     ($($t:ty),+) => {$(
         impl ToSql for $t {
-            fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-                Ok(self.raw().into())
+            fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+                self.raw().into_sql(to)
             }
         }
 
@@ -42,8 +42,8 @@ scaled_sql!(Quantity, Price, Rate);
 macro_rules! text_sql {
     ($($t:ty),+) => {$(
         impl ToSql for $t {
-            fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-                Ok(self.to_string().into())
+            fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+                self.to_string().into_sql(to)
             }
         }
 
@@ -63,8 +63,8 @@ text_sql!(Date, Timestamp);
 macro_rules! id_sql {
     ($($t:ty),+) => {$(
         impl ToSql for $t {
-            fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-                Ok(self.0.into())
+            fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
+                self.0.into_sql(to)
             }
         }
 

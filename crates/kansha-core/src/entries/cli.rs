@@ -377,8 +377,7 @@ fn deliver(
 pub fn write_inbox(folder: &Path, text: &str) -> crate::Result<PathBuf> {
     std::fs::create_dir_all(folder)?;
     let mut rnd = [0u8; 4];
-    getrandom::getrandom(&mut rnd)
-        .map_err(|e| crate::Error::Io(format!("no random numbers: {e}")))?;
+    getrandom::fill(&mut rnd).map_err(|e| crate::Error::Io(format!("no random numbers: {e}")))?;
     let hex: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
     let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
     let name = format!("{stamp}-{hex}.txt");

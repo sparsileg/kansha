@@ -25,26 +25,26 @@ tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json = "1"
 specta.workspace = true
-specta-typescript = "0.0.12"
-tauri-specta = { version = "=2.0.0-rc.25", features = ["derive", "typescript"] }
+specta-typescript = "=0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 thiserror.workspace = true
-# Price download (PRC-040, D-40): blocking HTTPS, rustls; pinned for
-# MSRV 1.85 when chosen. The core parses the reply; only this shell
+# Price download (PRC-040, D-40): blocking HTTPS, rustls. The core
+# parses the reply; only this shell
 # touches the network (SECU-070).
-ureq = "=2.12.1"
+ureq = "=3.6.0"
 # `kansha add` asks field by field with Tab completion (CLI-030); no
 # default features, so no history file: no entry is ever written to one.
-rustyline = { version = "=18.0.1", default-features = false, features = ["custom-bindings"] }
+rustyline = { version = "=19.0.0", default-features = false, features = ["custom-bindings"] }
 # Watches the open book's inbox so entries from the command line show
 # without a click in the window (CLI-040). Book folders are on a fixed
 # drive, where file events are reliable.
-notify = "=8.2.0"
+notify = "=9.0.1"
 
 # Saving PDFs with the orientation set in code (RPT-050); the same
 # versions Tauri's wry already uses.
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-webkit2gtk = "2.0"
+gtk = "0.19"
+webkit2gtk = "3"
 
 # Saving PDFs on Windows (RPT-050) through WebView2's PrintToPdf; pinned
 # to the versions Tauri's wry already uses.

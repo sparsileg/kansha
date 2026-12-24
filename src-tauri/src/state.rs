@@ -512,7 +512,7 @@ impl AppState {
         let clock = SystemClock;
         let downloads = self.downloads.clone();
         let (taken, name, generation) = self.with_book(|b| {
-            let taken = backup::Taken::take(&b.db, &b.key_file, downloads.as_deref())?;
+            let taken = backup::Taken::take(&mut b.db, &b.key_file, downloads.as_deref())?;
             if let Ok(mut t) = self.timer.lock() {
                 t.taken();
             }

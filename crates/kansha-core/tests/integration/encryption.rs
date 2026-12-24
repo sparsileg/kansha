@@ -166,7 +166,7 @@ fn snapshot_of_encrypted_database_is_plain_and_complete() {
     let enc = dir.path().join("enc.db");
     let plain = sample_db(None);
     plain.export_keyed(&enc, &key).unwrap();
-    let db = Db::open_keyed(&enc, &key).unwrap();
+    let mut db = Db::open_keyed(&enc, &key).unwrap();
 
     let image = db.snapshot().unwrap();
     assert!(image.starts_with(b"SQLite format 3\0"));
@@ -180,7 +180,7 @@ fn snapshot_of_encrypted_database_is_plain_and_complete() {
 #[test]
 fn snapshot_from_an_older_schema_is_migrated() {
     let clock = clock();
-    let old = Db::open_in_memory_at(&clock, 1).unwrap();
+    let mut old = Db::open_in_memory_at(&clock, 1).unwrap();
     let back = Db::from_snapshot(&old.snapshot().unwrap(), &clock).unwrap();
     assert_eq!(back.schema_version().unwrap(), LATEST_VERSION);
 }
@@ -188,7 +188,7 @@ fn snapshot_from_an_older_schema_is_migrated() {
 #[test]
 fn snapshot_from_a_newer_schema_is_refused() {
     let clock = clock();
-    let db = Db::open_in_memory(&clock).unwrap();
+    let mut db = Db::open_in_memory(&clock).unwrap();
     db.conn()
         .execute(
             "INSERT INTO schema_version (version, description, applied_at) VALUES (?1, 'future', '2026-06-30T12:00:00Z')",

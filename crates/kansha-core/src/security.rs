@@ -87,8 +87,7 @@ impl DbKey {
     /// A new random key (SECU-010).
     pub fn generate() -> Result<DbKey> {
         let mut bytes = [0u8; 32];
-        getrandom::getrandom(&mut bytes)
-            .map_err(|e| Error::Io(format!("no random numbers: {e}")))?;
+        getrandom::fill(&mut bytes).map_err(|e| Error::Io(format!("no random numbers: {e}")))?;
         Ok(DbKey(bytes))
     }
 
@@ -134,9 +133,14 @@ impl fmt::Debug for DbKey {
     }
 }
 
+// Kansha keeps age's X25519 keys: the `age` tool of any version opens the
+// backups, and existing books and backups use them (spec §16.4).
+#[expect(deprecated, reason = "the X25519 keys are kept, spec §16.4")]
+type Recipient = age::x25519::Recipient;
+
 /// The public key: encrypts backups and database keys (BAK-060).
 #[derive(Clone)]
-pub struct PublicKey(age::x25519::Recipient);
+pub struct PublicKey(Recipient);
 
 impl PublicKey {
     /// Encrypt to this key (binary `age`).
@@ -166,6 +170,7 @@ impl fmt::Debug for PublicKey {
 pub struct PrivateKey(age::x25519::Identity);
 
 impl PrivateKey {
+    #[expect(deprecated, reason = "the X25519 keys are kept, spec §16.4")]
     pub(crate) fn generate() -> PrivateKey {
         PrivateKey(age::x25519::Identity::generate())
     }
@@ -289,7 +294,7 @@ impl KeyFile {
 
     /// The public key, for backups (no passphrase needed).
     pub fn public_key(&self) -> Result<PublicKey> {
-        age::x25519::Recipient::from_str(&self.public_key)
+        Recipient::from_str(&self.public_key)
             .map(PublicKey)
             .map_err(|_| Error::Invalid("the key file's public key is damaged".into()))
     }

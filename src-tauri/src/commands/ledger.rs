@@ -14,6 +14,7 @@ use kansha_core::{Clock, Date, Error, Money, Tx};
 use tauri::State;
 
 use crate::state::{AppState, CmdResult, IpcError};
+use crate::web;
 
 /// Register rows for an account with filters, sort, and paging (REG-040).
 /// The running balance is always the true one in date order (REG-020).
@@ -284,24 +285,13 @@ pub async fn fx_convert(
 /// One request, 15 seconds at most. The service answers 404 for a currency
 /// it does not know and for a day before its rates begin.
 fn fetch_rate(currency: &str, day: Date) -> Result<fx::Quote, String> {
-    let body = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent(concat!("Kansha/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .get(&fx::url(currency, day))
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::Status(404, _) => format!("no rate for {currency} on {day}"),
-            ureq::Error::Status(code, _) => {
-                format!("rate lookup failed: the server answered {code}")
-            }
-            ureq::Error::Transport(t) => {
-                format!("rate lookup failed: no connection ({})", t.kind())
-            }
-        })?
-        .into_string()
-        .map_err(|e| e.to_string())?;
-    fx::parse_reply(&body, currency)
+    let r = web::get(&web::agent(), &fx::url(currency, day))
+        .map_err(|e| format!("rate lookup failed: {e}"))?;
+    match r.status {
+        404 => Err(format!("no rate for {currency} on {day}")),
+        code if code >= 400 => Err(format!("rate lookup failed: the server answered {code}")),
+        _ => fx::parse_reply(&r.body, currency),
+    }
 }
 
 /// What changed, when, and from where, for one record (AUD-020).

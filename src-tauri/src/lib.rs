@@ -4,15 +4,15 @@
 //!
 //! Commands are registered through [`tauri_specta`], which also generates
 //! the TypeScript bindings consumed by `src/lib/api/` (D-120: pinned to
-//! `tauri-specta`/`specta` `2.0.0-rc.25` — the newest versions compatible
-//! with Tauri v2 at the time of writing; both are release candidates, so a
+//! `tauri-specta` rc.29 and `specta` rc.28 — the newest that build with the
+//! oldest Rust Kansha supports (spec DR-03); both are release candidates, so a
 //! version bump should be treated as a breaking change and re-verified).
 
 use std::path::PathBuf;
 
 use kansha_core::book::BookFiles;
 use tauri::Manager;
-use tauri_specta::{Builder, collect_commands};
+use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use crate::state::AppState;
 
@@ -23,6 +23,7 @@ mod commands;
 mod inbox_watch;
 mod sheet_writer;
 mod state;
+mod web;
 mod window;
 
 /// One place that lists every command exposed to the frontend, so the
@@ -32,6 +33,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
         // IDs and counters are i64 in Rust; they stay far below 2^53.
         // Money never crosses as an integer: it is a decimal string.
         .dangerously_cast_bigints_to_number()
+        // `call` in src/lib/api takes each command's result as a value.
+        .error_handling(ErrorHandlingMode::Result)
+        // One TypeScript type per Rust type, sent and received alike.
+        .disable_serde_phases()
         .commands(collect_commands![
             commands::app_version,
             commands::schema_version,

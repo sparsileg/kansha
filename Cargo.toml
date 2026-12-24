@@ -5,7 +5,7 @@ members = ["crates/kansha-core", "src-tauri"]
 [workspace.package]
 version = "0.108.0"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.94"
 license = "MIT"
 
 [workspace.dependencies]
@@ -23,14 +23,14 @@ rhai = { version = "=1.27.0", features = ["sync", "no_float", "decimal", "no_tim
 rust_decimal = { version = "1", features = ["maths"] }
 # SQLCipher build with its own OpenSSL, so Kubuntu, Windows, and CI need no
 # system crypto library (D-20, D-110). Unkeyed databases behave as plain SQLite.
-rusqlite = { version = "0.40", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "cache", "serialize"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "cache", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 # Optional in kansha-core (feature `specta`); pinned exactly (D-120, DR-03).
-specta = { version = "=2.0.0-rc.25", features = ["derive", "std"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive", "std"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3"
 thiserror = "2"
-toml = "0.9"
+toml = "1"
 
 # Speed over build time: whole-program optimization, one codegen unit.
 [profile.release]
@@ -41,6 +41,10 @@ codegen-units = 1
 # app runs at near-release speed; workspace crates stay quick to rebuild.
 [profile.dev.package."*"]
 opt-level = 2
+
+[workspace.lints.cargo]
+# ed25519-dalek and rhai wait for tax packs (TAX-160, TAX-170).
+unused_workspace_dependencies = "allow"
 
 [workspace.lints.rust]
 # Deny, not forbid: the Windows PDF module allows it (CONVENTIONS §3).

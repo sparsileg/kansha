@@ -21,6 +21,7 @@ use tauri::State;
 
 use crate::commands::ledger::name_payee;
 use crate::state::{AppState, CmdResult, IpcError};
+use crate::web;
 
 // ---------------------------------------------------------------------------
 // Securities and prices
@@ -208,27 +209,20 @@ pub async fn prices_download(state: State<'_, AppState>, date: Date) -> CmdResul
 
 /// One request per security, 15 seconds each at most.
 fn fetch_all(provider: Provider, targets: Vec<download::Target>, on: Option<Date>) -> Vec<Fetched> {
-    let agent = ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent(concat!("Kansha/", env!("CARGO_PKG_VERSION")))
-        .build();
+    let agent = web::agent();
     targets
         .into_iter()
         .map(|target| {
-            let result = agent
-                .get(&provider.url(&target.ticker, on))
-                .call()
-                .map_err(|e| match e {
-                    ureq::Error::Status(404, r) => r
-                        .into_string()
-                        .ok()
-                        .and_then(|b| provider.parse(&b, on).err())
-                        .unwrap_or_else(|| "not found".into()),
-                    ureq::Error::Status(code, _) => format!("the server answered {code}"),
-                    ureq::Error::Transport(t) => format!("no connection ({})", t.kind()),
-                })
-                .and_then(|r| r.into_string().map_err(|e| e.to_string()))
-                .and_then(|body| provider.parse(&body, on));
+            let result =
+                web::get(&agent, &provider.url(&target.ticker, on)).and_then(|r| match r.status {
+                    // The provider says why in the text.
+                    404 => Err(provider
+                        .parse(&r.body, on)
+                        .err()
+                        .unwrap_or_else(|| "not found".into())),
+                    code if code >= 400 => Err(format!("the server answered {code}")),
+                    _ => provider.parse(&r.body, on),
+                });
             Fetched { target, result }
         })
         .collect()

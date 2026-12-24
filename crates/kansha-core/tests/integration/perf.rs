@@ -409,7 +409,7 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
             .unwrap();
     let out = tempfile::tempdir().unwrap();
     let t = Instant::now();
-    let taken = kansha_core::backup::Taken::take(&db, &key_file, Some(out.path())).unwrap();
+    let taken = kansha_core::backup::Taken::take(&mut db, &key_file, Some(out.path())).unwrap();
     check(
         "backup image (under the lock)",
         t.elapsed(),

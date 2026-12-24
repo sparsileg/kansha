@@ -169,14 +169,14 @@ if (Run "$log/perf.txt" -Show just perf) {
 
 # 9. Builds on the minimum supported Rust version.
 Step 'MSRV'
-if (Lines rustup toolchain list | Where-Object { $_ -match '^1\.88' }) {
-    if (Run "$log/msrv.txt" cargo +1.93 check --workspace) {
-        Pass 'builds with Rust 1.93'
+if (Lines rustup toolchain list | Where-Object { $_ -match '^1\.94' }) {
+    if (Run "$log/msrv.txt" cargo +1.94 check --workspace) {
+        Pass 'builds with Rust 1.94'
     } else {
-        Fail "cargo +1.93 check (see $log/msrv.txt)"
+        Fail "cargo +1.94 check (see $log/msrv.txt)"
     }
 } else {
-    Note 'MSRV not checked: run once: rustup toolchain install 1.93'
+    Note 'MSRV not checked: run once: rustup toolchain install 1.94'
 }
 
 # 10. Everything is committed.

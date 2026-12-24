@@ -354,7 +354,7 @@ pub fn parse_id(text: &str) -> std::result::Result<String, String> {
 /// A new random (version 4) UUID.
 pub fn new_id() -> Result<String> {
     let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b).map_err(|e| Error::Io(format!("no random numbers: {e}")))?;
+    getrandom::fill(&mut b).map_err(|e| Error::Io(format!("no random numbers: {e}")))?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     Ok(uuid_text(&b))

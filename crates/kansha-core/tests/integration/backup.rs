@@ -30,9 +30,9 @@ fn sample_book(dir: &Path) -> (BookFiles, book::OpenBook) {
     (files, open)
 }
 
-fn backup_now(open: &book::OpenBook, folder: &Path, kind: BackupKind) -> backup::Written {
+fn backup_now(open: &mut book::OpenBook, folder: &Path, kind: BackupKind) -> backup::Written {
     backup::write(
-        &open.db,
+        &mut open.db,
         &open.key_file,
         folder,
         "kansha",
@@ -121,8 +121,8 @@ fn key_missing_is_its_own_state() {
 fn backup_round_trips_and_needs_the_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
-    let w = backup_now(&open, out.path(), BackupKind::Manual);
+    let (_files, mut open) = sample_book(dir.path());
+    let w = backup_now(&mut open, out.path(), BackupKind::Manual);
     assert_eq!(w.integrity_issues, 0);
     assert_eq!(w.path.parent(), Some(out.path()));
     assert_eq!(
@@ -157,7 +157,7 @@ fn a_backup_in_steps_holds_the_book_as_taken() {
     let out = tempfile::tempdir().unwrap();
     let (_files, mut open) = sample_book(dir.path());
     let before = fingerprint(&open.db);
-    let taken = backup::Taken::take(&open.db, &open.key_file, Some(out.path())).unwrap();
+    let taken = backup::Taken::take(&mut open.db, &open.key_file, Some(out.path())).unwrap();
     add_txn(&mut open.db);
     let done = taken
         .finish("kansha", BackupKind::Timeout, "0.1.0", &clock())
@@ -188,9 +188,9 @@ fn clock_now() -> kansha_core::Timestamp {
 fn backups_never_overwrite() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
-    let a = backup_now(&open, out.path(), BackupKind::Close);
-    let b = backup_now(&open, out.path(), BackupKind::Close);
+    let (_files, mut open) = sample_book(dir.path());
+    let a = backup_now(&mut open, out.path(), BackupKind::Close);
+    let b = backup_now(&mut open, out.path(), BackupKind::Close);
     assert_ne!(a.path, b.path);
     assert!(a.path.exists() && b.path.exists());
 }
@@ -198,10 +198,10 @@ fn backups_never_overwrite() {
 #[test]
 fn missing_backup_folder_is_refused_and_nothing_is_created() {
     let dir = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
+    let (_files, mut open) = sample_book(dir.path());
     let missing = dir.path().join("gone");
     let err = backup::write(
-        &open.db,
+        &mut open.db,
         &open.key_file,
         &missing,
         "kansha",
@@ -218,8 +218,8 @@ fn missing_backup_folder_is_refused_and_nothing_is_created() {
 fn damaged_backup_is_detected_without_the_passphrase() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
-    let w = backup_now(&open, out.path(), BackupKind::Manual);
+    let (_files, mut open) = sample_book(dir.path());
+    let w = backup_now(&mut open, out.path(), BackupKind::Manual);
     let mut raw = std::fs::read(&w.path).unwrap();
     // Flip a byte in the middle: inside the encrypted database entry.
     let mid = raw.len() / 2;
@@ -244,7 +244,7 @@ fn restore_drill() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
     let (files, mut open) = sample_book(dir.path());
-    let w = backup_now(&open, out.path(), BackupKind::Manual);
+    let w = backup_now(&mut open, out.path(), BackupKind::Manual);
     let backed_up = fingerprint(&open.db);
 
     // Newer data in the current book: one more transaction, a renamed
@@ -279,7 +279,7 @@ fn restore_drill() {
     assert_eq!(unchanged, cmp.rows.len() - 2);
 
     // Restore: back up the current book first, close it, install.
-    let before = backup_now(&open, out.path(), BackupKind::Restore);
+    let before = backup_now(&mut open, out.path(), BackupKind::Restore);
     let current = fingerprint(&open.db);
     drop(open);
     let restored = book::install_restore(&files, &opened).unwrap();
@@ -298,8 +298,8 @@ fn restore_drill() {
 fn restore_on_another_computer_with_no_book() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
-    let w = backup_now(&open, out.path(), BackupKind::Close);
+    let (_files, mut open) = sample_book(dir.path());
+    let w = backup_now(&mut open, out.path(), BackupKind::Close);
     let expected = fingerprint(&open.db);
 
     let elsewhere = tempfile::tempdir().unwrap();
@@ -317,9 +317,9 @@ fn restore_on_another_computer_with_no_book() {
 fn restore_gives_a_new_database_key() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (files, open) = sample_book(dir.path());
+    let (files, mut open) = sample_book(dir.path());
     let old_key = book::show_key(&open.key_file, &pass("secret")).unwrap();
-    let w = backup_now(&open, out.path(), BackupKind::Manual);
+    let w = backup_now(&mut open, out.path(), BackupKind::Manual);
     drop(open);
     let opened = backup::open(&w.path, &pass("secret"), &clock()).unwrap();
     let restored = book::install_restore(&files, &opened).unwrap();
@@ -332,15 +332,15 @@ fn restore_gives_a_new_database_key() {
 fn change_passphrase_keeps_old_backups_on_the_old_one() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (files, open) = sample_book(dir.path());
-    let old_backup = backup_now(&open, out.path(), BackupKind::Manual);
+    let (files, mut open) = sample_book(dir.path());
+    let old_backup = backup_now(&mut open, out.path(), BackupKind::Manual);
     let changed =
         book::change_passphrase(&files, &open.key_file, &pass("secret"), &pass("new one")).unwrap();
-    let reopened = book::OpenBook {
+    let mut reopened = book::OpenBook {
         db: open.db,
         key_file: changed,
     };
-    let new_backup = backup_now(&reopened, out.path(), BackupKind::Manual);
+    let new_backup = backup_now(&mut reopened, out.path(), BackupKind::Manual);
     drop(reopened);
 
     assert_eq!(
@@ -360,7 +360,7 @@ fn change_passphrase_keeps_old_backups_on_the_old_one() {
 fn backup_integrity_problems_are_counted_not_fatal() {
     let dir = tempfile::tempdir().unwrap();
     let out = tempfile::tempdir().unwrap();
-    let (_files, open) = sample_book(dir.path());
+    let (_files, mut open) = sample_book(dir.path());
     // An unbalanced transaction, as an external edit could leave.
     open.db
         .conn()
@@ -369,7 +369,7 @@ fn backup_integrity_problems_are_counted_not_fatal() {
             [],
         )
         .unwrap();
-    let w = backup_now(&open, out.path(), BackupKind::Close);
+    let w = backup_now(&mut open, out.path(), BackupKind::Close);
     assert!(w.integrity_issues > 0);
     let opened = backup::open(&w.path, &pass("secret"), &clock()).unwrap();
     assert!(!opened.integrity.is_clean());
