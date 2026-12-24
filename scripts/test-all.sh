@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# The complete test suite, for a release: `just check` (Rust and frontend
-# side by side), bindings, the large-book timings, the guide build, and
-# the UI runs. Runs everything even after a failure, then prints one
-# PASS or FAIL line each. Logs are in target/test-all/. Exit status is 1
-# if anything failed.
+# The complete test suite, for a release: `just check`, bindings, the
+# large-book timings, the guide build, and the UI runs. Runs everything
+# even after a failure, then prints one PASS or FAIL line each. Logs are
+# in target/test-all/. Exit status is 1 if anything failed.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,7 +32,9 @@ bindings() {
     fi | tee -a "$log/results.txt"
 }
 
-(step typecheck; step test-frontend) &
+# Alone: beside a Rust build its slowest tests pass Vitest's 5 s limit.
+step test-frontend
+step typecheck &
 step fmt-check
 step clippy
 step test-rust

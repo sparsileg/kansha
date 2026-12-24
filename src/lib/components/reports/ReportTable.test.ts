@@ -53,14 +53,15 @@ beforeEach(() => cleanup());
 
 describe("ReportTable", () => {
   it("draws only a window of a long report, and every line for Save PDF", async () => {
-    const r = render(ReportTable, { report: big(1500, false), inst: collapsible(), ondrill: vi.fn() });
+    // Just over the 500 lines where windowing starts: drawing them all is slow here.
+    const r = render(ReportTable, { report: big(600, false), inst: collapsible(), ondrill: vi.fn() });
     const drawn = () => document.querySelectorAll("tbody tr[data-i]").length;
     await waitFor(() => expect(drawn()).toBeGreaterThan(0));
     expect(drawn()).toBeLessThan(300);
     // The rest is stood for by a spacer row.
     expect(document.querySelectorAll("tbody tr.gap")).toHaveLength(1);
     await r.component.preparePrint();
-    expect(drawn()).toBe(1502);
+    expect(drawn()).toBe(602);
     expect(document.querySelectorAll("tbody tr.gap")).toHaveLength(0);
     r.component.endPrint();
     await waitFor(() => expect(drawn()).toBeLessThan(300));
