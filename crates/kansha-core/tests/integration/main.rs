@@ -30,6 +30,7 @@ mod loans;
 mod migrations;
 mod move_txn;
 mod new_book;
+mod older_versions;
 mod perf;
 mod performance;
 mod qcd;
