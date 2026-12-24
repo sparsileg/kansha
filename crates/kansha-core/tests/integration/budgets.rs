@@ -4,8 +4,8 @@
 
 use kansha_core::accounts::AccountType;
 use kansha_core::budget::{
-    self, Bar, BudgetCell, BudgetId, BudgetSource, CardList, CardOptions, CardPeriod, CopyScope,
-    GraphAt, GraphPeriod, Standing,
+    self, Bar, BudgetCell, BudgetId, BudgetSource, CardList, CardOptions, CardPace, CardPeriod,
+    CopyScope, GraphAt, GraphPeriod, Standing,
 };
 use kansha_core::categories::{CategoryId, CategoryKind, SystemCategory};
 use kansha_core::persistence::{budgets, categories};
@@ -1182,7 +1182,7 @@ fn the_card_shows_this_month_and_the_categories_most_over() {
     assert_eq!(c.summary.amount, m("45"));
     // 148 ÷ 193 = 76.7 %.
     assert_eq!(c.percent, Some(77));
-    assert_eq!((c.day, c.days), (13, 31));
+    assert_eq!(c.pace, CardPace::Current { day: 13, days: 31 });
     // Returns is 2 over; Fun, not budgeted, is not a category over.
     let over: Vec<_> = c.rows.iter().map(|o| (o.category, o.amount)).collect();
     assert_eq!(over, [(fx.returns, m("2"))]);
@@ -1240,12 +1240,119 @@ fn the_card_falls_back_to_the_first_budget_and_is_empty_without_one() {
     assert_eq!(shown(&fx, None), a, "first by name");
     fx.book.write(|tx| budget::delete(tx, b)).unwrap();
     assert_eq!(shown(&fx, Some(b)), a, "a deleted one");
-    // A year it does not hold: nothing to be over.
-    let c = budget::card(fx.book.conn(), date("2027-02-01"), &on(Some(a)))
+}
+
+#[test]
+fn the_card_shows_a_coming_year_when_the_budget_lacks_this_one() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let this_year = budget::card(fx.book.conn(), today, &on(Some(id))).unwrap();
+    let next = create_from(&mut fx, "Next", 2027, BudgetSource::Recent, &[]).id;
+    let food = [fx.food];
+    fx.book
+        .write(|tx| budget::set_categories(tx, next, &food))
+        .unwrap();
+    for month in 1..=12 {
+        set(&mut fx.book, next, fx.food, 2027, month, "100");
+    }
+    // This year's spending stays out; a payment already entered counts.
+    let chk = fx.book.account("Ahead", AccountType::Checking).unwrap();
+    fx.book
+        .entry(chk, date("2027-01-15"))
+        .amount(-m("130"))
+        .category(fx.food)
+        .save()
+        .unwrap();
+    let month = budget::card(fx.book.conn(), today, &on(Some(next)))
+        .unwrap()
+        .unwrap();
+    assert!(month.held);
+    assert_eq!(
+        (month.year, month.summary.range.as_str()),
+        (2027, "Jan 2027")
+    );
+    assert_eq!(month.summary.spending, m("130"));
+    assert_eq!(
+        month.pace,
+        CardPace::Coming {
+            starts: date("2027-01-01")
+        }
+    );
+    assert_eq!(
+        month
+            .rows
+            .iter()
+            .map(|r| (r.category, r.amount))
+            .collect::<Vec<_>>(),
+        [(fx.food, m("30"))]
+    );
+
+    // The whole year, though none of it has passed.
+    let ytd = CardOptions {
+        period: CardPeriod::YearToDate,
+        ..on(Some(next))
+    };
+    let year = budget::card(fx.book.conn(), today, &ytd).unwrap().unwrap();
+    assert_eq!(year.summary.range, "Jan 2027 - Dec 2027");
+    assert_eq!(year.summary.spending, m("130"));
+    let whole = budget::graph(fx.book.conn(), today, next, GraphPeriod::Yearly, None).unwrap();
+    assert_eq!(year.summary, whole.summary);
+
+    // Back to the first budget: what was there.
+    assert_eq!(
+        budget::card(fx.book.conn(), today, &on(Some(id))).unwrap(),
+        this_year
+    );
+}
+
+#[test]
+fn the_card_shows_a_past_year_when_the_budget_lacks_this_one() {
+    let (fx, id) = annual_fx();
+    let today = date("2028-02-10");
+    let month = budget::card(fx.book.conn(), today, &on(Some(id)))
+        .unwrap()
+        .unwrap();
+    assert!(month.held);
+    assert_eq!(
+        (month.year, month.summary.range.as_str()),
+        (2026, "Dec 2026")
+    );
+    assert_eq!(month.pace, CardPace::Past);
+    let ytd = CardOptions {
+        period: CardPeriod::YearToDate,
+        ..on(Some(id))
+    };
+    let year = budget::card(fx.book.conn(), today, &ytd).unwrap().unwrap();
+    assert_eq!(year.summary.range, "Jan 2026 - Dec 2026");
+    assert_eq!(year.pace, CardPace::Past);
+    let whole = budget::graph(fx.book.conn(), today, id, GraphPeriod::Yearly, None).unwrap();
+    assert_eq!(year.summary, whole.summary);
+}
+
+#[test]
+fn the_card_keeps_this_year_among_others_and_says_when_there_are_none() {
+    let (mut fx, id) = annual_fx();
+    let today = fx.book.clock().today();
+    let before = budget::card(fx.book.conn(), today, &on(Some(id))).unwrap();
+    fx.book
+        .write(|tx| budget::create_year(tx, id, 2027, None))
+        .unwrap();
+    assert_eq!(
+        budget::card(fx.book.conn(), today, &on(Some(id))).unwrap(),
+        before
+    );
+
+    let food = [fx.food];
+    let empty = fx
+        .book
+        .write(|tx| budgets::insert(tx, "Empty", &food, &[], &[]))
+        .unwrap()
+        .id;
+    let c = budget::card(fx.book.conn(), today, &on(Some(empty)))
         .unwrap()
         .unwrap();
     assert!(!c.held && c.rows.is_empty());
-    assert_eq!((c.percent, c.days), (None, 28));
+    assert_eq!((c.year, c.percent), (2026, None));
 }
 
 #[test]
@@ -1288,7 +1395,13 @@ fn the_card_for_the_year_to_date_equals_the_graph_view() {
     let g = budget::graph(fx.book.conn(), today, id, GraphPeriod::YearToDate, None).unwrap();
     assert_eq!(c.summary, g.summary);
     // October 13 is day 286; October ends on day 304.
-    assert_eq!((c.day, c.days), (286, 304));
+    assert_eq!(
+        c.pace,
+        CardPace::Current {
+            day: 286,
+            days: 304
+        }
+    );
 }
 
 #[test]

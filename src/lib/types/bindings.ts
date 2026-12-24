@@ -411,15 +411,14 @@ export const commands = {
 	budgetCard: (options: CardOptions) => typedError<{
 	budget: BudgetId,
 	name: string,
+	/**  The year shown. */
 	year: number,
-	/**  The budget holds this year. */
+	/**  `false` for a budget with no years at all: nothing to show. */
 	held: boolean,
 	summary: Summary,
 	/**  Spending as a percent of the budget; `None` with nothing budgeted. */
 	percent: number | null,
-	/**  The pace: today is day `day` of the period's `days`. */
-	day: number,
-	days: number,
+	pace: CardPace,
 	rows: CardRow[],
 } | null, IpcError>(__TAURI_INVOKE("budget_card", { options })),
 	/**
@@ -1515,20 +1514,20 @@ export type Budget = {
 
 /**
  *  The Insights Budget card: this month, or the year to date, against
- *  its budget (CARD-090).
+ *  its budget; in a budget that lacks this year, the nearest year it
+ *  holds (CARD-090).
  */
 export type BudgetCard = {
 	budget: BudgetId,
 	name: string,
+	/**  The year shown. */
 	year: number,
-	/**  The budget holds this year. */
+	/**  `false` for a budget with no years at all: nothing to show. */
 	held: boolean,
 	summary: Summary,
 	/**  Spending as a percent of the budget; `None` with nothing budgeted. */
 	percent: number | null,
-	/**  The pace: today is day `day` of the period's `days`. */
-	day: number,
-	days: number,
+	pace: CardPace,
 	rows: CardRow[],
 };
 
@@ -1649,6 +1648,15 @@ export type CardOptions = {
 	/**  For [`CardList::Chosen`]; one not in the budget is not listed. */
 	categories: CategoryId[],
 };
+
+/**  How far through the card's period today is (CARD-090). */
+export type CardPace = 
+/**  Day `day` of the period's `days`. */
+{ kind: "current"; day: number; days: number } | 
+/**  The year shown has not begun. */
+{ kind: "coming"; starts: string } | 
+/**  The year shown is over. */
+{ kind: "past" };
 
 /**  The months the card counts (CARD-090). */
 export type CardPeriod = "month" | 

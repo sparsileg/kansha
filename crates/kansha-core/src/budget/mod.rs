@@ -16,8 +16,8 @@ pub use service::{
 };
 pub use view::{
     AnnualGroup, AnnualRow, AnnualView, Bar, BudgetCard, BudgetFigures, CardList, CardOptions,
-    CardPeriod, CardRow, GraphGroup, GraphRow, GraphView, MonthColumn, Standing, Summary, annual,
-    card, graph,
+    CardPace, CardPeriod, CardRow, GraphGroup, GraphRow, GraphView, MonthColumn, Standing, Summary,
+    annual, card, graph,
 };
 pub(crate) use view::{Group, Line, build, chosen, first_day, last_day, minus, plus};
 

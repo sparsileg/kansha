@@ -100,6 +100,13 @@ The Budget card's gear has **Customize…**:
   not.
 - **How many**: 3, 5, or 10. **Ones I choose** lists all you check.
 
+The card shows this year. If the budget you choose has no amounts for
+this year, the card shows the nearest year it does have:
+
+- **A coming year**: January, or the whole year with **Year to date**,
+  and the date the year starts.
+- **A past year**: December, or the whole year, and the percent spent.
+
 A bill already paid in full counts as 100% spent, so it can be listed
 as closest to the limit.
 

@@ -3,6 +3,7 @@
 //! in cents and shown in whole dollars, half-even. Also the Insights
 //! card (CARD-090), from the same lines.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::Datelike;
@@ -761,22 +762,35 @@ pub struct CardRow {
     pub over: bool,
 }
 
+/// How far through the card's period today is (CARD-090).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CardPace {
+    /// Day `day` of the period's `days`.
+    Current { day: u32, days: u32 },
+    /// The year shown has not begun.
+    Coming { starts: Date },
+    /// The year shown is over.
+    Past,
+}
+
 /// The Insights Budget card: this month, or the year to date, against
-/// its budget (CARD-090).
+/// its budget; in a budget that lacks this year, the nearest year it
+/// holds (CARD-090).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct BudgetCard {
     pub budget: BudgetId,
     pub name: String,
+    /// The year shown.
     pub year: i32,
-    /// The budget holds this year.
+    /// `false` for a budget with no years at all: nothing to show.
     pub held: bool,
     pub summary: Summary,
     /// Spending as a percent of the budget; `None` with nothing budgeted.
     pub percent: Option<i64>,
-    /// The pace: today is day `day` of the period's `days`.
-    pub day: u32,
-    pub days: u32,
+    pub pace: CardPace,
     pub rows: Vec<CardRow>,
 }
 
@@ -788,7 +802,7 @@ fn card_percent(budget: i64, actual: i64) -> Result<Option<i64>> {
 }
 
 /// Highest percent of budget first; spending with no budget before all.
-fn nearest(a: (i64, i64), b: (i64, i64)) -> std::cmp::Ordering {
+fn nearest(a: (i64, i64), b: (i64, i64)) -> Ordering {
     let cross = |actual: i64, budget: i64| i128::from(actual) * i128::from(budget);
     match (a.0 > 0, b.0 > 0) {
         (true, true) => cross(b.1, a.0).cmp(&cross(a.1, b.0)),
@@ -801,18 +815,40 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
     let Some(budget) = chosen(conn, options.budget)? else {
         return Ok(None);
     };
-    let month = (today.year(), today.month());
-    let end = last_day(month)?;
-    let (months, day, days) = match options.period {
-        CardPeriod::Month => (vec![month], today.day(), end.day()),
-        CardPeriod::YearToDate => (
-            period::resolve(GraphPeriod::YearToDate, None, today)?.months,
-            today.naive().ordinal(),
-            end.naive().ordinal(),
-        ),
+    // Today, or the nearest day in a year the budget holds; outside this
+    // year the year to date is that whole year.
+    let on = period::day_in(&budget.years, GraphPeriod::Monthly, today)?;
+    let month = (on.year(), on.month());
+    let span = match options.period {
+        CardPeriod::Month => None,
+        CardPeriod::YearToDate if month.0 == today.year() => Some(GraphPeriod::YearToDate),
+        CardPeriod::YearToDate => Some(GraphPeriod::Yearly),
+    };
+    let months = match span {
+        None => vec![month],
+        Some(p) => period::resolve(p, None, on)?.months,
+    };
+    let pace = match month.0.cmp(&today.year()) {
+        Ordering::Greater => CardPace::Coming {
+            starts: first_day((month.0, 1))?,
+        },
+        Ordering::Less => CardPace::Past,
+        Ordering::Equal => {
+            let end = last_day(month)?;
+            match options.period {
+                CardPeriod::Month => CardPace::Current {
+                    day: today.day(),
+                    days: end.day(),
+                },
+                CardPeriod::YearToDate => CardPace::Current {
+                    day: today.naive().ordinal(),
+                    days: end.naive().ordinal(),
+                },
+            }
+        }
     };
     let (groups, _) = build(conn, &budget, &months)?;
-    let held = budget.years.contains(&today.year());
+    let held = !budget.years.is_empty();
     let mut percent = None;
     let mut rows: Vec<(CategoryId, &Line, i64, i64)> = Vec::new();
     if let Some(g) = groups.iter().find(|g| g.kind == CategoryKind::Expense) {
@@ -847,12 +883,11 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
     Ok(Some(BudgetCard {
         budget: budget.id,
         name: budget.name.clone(),
-        year: today.year(),
+        year: month.0,
         held,
         summary: summary(&groups, &months)?,
         percent,
-        day,
-        days,
+        pace,
         rows: rows
             .into_iter()
             .map(|(category, r, b, a)| {

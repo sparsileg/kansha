@@ -1097,8 +1097,7 @@ describe("Insights: Budget (CARD-090)", () => {
     held: true,
     summary: { range: "Oct 2026", spending: "720.00", budget: "1000.00", amount: "280.00", over: false, bar: { end: 666, budgeted: true, used: 480, past: 0, beyond: false } },
     percent: 72,
-    day: 22,
-    days: 31,
+    pace: { kind: "current", day: 22, days: 31 },
     rows: [{ category: 4, prefix: "Car: ", name: "Gas", percent: 145, amount: "45.00", over: true }],
   };
   const show = async () => {
@@ -1183,13 +1182,27 @@ describe("Insights: Budget (CARD-090)", () => {
     listsState.categories = before;
   });
 
-  it("says so with no budgets, and for a year the budget lacks", async () => {
+  it("says so with no budgets, and for a budget with no years", async () => {
     budgetCard.mockReturnValue(null);
     const card = await show();
     expect(await within(card).findByText(/No budgets/)).toBeTruthy();
     cleanup();
     budgetCard.mockReturnValue({ ...data, held: false, percent: null, rows: [] });
     const again = await show();
-    expect(await within(again).findByText("This budget has no amounts for 2026.")).toBeTruthy();
+    expect(await within(again).findByText("This budget has no amounts.")).toBeTruthy();
+    expect(within(again).queryByText("$280 LEFT")).toBeNull();
+  });
+
+  it("shows a coming year's start and a past year's percent, and opens that year", async () => {
+    budgetCard.mockReturnValue({ ...data, year: 2027, pace: { kind: "coming", starts: "2027-01-01" } });
+    const card = await show();
+    expect(await within(card).findByText("Starts 01/01/2027")).toBeTruthy();
+    expect(within(card).queryByText(/spent/)).toBeNull();
+    const open = vi.spyOn(budgetState, "open").mockImplementation(() => {});
+    await fireEvent.click(within(card).getByRole("button", { name: "Open budget" }));
+    expect(open).toHaveBeenCalledWith(1, 2027);
+    cleanup();
+    budgetCard.mockReturnValue({ ...data, year: 2025, pace: { kind: "past" } });
+    expect(await within(await show()).findByText("72% spent")).toBeTruthy();
   });
 });

@@ -452,11 +452,18 @@
     {@const b = budgetCard}
     <!-- The link covers the card: a click anywhere opens the budget. -->
     <div class="budget-card">
-      <BudgetSummary summary={b.summary} />
       {#if !b.held}
-        <p class="sub">This budget has no amounts for {b.year}.</p>
+        <p class="sub">This budget has no amounts.</p>
       {:else}
-        <p>{b.percent === null ? "Nothing budgeted" : `${b.percent}% spent`}, day {b.day} of {b.days}</p>
+        {@const spent = b.percent === null ? "Nothing budgeted" : `${b.percent}% spent`}
+        <BudgetSummary summary={b.summary} />
+        {#if b.pace.kind === "coming"}
+          <p>Starts {displayDate(b.pace.starts)}</p>
+        {:else if b.pace.kind === "past"}
+          <p>{spent}</p>
+        {:else}
+          <p>{spent}, day {b.pace.day} of {b.pace.days}</p>
+        {/if}
         {@const list = bookSettings.value.budget_card.list}
         {#if b.rows.length}
           <table>
