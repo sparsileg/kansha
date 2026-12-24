@@ -687,6 +687,24 @@ pub(super) fn build(
         }
     }
 
+    // Conversion targets.
+    for ai in 0..p.accounts.len() {
+        if parsed
+            .rows
+            .iter()
+            .any(|r| r.account == p.accounts[ai].number && row_type(&r.kind) == RowType::ConvOut)
+        {
+            let roth = conversion_target(
+                conn,
+                &book_accounts,
+                &p.accounts[ai],
+                options,
+                &mut p.errors,
+            )?;
+            p.accounts[ai].roth = roth;
+        }
+    }
+
     for (ri, r) in parsed.rows.iter().enumerate() {
         let ai = acct_of[r.account.as_str()];
         let a = &p.accounts[ai];
@@ -705,7 +723,8 @@ pub(super) fn build(
         }
         let as_cash = row_mmf && a.mmf_cash;
         e.mmf = row_mmf && !a.mmf_cash;
-        if e.mmf && e.qty.is_zero() {
+        let conversion = matches!(row_type(&r.kind), RowType::ConvOut | RowType::ConvIn);
+        if (e.mmf || (as_cash && conversion)) && e.qty.is_zero() {
             e.qty = dollars_as_shares(r.net);
             e.places = 2;
         }
@@ -823,13 +842,29 @@ pub(super) fn build(
                 };
                 if e.ticker.is_some() && e.qty.is_zero() {
                     error(&mut e, "a conversion of a fund with no shares".into());
+                } else if row_mmf && !in_kind_in_register(&e, &registers[ai], &tickers) {
+                    let roth_cash = a
+                        .roth
+                        .and_then(|id| book_accounts.iter().find(|b| b.id == id))
+                        .and_then(|b| b.fields.investment.as_ref())
+                        .is_some_and(|i| i.mmf_mode == MmfMode::Cash);
+                    if as_cash {
+                        in_cash(&mut e)?;
+                    } else if t == RowType::ConvOut && roth_cash {
+                        // Held as shares here, as cash there: sold, then
+                        // converted in cash.
+                        let sale = in_cash(&mut e)?;
+                        p.events.push(sale);
+                    }
                 }
             }
             RowType::Unknown => error(&mut e, format!("unknown type {:?}", r.kind)),
         }
         p.events.push(e);
     }
-    p.events.sort_by_key(|e| e.id);
+    buy_converted_cash(&mut p, &mmf)?;
+    // A conversion's added trade has its row's id, negative.
+    p.events.sort_by_key(|e| (e.id.abs(), e.id));
 
     // Securities by ticker.
     let mut sec_of: HashMap<String, usize> = HashMap::new();
@@ -950,22 +985,6 @@ pub(super) fn build(
         flag_late(&mut p.events, &mine, &mut regs);
     }
 
-    // Conversion targets.
-    for ai in 0..p.accounts.len() {
-        if p.events
-            .iter()
-            .any(|e| e.acct == ai && e.kind == Kind::ConvOut)
-        {
-            let roth = conversion_target(
-                conn,
-                &book_accounts,
-                &p.accounts[ai],
-                options,
-                &mut p.errors,
-            )?;
-            p.accounts[ai].roth = roth;
-        }
-    }
     pair_conversions(&mut p);
     warn_late_and_changed(&mut p);
 
@@ -1020,6 +1039,7 @@ pub(super) fn build(
 
     price_checks(&mut p, names)?;
     cash_below_zero(conn, &mut p)?;
+    missing_conversions(conn, &book_accounts, &mut p)?;
 
     for e in &p.events {
         if e.status == VgStatus::Error {
@@ -1599,6 +1619,76 @@ fn conversion_target(
     })
 }
 
+/// Whether the register has this conversion of a money market fund in
+/// kind: then it stays in kind.
+fn in_kind_in_register(
+    e: &Event,
+    register: &[invest::InvRegisterRow],
+    tickers: &HashMap<crate::securities::SecurityId, String>,
+) -> bool {
+    register.iter().any(|r| {
+        r.action == InvAction::RothConversion
+            && r.incoming == (e.kind == Kind::ConvIn)
+            && r.security.and_then(|s| tickers.get(&s)) == e.ticker.as_ref()
+            && days(r.date, e.date) <= WINDOW
+            && r.quantity
+                .map(qabs)
+                .is_some_and(|rq| qty_eq(e.qty, e.places, rq, raw_places(rq)))
+    })
+}
+
+/// Makes a money market fund's conversion one in cash, at $1.00 a share
+/// when the file has no amount (MIG-205). Returns the trade of those
+/// shares, for a side that holds the fund as a security: a Sell before
+/// the outgoing side, a Buy after the incoming one.
+fn in_cash(e: &mut Event) -> Result<Event> {
+    if e.amount == Money::ZERO {
+        e.amount = extended_value(e.qty, Price::from_raw(1_000_000))?;
+    }
+    let mut trade = e.clone();
+    trade.id = -e.id;
+    trade.kind = if e.kind == Kind::ConvOut {
+        Kind::Sell
+    } else {
+        Kind::Buy
+    };
+    trade.commission = Money::ZERO;
+    trade.fitids.clear();
+    e.ticker = None;
+    e.qty = Quantity::ZERO;
+    e.mmf = false;
+    Ok(trade)
+}
+
+/// A money market fund arriving in a Roth IRA that holds it as a
+/// security, from an IRA that holds it as cash: converted in cash, then
+/// bought.
+fn buy_converted_cash(p: &mut Plan, mmf: &HashSet<String>) -> Result<()> {
+    let mut buys = Vec::new();
+    for i in 0..p.events.len() {
+        let e = &p.events[i];
+        if e.kind != Kind::ConvIn || !e.ticker.as_ref().is_some_and(|t| mmf.contains(t)) {
+            continue;
+        }
+        let me = p.accounts[e.acct].id;
+        let mut cash = e.clone();
+        let buy = in_cash(&mut cash)?;
+        let from_cash = p.events.iter().any(|o| {
+            o.kind == Kind::ConvOut
+                && o.ticker.is_none()
+                && p.accounts[o.acct].roth == me
+                && o.amount == cash.amount
+                && days(o.date, cash.date) <= WINDOW
+        });
+        if from_cash && me.is_some() {
+            p.events[i] = cash;
+            buys.push(buy);
+        }
+    }
+    p.events.extend(buys);
+    Ok(())
+}
+
 /// Each Conversion (incoming) not in its register is the other side of
 /// an outgoing one in the import.
 fn pair_conversions(p: &mut Plan) {
@@ -1828,6 +1918,87 @@ fn price_checks(p: &mut Plan, names: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Shares short by less than this are rounding, not a missing row.
+const SHORT: i64 = 10_000;
+
+/// A QFX sells or sends out more of a fund than a Roth IRA holds:
+/// Vanguard's QFX leaves out Roth conversions (MIG-208).
+fn missing_conversions(conn: &Connection, book: &[Account], p: &mut Plan) -> Result<()> {
+    for a in &p.accounts {
+        let Some(id) = a.id else { continue };
+        if !book
+            .iter()
+            .any(|b| b.id == id && b.fields.account_type == AccountType::RothIra)
+        {
+            continue;
+        }
+        let here = |e: &Event| p.accounts[e.acct].id == Some(id);
+        // By fund, the first day it is short: shares taken, shares held.
+        let mut short: BTreeMap<&str, (Date, i64, i64)> = BTreeMap::new();
+        for e in p.events.iter().filter(|e| {
+            here(e)
+                && e.writes()
+                && !e.fitids.is_empty()
+                && matches!(e.kind, Kind::Sell | Kind::ShareOut)
+        }) {
+            let (Some(ticker), Some(sec)) = (e.ticker.as_deref(), e.sec) else {
+                continue;
+            };
+            let mut held: i64 = 0;
+            if let Some(s) = &p.securities[sec].existing {
+                for l in invest_repo::open_lots(conn, Some(id), Some(s.id), e.date)? {
+                    held += l.open_quantity.raw();
+                }
+            }
+            let mut taken: i64 = 0;
+            for o in p
+                .events
+                .iter()
+                .filter(|o| o.writes() && o.sec == Some(sec) && o.date <= e.date)
+            {
+                if here(o) {
+                    let n = o.shares();
+                    held += n.max(0);
+                    taken -= n.min(0);
+                } else if o.kind == Kind::ConvOut && p.accounts[o.acct].roth == Some(id) {
+                    held += o.qty.raw();
+                }
+            }
+            if taken - held >= SHORT && short.get(ticker).is_none_or(|(d, ..)| e.date < *d) {
+                short.insert(ticker, (e.date, taken, held));
+            }
+        }
+        if short.is_empty() {
+            continue;
+        }
+        let mut names: Vec<String> = short
+            .iter()
+            .take(NAMED)
+            .map(|(t, (d, taken, held))| {
+                format!(
+                    "{t} on {d} ({} out, {} held)",
+                    Quantity::from_raw(*taken),
+                    Quantity::from_raw(*held)
+                )
+            })
+            .collect();
+        if short.len() > NAMED {
+            names.push(format!("and {} more", short.len() - NAMED));
+        }
+        p.warnings.push(mapping(
+            &a.number,
+            format!(
+                "{}: more shares leave than the account holds: {}. A Roth conversion may be \
+                 missing: Vanguard's QFX can leave them out. Download the same dates as CSV \
+                 and import that instead, or enter the conversion first.",
+                a.number,
+                names.join(", ")
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Days the import takes an account's cash below zero (INV-310).
 fn cash_below_zero(conn: &Connection, p: &mut Plan) -> Result<()> {
     for (ai, a) in p.accounts.iter().enumerate() {
@@ -1841,6 +2012,16 @@ fn cash_below_zero(conn: &Connection, p: &mut Plan) -> Result<()> {
             .filter(|e| e.acct == ai && e.writes() && e.moves_cash())
         {
             *new.entry(e.date).or_default() += e.cash().cents();
+        }
+        // Cash converted into this account.
+        for e in p.events.iter().filter(|e| {
+            e.writes()
+                && e.kind == Kind::ConvOut
+                && e.ticker.is_none()
+                && a.id.is_some()
+                && p.accounts[e.acct].roth == a.id
+        }) {
+            *new.entry(e.date).or_default() += e.amount.cents();
         }
         if new.is_empty() {
             continue;

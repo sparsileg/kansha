@@ -1371,3 +1371,318 @@ fn a_cash_transfer_out_is_a_cash_out() {
     assert_eq!(r.transactions, 1);
     assert_eq!(b.balance(a).unwrap(), m("-6000.00"));
 }
+
+const IRA_NO: &str = "90001111";
+const ROTH_NO: &str = "90002222";
+
+/// An IRA with 5,000.00 (in VMFXX when it holds the money market as a
+/// security, else in cash) and an empty Roth IRA.
+fn mmf_conversion_book(ira_mode: MmfMode, roth_mode: MmfMode) -> (Book, AccountId, AccountId) {
+    mmf_conversion_book_of(SecurityType::MoneyMarket, ira_mode, roth_mode)
+}
+
+fn mmf_conversion_book_of(
+    vmfxx_type: SecurityType,
+    ira_mode: MmfMode,
+    roth_mode: MmfMode,
+) -> (Book, AccountId, AccountId) {
+    let mut b = Book::new(date("2026-12-19")).unwrap();
+    let mut open = |name: &str, number: &str, kind: AccountType, mode: MmfMode| {
+        let mut f = AccountFields::new(name, kind);
+        f.account_number = number.into();
+        f.investment.as_mut().unwrap().mmf_mode = mode;
+        b.account_with(&f).unwrap()
+    };
+    let ira = open("IRA", IRA_NO, AccountType::TraditionalIra, ira_mode);
+    let roth = open("Roth", ROTH_NO, AccountType::RothIra, roth_mode);
+    let vmfxx = b
+        .security("Federal Money Market", "VMFXX", vmfxx_type)
+        .unwrap();
+    let opening = b.find_category("Opening Balance").unwrap().unwrap();
+    let mut cash = InvInput::new(ira, InvAction::CashIn, date("2025-01-02"));
+    cash.amount = Some(m("5000.00"));
+    cash.counterpart = Some(Target::Category(opening));
+    b.invest(&cash).unwrap();
+    if ira_mode == MmfMode::Security {
+        b.invest(&trade(
+            InvAction::Buy,
+            ira,
+            vmfxx,
+            "2025-01-02",
+            "5000",
+            "5000.00",
+        ))
+        .unwrap();
+    }
+    (b, ira, roth)
+}
+
+/// Both sides of a conversion of 1,200.50 of VMFXX; `net` as the file
+/// gives it.
+fn mmf_conversion_rows(net: &str) -> Vec<String> {
+    let side = |acct, kind, sign: &str| {
+        let amount = if net == "0" {
+            net.to_string()
+        } else {
+            format!("{sign}{net}")
+        };
+        row(
+            acct,
+            "2026-03-02",
+            "2026-03-02",
+            kind,
+            "VMFXX",
+            &format!("{sign}1200.50"),
+            "0",
+            &amount,
+            "0",
+            &amount,
+        )
+    };
+    vec![
+        side(IRA_NO, "Conversion (outgoing)", "-"),
+        side(ROTH_NO, "Conversion (incoming)", ""),
+    ]
+}
+
+fn in_2026(b: &Book, a: AccountId) -> Vec<(InvAction, bool, Option<Quantity>, Money)> {
+    register(b, a)
+        .into_iter()
+        .filter(|r| r.date >= date("2026-01-01"))
+        .map(|r| {
+            (
+                r.action,
+                r.security.is_some(),
+                r.quantity,
+                Money::from_cents(r.amount.cents().abs()),
+            )
+        })
+        .collect()
+}
+
+fn all_in_the_register(b: &Book, f: &VanguardFiles) {
+    let pv = preview(b, f, &no_start(&[IRA_NO, ROTH_NO]));
+    assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+    assert!(
+        pv.rows.iter().all(|r| r.status == VgStatus::Duplicate),
+        "{:?}",
+        pv.rows
+    );
+}
+
+#[test]
+fn a_money_market_conversion_to_a_roth_holding_cash_is_a_sale_and_a_cash_conversion() {
+    // Without an amount in the file, a share is $1.00.
+    for net in ["1200.50", "0"] {
+        let (mut b, ira, roth) = mmf_conversion_book(MmfMode::Security, MmfMode::Cash);
+        let vti = b.security("Total Stock", "VTI", SecurityType::Etf).unwrap();
+        // The Roth spends the cash the next day: not below zero.
+        let mut rows = mmf_conversion_rows(net);
+        rows.push(row(
+            ROTH_NO,
+            "2026-03-03",
+            "2026-03-03",
+            "Buy",
+            "VTI",
+            "4",
+            "300",
+            "-1200.00",
+            "0",
+            "-1200.00",
+        ));
+        let f = files("", &rows);
+        let pv = preview(&b, &f, &VanguardOptions::default());
+        assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+        assert!(pv.warnings.is_empty(), "{:?}", pv.warnings);
+        assert_eq!(
+            status(&pv, "Conversion (outgoing)"),
+            vec![VgStatus::New, VgStatus::New]
+        );
+        assert_eq!(status(&pv, "Conversion (incoming)"), vec![VgStatus::Paired]);
+        let ids: std::collections::HashSet<i64> = pv.rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids.len(), pv.rows.len());
+
+        run(&mut b, &f, &VanguardOptions::default());
+        assert_eq!(
+            in_2026(&b, ira),
+            vec![
+                (InvAction::Sell, true, Some(q("1200.50")), m("1200.50")),
+                (InvAction::RothConversion, false, None, m("1200.50")),
+            ]
+        );
+        let inc = in_2026(&b, roth);
+        assert_eq!(
+            inc[0],
+            (InvAction::RothConversion, false, None, m("1200.50"))
+        );
+        assert!(
+            register(&b, roth)
+                .iter()
+                .all(|r| r.security.is_none_or(|s| s == vti))
+        );
+        all_in_the_register(&b, &f);
+    }
+}
+
+#[test]
+fn a_money_market_conversion_typed_by_hand_is_not_entered_again() {
+    // As a sale and a cash conversion.
+    let (mut b, ira, roth) = mmf_conversion_book(MmfMode::Security, MmfMode::Cash);
+    let vmfxx = securities::find_by_ticker(b.conn(), "VMFXX")
+        .unwrap()
+        .unwrap()
+        .id;
+    b.invest(&trade(
+        InvAction::Sell,
+        ira,
+        vmfxx,
+        "2026-03-02",
+        "1200.50",
+        "1200.50",
+    ))
+    .unwrap();
+    let mut conv = InvInput::new(ira, InvAction::RothConversion, date("2026-03-02"));
+    conv.to_account = Some(roth);
+    conv.amount = Some(m("1200.50"));
+    b.invest(&conv).unwrap();
+    let f = files("", &mmf_conversion_rows("1200.50"));
+    all_in_the_register(&b, &f);
+
+    // In kind, which a book that calls VMFXX a mutual fund allows.
+    let (mut b, ira, roth) =
+        mmf_conversion_book_of(SecurityType::MutualFund, MmfMode::Security, MmfMode::Cash);
+    let mut conv = trade(
+        InvAction::RothConversion,
+        ira,
+        securities::find_by_ticker(b.conn(), "VMFXX")
+            .unwrap()
+            .unwrap()
+            .id,
+        "2026-03-02",
+        "1200.50",
+        "1200.50",
+    );
+    conv.to_account = Some(roth);
+    b.invest(&conv).unwrap();
+    all_in_the_register(&b, &f);
+}
+
+#[test]
+fn a_money_market_conversion_follows_how_each_ira_holds_it() {
+    let conv = InvAction::RothConversion;
+    let shares = Some(q("1200.50"));
+    let amount = m("1200.50");
+    let f = files("", &mmf_conversion_rows("1200.50"));
+    // In kind, the register's amount is the cash moved: none.
+    for (ira_mode, roth_mode, want_ira, want_roth) in [
+        (
+            MmfMode::Cash,
+            MmfMode::Cash,
+            vec![(conv, false, None, amount)],
+            vec![(conv, false, None, amount)],
+        ),
+        (
+            MmfMode::Security,
+            MmfMode::Security,
+            vec![(conv, true, shares, Money::ZERO)],
+            vec![(conv, true, shares, Money::ZERO)],
+        ),
+        (
+            MmfMode::Cash,
+            MmfMode::Security,
+            vec![(conv, false, None, amount)],
+            vec![
+                (InvAction::Buy, true, shares, amount),
+                (conv, false, None, amount),
+            ],
+        ),
+    ] {
+        let (mut b, ira, roth) = mmf_conversion_book(ira_mode, roth_mode);
+        let pv = preview(&b, &f, &VanguardOptions::default());
+        assert!(pv.errors.is_empty(), "{:?}", pv.errors);
+        assert!(pv.warnings.is_empty(), "{:?}", pv.warnings);
+        run(&mut b, &f, &VanguardOptions::default());
+        assert_eq!(in_2026(&b, ira), want_ira);
+        let mut got = in_2026(&b, roth);
+        got.sort_by_key(|r| r.0 != InvAction::Buy);
+        assert_eq!(got, want_roth);
+        all_in_the_register(&b, &f);
+    }
+}
+
+/// A QFX of one account that sells 10 VTI on 2026-03-03.
+fn sale_qfx(number: &str) -> VanguardFiles {
+    let text = format!(
+        "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><INVSTMTMSGSRSV1><INVSTMTTRNRS><INVSTMTRS>\
+         <CURDEF>USD<INVACCTFROM><BROKERID>vanguard.com<ACCTID>{number}</INVACCTFROM>\
+         <INVTRANLIST><SELLMF><INVSELL><INVTRAN><FITID>S1<DTTRADE>20260303<DTSETTLE>20260303\
+         </INVTRAN><SECID><UNIQUEID>FUNDA<UNIQUEIDTYPE>CUSIP</SECID><UNITS>-10<UNITPRICE>260\
+         <TOTAL>2600.00</INVSELL></SELLMF></INVTRANLIST><INVPOSLIST></INVPOSLIST>\
+         <INVBAL><AVAILCASH>0.00</INVBAL></INVSTMTRS></INVSTMTTRNRS></INVSTMTMSGSRSV1>\
+         <SECLISTMSGSRSV1><SECLIST><MFINFO><SECINFO><SECID><UNIQUEID>FUNDA\
+         <UNIQUEIDTYPE>CUSIP</SECID><SECNAME>Total Stock<TICKER>VTI</SECINFO></MFINFO>\
+         </SECLIST></SECLISTMSGSRSV1></OFX>"
+    );
+    VanguardFiles::new(vec![Staged::new("vg.qfx", text.into_bytes())]).unwrap()
+}
+
+#[test]
+fn a_qfx_selling_more_than_a_roth_holds_warns_of_a_missing_conversion() {
+    // The book, with 10 VTI converted on `converted`.
+    let book = |converted: Option<&str>| {
+        let (mut b, ira, roth) = mmf_conversion_book(MmfMode::Cash, MmfMode::Cash);
+        let vti = b.security("Total Stock", "VTI", SecurityType::Etf).unwrap();
+        b.invest(&trade(
+            InvAction::Buy,
+            ira,
+            vti,
+            "2025-01-10",
+            "20",
+            "4000.00",
+        ))
+        .unwrap();
+        if let Some(day) = converted {
+            let mut conv = trade(InvAction::RothConversion, ira, vti, day, "10", "2600.00");
+            conv.to_account = Some(roth);
+            b.invest(&conv).unwrap();
+        }
+        b
+    };
+    let b = book(None);
+    let hint = |pv: &VgPreview| {
+        pv.warnings
+            .iter()
+            .filter(|w| w.message.contains("Roth conversion"))
+            .map(|w| (w.account.clone(), w.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    let o = no_start(&[IRA_NO, ROTH_NO]);
+    let f = sale_qfx(ROTH_NO);
+    let got = hint(&preview(&b, &f, &o));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, ROTH_NO);
+    assert!(got[0].1.contains("VTI") && got[0].1.contains("CSV"));
+
+    // The traditional IRA holds the shares; a CSV has its conversions.
+    assert!(hint(&preview(&b, &sale_qfx(IRA_NO), &o)).is_empty());
+    let csv = files(
+        "",
+        &[row(
+            ROTH_NO,
+            "2026-03-03",
+            "2026-03-03",
+            "Sell",
+            "VTI",
+            "-10",
+            "260",
+            "2600.00",
+            "0",
+            "2600.00",
+        )],
+    );
+    assert!(hint(&preview(&b, &csv, &o)).is_empty());
+
+    // A conversion dated after the sale does not cover it; one before does.
+    assert_eq!(hint(&preview(&book(Some("2026-03-04")), &f, &o)).len(), 1);
+    assert!(hint(&preview(&book(Some("2026-03-02")), &f, &o)).is_empty());
+}

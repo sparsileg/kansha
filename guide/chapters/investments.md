@@ -308,7 +308,9 @@ acquired date. Use it for shares from before your records start.
 **File > Import > Vanguard or Fidelity…** reads Vanguard's transaction
 download or Fidelity's account history and adds what is not yet in
 your registers. On Vanguard's site, download your transactions as
-CSV or as QFX (Quicken), one file or one per account. On Fidelity's,
+QFX (Quicken), one file or one per account. If the dates include a
+Roth conversion, download them as CSV instead: Vanguard's QFX can
+leave conversions out. On Fidelity's,
 download **Activity & Orders** history as CSV; one file holds all
 your accounts, and files for several date ranges can be chosen
 together. The steps below are the same for all of them; see
@@ -330,7 +332,10 @@ differs.
      remembers it. One row can go elsewhere: in **Rows**, change its
      **Note** from **The account's money source**.
    - **Converts to**: the Roth IRA a conversion goes to. With one
-     Roth IRA in the book, it is that one.
+     Roth IRA in the book, it is that one. If the Roth keeps its
+     money market fund as cash and the traditional IRA keeps it as a
+     security, a conversion of that fund shows as two rows: a **Sell**
+     and a **Roth conversion** in cash.
    - A **Transfer (Outgoing)** of shares is a gift: **Shares
      removed**, to **Charity:Noncash** if you have it, at the price
      in your price list that day. Enter the price from the receipt,
@@ -479,6 +484,11 @@ differs:
 - A dividend and its reinvestment listed as two rows become one
   reinvested dividend, even when the reinvestment is dated some days
   later.
+- Vanguard's QFX can leave out Roth conversions. When it sells more
+  of a fund than your Roth IRA holds, **Notes** says so. Download the
+  same dates as CSV and import that instead, or enter the conversion
+  first (see Roth conversions). For a period with a conversion, use
+  the CSV from the start.
 - A transaction type the import does not know (a split, a return of
   capital) is listed as an error with its type, not guessed. Enter
   it by hand.

@@ -2,7 +2,7 @@
 // in guide/chapters/*.md) through the dev-only bridge (#63): the real app
 // and engine, a sample-data book, a fixed "today", the Light theme.
 // Writes guide/images/<id>.png, which `just guide` puts in the PDF.
-//   just ui-guide-shots            all shots
+//   just ui-guide-shots            all the guide's shots
 //   just ui-guide-shots register calendar
 import { start } from './kansha-run.mjs';
 import { SHOTS, stage, closeDue } from './shots.mjs';
@@ -13,7 +13,10 @@ const ONLY = process.argv.slice(2);
 
 const START_IDS = ['setup-screen', 'passphrase-screen'];
 const ORDER = [...START_IDS, ...Object.keys(SHOTS)].filter(id => id !== 'due-dialog').concat('due-dialog');
-const ids = ONLY.length ? ORDER.filter(id => ONLY.includes(id)) : ORDER;
+// Screens only the website walkthrough shows (walkthrough-shots.mjs): taken
+// here only when named.
+const WALKTHROUGH_ONLY = ['budget-window', 'loan-details', 'net-worth-report'];
+const ids = ORDER.filter(id => (ONLY.length ? ONLY.includes(id) : !WALKTHROUGH_ONLY.includes(id)));
 const unknown = ONLY.filter(id => !ORDER.includes(id));
 if (unknown.length) throw new Error(`no such shot: ${unknown.join(', ')}`);
 

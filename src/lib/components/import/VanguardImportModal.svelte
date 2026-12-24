@@ -298,6 +298,10 @@
       account with the same account number. Rows already in a register are left out. Nothing is imported until you check and
       confirm.
     </p>
+    <p>
+      <strong>From Vanguard, use the QFX (Quicken) download. If the dates include a Roth conversion, use the CSV instead</strong>:
+      Vanguard's QFX can leave conversions out.
+    </p>
     <FileDrop
       label="Drop Vanguard or Fidelity downloads here"
       button="Choose files…"

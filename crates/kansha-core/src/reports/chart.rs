@@ -114,20 +114,22 @@ fn step_for(span: i128, min_step: i128) -> i128 {
 }
 
 /// A tick label in dollars: millions as "M", thousands as "K", with
-/// the dollar sign after any minus ("$5M", "-$400", "$0").
-fn tick_label(cents: i128, step: i128) -> String {
+/// the dollar sign after any minus ("$5M", "-$400", "$0"). An axis whose
+/// largest mark is `top` cents from zero is in millions from $1M. Steps
+/// under $1,000 are named in full dollars.
+fn tick_label(cents: i128, step: i128, top: i128) -> String {
     if cents == 0 {
         return "$0".into();
     }
     let dollars = Decimal::from_i128_with_scale(cents, 2);
-    let (value, suffix) = if step >= 100_000_000 {
+    let (value, suffix) = if top >= 100_000_000 && step >= 100_000 {
         (dollars / Decimal::from(1_000_000), "M")
     } else if step >= 100_000 {
         (dollars / Decimal::from(1_000), "K")
     } else {
         (dollars, "")
     };
-    let text = value.round_dp(2).normalize().abs();
+    let text = value.round_dp(4).normalize().abs();
     let sign = if cents < 0 { "-" } else { "" };
     format!("{sign}${text}{suffix}")
 }
@@ -196,11 +198,12 @@ fn build_range(
     }
     let span = to_i64(hi_t - lo_t)?;
     let pos = |cents: i128| -> Result<i64> { mul_div(to_i64(cents - lo_t)?, SCALE, span) };
+    let top = lo_t.abs().max(hi_t.abs());
     let mut ticks = Vec::new();
     let mut t = lo_t;
     while t <= hi_t {
         ticks.push(Tick {
-            label: tick_label(t, step),
+            label: tick_label(t, step, top),
             pos: pos(t)?,
         });
         t += step;
@@ -317,6 +320,27 @@ mod tests {
         let labels: Vec<_> = c.ticks.iter().map(|t| t.label.as_str()).collect();
         assert!(labels.contains(&"$10.25") || labels.contains(&"$10.5"));
         assert!(c.series[0].pos[0] > 0 && c.series[0].pos[1] < SCALE);
+    }
+
+    #[test]
+    fn an_axis_reaching_a_million_is_in_millions_whatever_its_step() {
+        let labels = |c: &Chart| c.ticks.iter().map(|t| t.label.clone()).collect::<Vec<_>>();
+        let c = prices(&["9420000.00", "9790000.00"]);
+        assert_eq!(labels(&c), ["$9.4M", "$9.5M", "$9.6M", "$9.7M", "$9.8M"]);
+        let c = prices(&["9510000.00", "9620000.00"]);
+        assert_eq!(
+            labels(&c),
+            ["$9.5M", "$9.525M", "$9.55M", "$9.575M", "$9.6M", "$9.625M"]
+        );
+        // The largest mark, above or below zero, decides.
+        let c = prices(&["-1190000.00", "-810000.00"]);
+        assert_eq!(labels(&c)[0], "-$1.2M");
+        assert!(labels(&c).contains(&"-$0.9M".to_string()));
+        let c = prices(&["420000.00", "790000.00"]);
+        assert_eq!(labels(&c)[0], "$400K");
+        // Steps under $1,000 are in full dollars.
+        let c = prices(&["9500600.00", "9502600.00"]);
+        assert_eq!(labels(&c)[1], "$9501000");
     }
 
     #[test]

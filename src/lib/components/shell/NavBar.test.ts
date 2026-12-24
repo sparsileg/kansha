@@ -51,12 +51,12 @@ describe("NavBar", () => {
   });
 
   it("planned buttons are greyed with a reason and do nothing", async () => {
-    settingsState.setNavItems(["file.export", "view.investments"]);
+    settingsState.setNavItems(["edit.renaming", "view.investments"]);
     render(NavBar);
-    const backup = screen.getByRole("button", { name: "Export QIF" });
-    expect(backup.getAttribute("aria-disabled")).toBe("true");
-    expect(backup.getAttribute("title")).toBe("Planned: export");
-    await fireEvent.click(backup);
+    const planned = screen.getByRole("button", { name: "Renaming" });
+    expect(planned.getAttribute("aria-disabled")).toBe("true");
+    expect(planned.getAttribute("title")).toBe("Planned: to be defined");
+    await fireEvent.click(planned);
     expect(viewState.current).toBe("insights");
     const inv = screen.getByRole("button", { name: "Investments" });
     expect(inv.getAttribute("aria-disabled")).toBeNull();

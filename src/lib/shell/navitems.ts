@@ -34,7 +34,6 @@ const NAV_LABEL: Record<string, string> = {
   "file.import_entries": "Import entries",
   "file.export_names": "Export names for phones",
   "file.export_holdings": "Export holdings",
-  "file.export": "Export QIF",
   "edit.navbar": "Navigation bar",
   "reports.saved": "Saved reports",
   "reports.capital_gains": "Capital Gains",

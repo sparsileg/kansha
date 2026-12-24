@@ -13,7 +13,7 @@ describe("menu definitions", () => {
     ]);
     const fileSub = (label: string) => MENUS[0].items.find((i) => i.label === label)?.items?.map((i) => i.label);
     expect(fileSub("Import")).toEqual(["Bank or Card (OFX/QFX)…", "Vanguard or Fidelity…", "Prices…", "QIF…", "Entries…"]);
-    expect(fileSub("Export")).toEqual(["Names for Phones…", "Holdings", "QIF…"]);
+    expect(fileSub("Export")).toEqual(["Names for Phones…", "Holdings"]);
     expect(MENUS[2].items.map((i) => i.label)).toEqual([
       "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Reconcile",
     ]);

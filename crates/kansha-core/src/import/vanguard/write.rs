@@ -187,7 +187,8 @@ fn write(tx: &Tx<'_>, plan: &Plan) -> Result<VgResult> {
             Err(Error::Database(m)) => {
                 return Err(Error::Database(format!(
                     "{m} (import, {} row {})",
-                    a.number, e.id
+                    a.number,
+                    e.id.abs()
                 )));
             }
             Err(err) => r.errors.push(ImportNote {

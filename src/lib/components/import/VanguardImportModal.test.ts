@@ -231,6 +231,11 @@ async function test() {
 const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
 describe("Import from Vanguard (MIG-205)", () => {
+  it("says which Vanguard download to use before a file is chosen (MIG-208)", () => {
+    render(VanguardImportModal, { onclose: vi.fn() });
+    expect(screen.getByText(/use the QFX \(Quicken\) download\. If the dates include a Roth conversion, use the CSV instead/)).toBeTruthy();
+  });
+
   it("offers Import only after a test import; a changed answer asks for a new test", async () => {
     await open();
     expect(screen.getByRole("button", { name: "Test import" })).toBeTruthy();

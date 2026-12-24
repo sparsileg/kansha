@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.180 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.186 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -1579,7 +1579,14 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     stops the preview, listed by line ("unknown type X"); nothing is
     guessed. A Conversion (incoming) whose outgoing side is in
     neither the book nor the import is left out with a warning
-    (import the traditional IRA's file too). Capital gain distributions, IRA distributions, and tax
+    (import the traditional IRA's file too). A conversion of a money
+    market fund follows how each IRA holds it: in kind when both hold
+    it as a security; else in cash, at the row's amount ($1.00 a share
+    if it has none), with a Sell of the shares first where the
+    traditional IRA holds them as a security, or a Buy after where the
+    Roth does. One the register already has in kind stays in kind.
+    Cash converted into an account counts in its cash-below-zero
+    check. Capital gain distributions, IRA distributions, and tax
     withheld are added when a file shows Vanguard's names for them.
   - *Gift of shares.* A Transfer (Outgoing) with no match is a gift
     by default (Shares removed, INV-060), as the guide's "Give Shares
@@ -1904,6 +1911,21 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     dividend paid in cash is swept in like any. A sweep matched by
     nothing stands for money moved in
     or out: Funds received before it, or Withdrawal after it.
+  - *Cash deposit.* Vanguard's bank sweep, a security named "Cash
+    Deposit" with its id, or nothing, for a ticker, is the cash itself:
+    its buys and sells are sweeps with no fund, matched as the
+    settlement fund's, and left out; its interest is a Dividend in
+    cash. One matched by nothing else is matched to the settlement
+    fund's opposite sweep of the same amount within the window. It is
+    never offered as a security (0.7.182).
+  - *Missing conversions.* Vanguard's QFX can leave out Roth
+    conversions that its CSV has. When the QFX rows to enter sell or
+    send out more of a fund than a Roth IRA holds that day, counting
+    the register and the import, by 0.01 share or more, the preview
+    warns by fund and says to use the CSV or enter the conversion
+    first. A conversion of cash alone is not detected (0.7.184). The
+    window says, before a file is chosen, to use Vanguard's QFX, or
+    its CSV when the dates include a Roth conversion (0.7.186).
   - *Holdings.* `INVPOSLIST` and `AVAILCASH` are the file's holdings
     for the check after import. `AVAILCASH` is the money in the
     settlement fund or bank sweep, which is also a position: the
@@ -1935,6 +1957,9 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   year on a second line, under the first label and where the year
   changes ("Nov" over "2025", then "Dec", "Jan" over "2026").
   The money axis labels carry the dollar sign ($0, $250K, $5M, -$400).
+  An axis that reaches a million is in millions throughout, whatever
+  its step ($9.4M, $9.5M); steps under $1,000 are in full dollars
+  (0.7.185).
   A graph with one series has no legend; the report names it. Bar
   names (asset classes) slant at 45° (0.7.122).
 - **RPT-020** [1.0][S] Report settings (date range, accounts,
@@ -2835,7 +2860,8 @@ platform has one.
   Card (OFX/QFX)… (MIG-207), Vanguard or Fidelity…
   (MIG-205, MIG-206), Prices… (PRC-030; was Tools > Import Prices…),
   QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸ Names for
-  Phones… (CLI-080), Holdings (INV-085), QIF… (greyed, planned). Review Entries… (CLI-040)
+  Phones… (CLI-080), then Holdings (INV-085). QIF export is not
+  planned (0.7.181). Review Entries… (CLI-040)
   stays in File, below them. A register's own exports (INV-080) stay
   on its gear menu. Navigation bar buttons already chosen keep
   working (UI-020). Their file pickers open on the Downloads folder
@@ -4462,6 +4488,12 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.186 | 2026-12-24 | MIG-208: the Vanguard or Fidelity import window says which Vanguard download to use: QFX, or CSV when the dates include a Roth conversion. No schema or API change. |
+| 0.7.185 | 2026-12-24 | RPT-010: a graph axis that reaches a million is labeled in millions whatever its step; a fitted one (CARD-050) read $9500K. No schema or API change. |
+| 0.7.184 | 2026-12-24 | MIG-208: a QFX that takes more shares from a Roth IRA than it holds is warned of a missing Roth conversion, which Vanguard's QFX can leave out, with the CSV as the way out. No schema or API change. |
+| 0.7.183 | 2026-12-24 | MIG-205: a money market fund's conversion follows how each IRA holds it: shares sold and converted in cash when the Roth holds it as cash (the import was refused), in cash when the traditional IRA does. Cash converted into a Roth counts in its cash-below-zero warning. No schema or API change. |
+| 0.7.182 | 2026-12-24 | MIG-208: buys and sells of Vanguard's cash deposit (its bank sweep, listed with its id for a ticker) are sweeps of cash, left out, and its interest is cash; they were offered as trades of a new security. No schema or API change. |
+| 0.7.181 | 2026-12-24 | UI-015: the greyed QIF… item is gone from File > Export, and from what the navigation bar offers: QIF export is not planned. A bar that held it leaves it out. No schema or API change. |
 | 0.7.180 | 2026-12-24 | §16 (#128): the held software is updated: `rusqlite` 0.44 (SQLite 3.54.1 in its SQLCipher), `age` 0.13, `zip` 9.10, `ureq` 3.6, Tauri 2.13, the specta set, Rust 1.100.1, TypeScript 7 and others. New §16.4 lists what stays held and why. Minimum Rust version raised from 1.93 to 1.94. No schema change. No command signature changed; `bindings.ts` is regenerated in the new generator's form. |
 | 0.7.179 | 2026-12-23 | CLI-040, MIG-207: entries are split in Review entries: Split in the row being edited gives an entry split lines, and a split's lines and total change there too. Approve is offered for a split, beside Approve and open. Guide: Command Line (Review Entries), Registers (Rows for Review). No schema change. **API change**: `EntryEdit.splits` (`SplitEdit`: amount, category, memo) replaces `split_categories` |
 | 0.7.178 | 2026-12-23 | CARD-090 (#123): in a budget that lacks this year, the Budget card shows the nearest year it holds, not this year's dates and spending; "Starts <date>" or the percent alone in place of the day count. No schema change. **API change:** `BudgetCard` has `pace` (`CardPace`) in place of `day` and `days`; `year` is the year shown, and `held` is false only with no years. |

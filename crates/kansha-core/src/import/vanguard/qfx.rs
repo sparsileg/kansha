@@ -8,7 +8,9 @@
 //! income or a deposit (or pays for a purchase or a withdrawal) within
 //! five days, one to one or against a day's total, is only the sweep;
 //! one that matches nothing also brings the cash in (Funds received) or
-//! takes it out (Withdrawal), as Vanguard's CSV writes it. Each row
+//! takes it out (Withdrawal), as Vanguard's CSV writes it. Vanguard's
+//! cash deposit, a bank sweep, is the cash itself: its buys and sales
+//! are sweeps with no fund, and its interest is cash. Each row
 //! keeps its FITID, so a later download leaves out what an import took.
 
 use std::collections::HashMap;
@@ -85,7 +87,10 @@ struct Item<'a> {
     class: Class,
     ticker: Option<String>,
     name: String,
+    /// The settlement fund, or the cash deposit.
     settlement: bool,
+    /// Vanguard's cash deposit: the cash itself, with no ticker.
+    deposit: bool,
     /// Cash the transaction moved, in cents, positive.
     cash: i64,
     exchange: bool,
@@ -100,6 +105,12 @@ struct Cand {
     date: Date,
     cents: i64,
     used: bool,
+}
+
+/// Whether a security is Vanguard's cash deposit: named so, with its id
+/// or nothing for a ticker. Other funds may have their id for a ticker.
+fn is_deposit(secid: &str, ticker: Option<&str>, name: &str) -> bool {
+    ticker.is_none_or(|t| t == secid) && name.to_uppercase().contains("CASH DEPOSIT")
 }
 
 /// Match a sweep of `cents` on `date` to one candidate of that amount
@@ -234,6 +245,40 @@ fn match_runs(items: &mut [Item<'_>], class: Class, pool: &mut [Cand]) {
     }
 }
 
+/// Match what is left: a sweep of the settlement fund and the opposite
+/// one of the cash deposit, of one amount within the window, the nearest
+/// first, are money moved between the two.
+fn match_moves(items: &mut [Item<'_>]) {
+    for i in 0..items.len() {
+        let it = &items[i];
+        let other = match it.class {
+            Class::Buy => Class::Sell,
+            Class::Sell => Class::Buy,
+            _ => continue,
+        };
+        if !it.deposit || it.matched {
+            continue;
+        }
+        let fund = items
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                f.settlement
+                    && !f.deposit
+                    && !f.matched
+                    && f.class == other
+                    && f.cash == it.cash
+                    && days(f.date, it.date) <= WINDOW
+            })
+            .min_by_key(|(j, f)| (days(f.date, it.date), *j))
+            .map(|(j, _)| j);
+        if let Some(j) = fund {
+            items[i].matched = true;
+            items[j].matched = true;
+        }
+    }
+}
+
 fn statement(
     s: &InvStatement,
     securities: &HashMap<String, InvSecurity>,
@@ -263,10 +308,12 @@ fn statement(
     for t in &s.txns {
         let Some(date) = t.trade else { continue };
         let class = class(&t.kind);
-        let (ticker, name) = match &t.secid {
+        let (ticker, name, deposit) = match &t.secid {
             Some(id) => {
                 let (ticker, name) = lookup(id);
-                if ticker.is_none() {
+                if is_deposit(id, ticker.as_deref(), &name) {
+                    (None, name, true)
+                } else if ticker.is_none() {
                     bad(
                         out,
                         t.line,
@@ -276,10 +323,11 @@ fn statement(
                         ),
                     );
                     continue;
+                } else {
+                    (ticker, name, false)
                 }
-                (ticker, name)
             }
-            None => (None, "CASH".to_string()),
+            None => (None, "CASH".to_string(), false),
         };
         let total = t.total.unwrap_or_default();
         let cash = match class {
@@ -293,9 +341,10 @@ fn statement(
                 continue;
             }
         };
-        let settlement = ticker
-            .as_deref()
-            .is_some_and(|tk| SETTLEMENT_FUNDS.contains(&tk));
+        let settlement = deposit
+            || ticker
+                .as_deref()
+                .is_some_and(|tk| SETTLEMENT_FUNDS.contains(&tk));
         items.push(Item {
             t,
             date,
@@ -303,6 +352,7 @@ fn statement(
             ticker,
             name,
             settlement,
+            deposit,
             cash,
             exchange: false,
             matched: false,
@@ -416,6 +466,7 @@ fn statement(
 
     match_runs(&mut items, Class::Buy, &mut inflows);
     match_runs(&mut items, Class::Sell, &mut outflows);
+    match_moves(&mut items);
 
     for it in &items {
         match rows(it, &key, &account, file) {
@@ -641,6 +692,10 @@ fn rows(it: &Item<'_>, key: &str, account: &str, file: usize) -> Result<Vec<Row>
                     Money::ZERO,
                     "#div",
                 )?);
+            }
+            // Interest added to the cash deposit is already cash.
+            if it.deposit {
+                return Ok(out);
             }
             out.push(row(
                 "Reinvestment",
@@ -1047,6 +1102,72 @@ mod tests {
                 k("Withdrawal", None, "-80", "W2#cash"),
                 k("Sweep out", Some("VMFXX"), "60", "W3"),
                 k("Withdrawal", None, "-60", "K1"),
+            ]
+        );
+    }
+
+    /// `SECS` and Vanguard's cash deposit, its id given as its ticker,
+    /// and a fund listed the same way.
+    fn secs_with_deposit() -> String {
+        format!(
+            "{SECS}<MFINFO><SECINFO><SECID><UNIQUEID>PBK1<UNIQUEIDTYPE>CUSIP</SECID>\
+             <SECNAME>VANGUARD CASH DEPOSIT<TICKER>PBK1</SECINFO></MFINFO>\
+             <MFINFO><SECINFO><SECID><UNIQUEID>FUNDC<UNIQUEIDTYPE>CUSIP</SECID>\
+             <SECNAME>Example Trust C<TICKER>FUNDC</SECINFO></MFINFO>"
+        )
+    }
+
+    #[test]
+    fn the_cash_deposits_buys_and_sales_are_sweeps_of_cash() {
+        let body = [
+            // The settlement fund's dividend, swept into the deposit.
+            trade("BUYMF", "INVBUY", "W1", "05", "PBK1", "25.5", "-25.50"),
+            income("D1", "05", "05", "SETTLE", "25.50"),
+            // Matching nothing: the cash came from outside.
+            trade("BUYMF", "INVBUY", "W2", "12", "PBK1", "200", "-200.00"),
+            // A purchase the deposit pays for.
+            trade("SELLMF", "INVSELL", "W3", "20", "PBK1", "-80", "80.00"),
+            trade("BUYMF", "INVBUY", "B1", "20", "FUNDA", "80", "-80.00"),
+            // A fund with its id for a ticker is still a fund.
+            trade("BUYMF", "INVBUY", "B2", "28", "FUNDC", "7", "-7.00"),
+        ]
+        .concat();
+        let p = read_all(&head(&body, "", &secs_with_deposit()));
+        assert!(p.bad.is_empty(), "{:?}", p.bad);
+        assert_eq!(
+            kinds(&p),
+            vec![
+                k("Sweep in", None, "-25.50", "W1"),
+                k("Dividend", Some("VMFXX"), "25.50", "D1"),
+                k("Funds received", None, "200", "W2#cash"),
+                k("Sweep in", None, "-200", "W2"),
+                k("Sweep out", None, "80", "W3"),
+                k("Buy", Some("EXA"), "-80", "B1"),
+                k("Buy", Some("FUNDC"), "-7", "B2"),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_cash_deposits_interest_is_cash_and_a_move_from_the_settlement_fund_is_only_sweeps() {
+        let body = [
+            income("D1", "05", "05", "PBK1", "0.02"),
+            "<REINVEST><INVTRAN><FITID>R1<DTTRADE>20260312</INVTRAN>\
+             <SECID><UNIQUEID>PBK1<UNIQUEIDTYPE>CUSIP</SECID><INCOMETYPE>DIV\
+             <TOTAL>-0.03<UNITS>0.03<UNITPRICE>1</REINVEST>\n"
+                .to_string(),
+            trade("SELLMF", "INVSELL", "W1", "20", "SETTLE", "-90", "90.00"),
+            trade("BUYMF", "INVBUY", "W2", "20", "PBK1", "90", "-90.00"),
+        ]
+        .concat();
+        let p = read_all(&head(&body, "", &secs_with_deposit()));
+        assert_eq!(
+            kinds(&p),
+            vec![
+                k("Dividend", None, "0.02", "D1"),
+                k("Dividend", None, "0.03", "R1#div"),
+                k("Sweep out", Some("VMFXX"), "90", "W1"),
+                k("Sweep in", None, "-90", "W2"),
             ]
         );
     }
