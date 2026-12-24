@@ -540,8 +540,9 @@ pub struct PendingFields {
     pub account_name: String,
     pub category_name: Option<String>,
     pub memo: String,
-    /// Category names of the split lines, in line order.
-    pub split_categories: Vec<String>,
+    /// The split's lines, in place of those before; empty when not a
+    /// split.
+    pub splits: Vec<PendingSplit>,
 }
 
 /// Change a pending entry before it is approved, audited.
@@ -562,11 +563,9 @@ pub fn update(tx: &Tx<'_>, id: i64, f: &PendingFields) -> Result<PendingEntry> {
             f.memo
         ],
     )?;
-    for (s, name) in before.splits.iter().zip(&f.split_categories) {
-        conn.execute(
-            "UPDATE pending_split SET category_name = ?3 WHERE entry_id = ?1 AND line_no = ?2",
-            params![id, s.line_no, name],
-        )?;
+    if f.splits != before.splits {
+        conn.execute("DELETE FROM pending_split WHERE entry_id = ?1", [id])?;
+        insert_splits(conn, id, &f.splits)?;
     }
     let after = get(conn, id)?;
     audit::record(

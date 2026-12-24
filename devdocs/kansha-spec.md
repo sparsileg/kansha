@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.178 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.179 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-23                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -3329,10 +3329,10 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   the book is open), and when its window gets focus, Kansha reads the
   inbox and lists the entries for review, with their sender. Each is
   approved (it becomes an ordinary transaction), edited and approved,
-  or rejected; name errors are fixed there. A plain entry is edited in
-  its review row; a split is edited after approval: Approve and open
-  approves it and opens it in the register for editing with its split
-  lines showing. When that edit ends (saved or not), the review list
+  or rejected; name errors are fixed there. Every field is edited in
+  the review row, split lines included. A split can also be edited
+  after approval: Approve and open approves it and opens it in the
+  register for editing with its split lines showing. When that edit ends (saved or not), the review list
   opens again if entries are still pending; leaving the register or
   Undo first cancels this. Review can be put off; the list stays until
   it is empty.
@@ -3342,9 +3342,22 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
     label or File > Review Entries… brings it back, read again so
     names made meanwhile resolve. An edit not saved is dropped when it
     goes to the dock. Approve and open leaves it in the dock.
-  - The list puts the focus on the first ready entry's Approve (or
-    Approve and open), and moves it on after each approval or
-    rejection; with none ready, on the first entry's Edit. Account and
+  - Split, beside the category box of the entry being edited, gives it
+    split lines under its row: category or `[Account]`, amount, and
+    memo each, as the register's split panel (TXN-020). The category
+    typed so far goes into the split, after the first split line
+    category when one is set (REG-050). An empty amount is offered
+    what is left and then follows the other lines and the total until
+    it is typed over; sums are worked out (REG-035); Tab out of the
+    last line opens another while some is left. Line amounts are
+    signed as the entry's (a refund's are negative). Saving needs
+    every line to have an amount and a category and the lines to add
+    up to the total; blank lines are dropped, and one line alone
+    becomes a plain category. Removing every line gives the category
+    box back.
+  - The list puts the focus on the first ready entry's Approve, and
+    moves it on after each approval or rejection; with none ready, on
+    the first entry's Edit. Account and
     category boxes in the review row complete names as the register's
     Category box does (REG-030), and payee boxes as its Payee box does
     (PAY-020); a new payee name stays as typed. With no entries left, Later becomes
@@ -4428,6 +4441,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.179 | 2026-12-23 | CLI-040, MIG-207: entries are split in Review entries: Split in the row being edited gives an entry split lines, and a split's lines and total change there too. Approve is offered for a split, beside Approve and open. Guide: Command Line (Review Entries), Registers (Rows for Review). No schema change. **API change**: `EntryEdit.splits` (`SplitEdit`: amount, category, memo) replaces `split_categories` |
 | 0.7.178 | 2026-12-23 | CARD-090 (#123): in a budget that lacks this year, the Budget card shows the nearest year it holds, not this year's dates and spending; "Starts <date>" or the percent alone in place of the day count. No schema change. **API change:** `BudgetCard` has `pace` (`CardPace`) in place of `day` and `days`; `year` is the year shown, and `held` is false only with no years. |
 | 0.7.177 | 2026-12-23 | §16.3 R4, PDF export on Windows (RPT-050): `webview2-com` 0.39.1 and `windows-core` 0.62.2, the versions wry 0.57 uses. No behavior, schema or API change. |
 | 0.7.176 | 2026-12-23 | UI-047 (#127): About Kansha has three headed sections, Feedback and suggestions, Disclaimer and warning, and License, in place of the license and address lines. No schema or API change. |

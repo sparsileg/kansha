@@ -367,7 +367,8 @@ just to reconcile.
 ### Rows for Review
 
 Rows arrive with no category, marked **⚠ No category yet**. In
-Review entries, **Edit** each one and choose its category. A payment
+Review entries, **Edit** each one and choose its category, or click
+**Split** to give parts of it different categories. A payment
 to the card is a transfer: type the paying account in brackets, such
 as `[Checking]`. **Approve** enters it in the card's register,
 already cleared.

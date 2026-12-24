@@ -1,8 +1,9 @@
 <script lang="ts">
   // File > Review Entries… (CLI-040): entries from the command line and
   // files, outside the ledger until approved. A name that did not resolve
-  // is marked with ⚠ and its reason, not by colour alone. A plain entry is
-  // edited here; a split is approved and opened in the register to edit.
+  // is marked with ⚠ and its reason, not by colour alone. An entry is
+  // edited here, split lines too; a split can also be approved and opened
+  // in the register to edit.
   // Rows come grouped by account (Rust sorts them); a card download's
   // rows arrive with no category, to fill in here (MIG-207). It is a
   // window (a panel), so it waits in the dock while a register is used.
@@ -15,17 +16,21 @@
   import { openAccount } from "../../shell/nav";
   import { confirmState } from "../../state/confirm.svelte";
   import { entriesState } from "../../state/entries.svelte";
+  import { bookSettings } from "../../state/booksettings.svelte";
   import { listsState } from "../../state/lists.svelte";
   import { registerState } from "../../state/register.svelte";
   import { statusState } from "../../state/status.svelte";
-  import type { NameCheck, PendingView, RuleMatch, RuleOffer } from "../../types/bindings";
+  import type { NameCheck, PendingView, RuleMatch, RuleOffer, SplitEdit } from "../../types/bindings";
   import NameCombo from "./NameCombo.svelte";
   import PayeeBox from "./PayeeBox.svelte";
+  import SplitLines, { emptyLine, isBlankLine, type Line } from "./SplitLines.svelte";
 
   let error = $state<string | null>(null);
-  /** The entry being edited, and its fields as typed. */
+  /** The entry being edited, and its fields as typed. With split lines
+   * it is a split, and `category` is not used. */
   let editing = $state<number | null>(null);
-  let form = $state({ date: "", payee: "", amount: "", account: "", category: "", memo: "", splits: [] as string[] });
+  let form = $state({ date: "", payee: "", amount: "", account: "", category: "", memo: "", splits: [] as Line[] });
+  let splitLines = $state<SplitLines>();
 
   /** The renaming rule offered after a payee edit, as typed (#110). */
   let offer = $state<(RuleOffer & { bank: string }) | null>(null);
@@ -121,25 +126,54 @@
       account: shown(v.account),
       category: v.category ? shown(v.category) : "",
       memo: v.memo,
-      splits: v.splits.map((s) => shown(s.category)),
+      splits: v.splits.map((s) => ({ category: shown(s.category), amount: formatMoney(s.amount), memo: s.memo })),
     };
+  }
+
+  /** The book's first split line category (REG-050), while it can be
+   * chosen here; else "". */
+  function firstSplitCategory(): string {
+    const id = bookSettings.value.first_split_category;
+    const path = id === null ? "" : listsState.categoryPath(id);
+    return entriesState.list.categories.includes(path) ? path : "";
+  }
+
+  /** Split: the category typed so far goes into the split, after the
+   * first split line category when one is set (as REG-050). */
+  async function startSplit(): Promise<void> {
+    const lead = firstSplitCategory();
+    const chosen = { ...emptyLine(), category: form.category };
+    const led = lead !== "" && lead !== form.category.trim();
+    form.splits = led ? [{ ...emptyLine(), category: lead }, chosen] : [chosen, emptyLine()];
+    form.category = "";
+    await tick();
+    await splitLines?.start(led);
   }
 
   async function save(v: PendingView): Promise<void> {
     const date = parseDate(form.date, v.date);
-    const amount = v.category === null ? v.amount : parseMoney(form.amount);
+    const amount = parseMoney(form.amount);
     if (date === null) return fail(`“${form.date}” is not a date.`);
     if (amount === null) return fail(`“${form.amount}” is not an amount.`);
+    if (splitLines && !(await splitLines.settle())) return;
+    const splits: SplitEdit[] = [];
+    for (const [i, l] of form.splits.entries()) {
+      if (isBlankLine(l)) continue;
+      const a = parseMoney(l.amount);
+      if (a === null) return fail(`Split line ${i + 1}: “${l.amount}” is not an amount.`);
+      splits.push({ amount: a, category: l.category, memo: l.memo });
+    }
     try {
+      // Rust checks that the lines add up.
       await call(
         commands.entriesEdit(v.id, {
           date,
           payee: form.payee,
           amount,
           account: form.account,
-          category: v.category === null ? null : form.category,
+          category: splits.length > 0 ? null : form.category,
           memo: form.memo,
-          split_categories: form.splits,
+          splits,
         }),
       );
       editing = null;
@@ -230,27 +264,21 @@
             <tr class="group"><th colspan="8" scope="colgroup">{shown(v.account)}</th></tr>
           {/if}
           {#if editing === v.id}
-            <tr class="edit">
+            <tr class="edit fields">
               <td><input aria-label="Date" bind:value={form.date} size="10" onblur={() => (form.date = completeDate(form.date, v.date))} /></td>
               <td><PayeeBox label="Payee" bind:value={form.payee} /></td>
               <td class="num">
-                {#if v.category === null}
-                  {formatMoney(v.amount)}
-                {:else}
-                  <input aria-label="Amount" class="num" bind:value={form.amount} size="9" />
-                {/if}
+                <input aria-label="Amount" class="num" bind:value={form.amount} size="9" />
               </td>
               <td><NameCombo label="Account" names={entriesState.list.accounts} bind:value={form.account} /></td>
               <td>
-                {#if v.category === null}
-                  {#each v.splits as s, i (i)}
-                    <div class="line">
-                      <span class="num">{formatMoney(s.amount)}</span>
-                      <NameCombo label={`Category of line ${i + 1}`} names={entriesState.list.categories} paths bind:value={form.splits[i]} />
-                    </div>
-                  {/each}
+                {#if form.splits.length > 0}
+                  Split ({form.splits.length})
                 {:else}
-                  <NameCombo label="Category" names={entriesState.list.categories} paths bind:value={form.category} />
+                  <div class="line">
+                    <NameCombo label="Category" names={entriesState.list.categories} paths bind:value={form.category} />
+                    <button type="button" title="Give each part of the amount its own category" onclick={() => void startSplit()}>Split</button>
+                  </div>
                 {/if}
               </td>
               <td><input aria-label="Memo" bind:value={form.memo} /></td>
@@ -260,6 +288,13 @@
                 <button type="button" onclick={() => (editing = null)}>Cancel</button>
               </td>
             </tr>
+            {#if form.splits.length > 0}
+              <tr class="edit">
+                <td colspan="8">
+                  <SplitLines bind:this={splitLines} bind:lines={form.splits} total={form.amount} names={entriesState.list.categories} onerror={fail} />
+                </td>
+              </tr>
+            {/if}
           {:else}
             <tr class:notready={!v.ready} data-entry={v.id}>
               <td>{displayDate(v.date)}</td>
@@ -284,11 +319,10 @@
               <td>{v.memo}</td>
               <td>{v.sender}</td>
               <td class="acts">
-                {#if v.category !== null}
-                  <button type="button" class="go" disabled={!v.ready} title={v.ready ? "" : "Fix what is marked ⚠ first (Edit)"}
-                    onclick={() => void approve([v.id])}>Approve</button>
-                {:else}
-                  <button type="button" class="go" disabled={!v.ready} title={v.ready ? "Approve, then edit its lines in the register" : "Fix the names marked ⚠ first (Edit)"}
+                <button type="button" class="go" disabled={!v.ready} title={v.ready ? "" : "Fix what is marked ⚠ first (Edit)"}
+                  onclick={() => void approve([v.id])}>Approve</button>
+                {#if v.category === null}
+                  <button type="button" disabled={!v.ready} title={v.ready ? "Approve, then edit it in the register" : "Fix what is marked ⚠ first (Edit)"}
                     onclick={() => void approveAndOpen(v)}>Approve and open</button>
                 {/if}
                 <button type="button" class="edit" onclick={() => edit(v)}>Edit</button>
@@ -343,6 +377,14 @@
     display: block;
     opacity: 0.8;
     font-size: var(--fs-register);
+  }
+  /* Narrow enough that Save stays in sight. */
+  .fields :global(input) {
+    width: clamp(8rem, 11vw, 16rem);
+    box-sizing: border-box;
+  }
+  .fields input[size] {
+    width: 6.5rem;
   }
   .acts {
     white-space: nowrap;

@@ -5,7 +5,7 @@
 use kansha_core::accounts::{AccountId, AccountType};
 use kansha_core::categories::{CategoryId, CategoryKind};
 use kansha_core::entries::format::{Dates, parse_entries};
-use kansha_core::entries::review::{self, EntryEdit, Received};
+use kansha_core::entries::review::{self, EntryEdit, Received, SplitEdit};
 use kansha_core::ledger::{Target, TxnSource};
 use kansha_core::persistence::audit::{self, AuditAction, AuditEntity};
 use kansha_core::persistence::entries::{self as repo, EntrySource, PendingStatus};
@@ -267,7 +267,7 @@ fn an_unresolved_name_blocks_approval_until_fixed() {
         account: "Checking".into(),
         category: Some("Food:Groceries".into()),
         memo: "fixed".into(),
-        split_categories: Vec::new(),
+        splits: Vec::new(),
     };
     let view = f.book.write(|tx| review::edit(tx, id, &edit)).unwrap();
     assert!(view.ready);
@@ -296,22 +296,171 @@ fn a_renamed_category_shows_as_unresolved() {
     assert!(!v[0].ready);
 }
 
+fn line(amount: &str, category: &str, memo: &str) -> SplitEdit {
+    SplitEdit {
+        amount: m(amount),
+        category: category.into(),
+        memo: memo.into(),
+    }
+}
+
+/// An edit of [`sample`]'s Target entry with these lines.
+fn target_edit(amount: &str, splits: Vec<SplitEdit>) -> EntryEdit {
+    EntryEdit {
+        date: date("2026-10-12"),
+        payee: "Target".into(),
+        amount: m(amount),
+        account: "Double Cash".into(),
+        category: None,
+        memo: "receipt".into(),
+        splits,
+    }
+}
+
 #[test]
-fn a_split_amount_is_not_edited_in_review() {
+fn a_plain_entry_is_split_in_review() {
+    let mut f = fx();
+    receive(&mut f.book, &sample()).unwrap();
+    let id = pending_ids(&f.book)[0];
+    let edit = EntryEdit {
+        account: "Checking".into(),
+        payee: "Kroger".into(),
+        ..target_edit(
+            "45.20",
+            vec![
+                line("3.20", "Taxes:Sales", ""),
+                line("50.00", " Food:Groceries ", " food "),
+                line("-8.00", "Household", "coupon"),
+            ],
+        )
+    };
+    let v = f.book.write(|tx| review::edit(tx, id, &edit)).unwrap();
+    assert!(v.ready);
+    assert!(v.category.is_none());
+    assert_eq!(v.splits.len(), 3);
+    assert_eq!(v.splits[1].memo, "food");
+
+    let (done, u) = approve(&mut f.book, &[id]).unwrap();
+    let t = f.book.txn(done.txns[0]).unwrap();
+    assert_eq!(t.posting_for(f.chk).unwrap().amount, m("-45.20"));
+    let to = |c| {
+        t.postings
+            .iter()
+            .find(|p| p.target == Target::Category(c))
+            .unwrap()
+            .amount
+    };
+    assert_eq!(
+        (to(f.tax), to(f.groceries), to(f.household)),
+        (m("3.20"), m("50.00"), m("-8.00"))
+    );
+    clean(&f.book);
+
+    // Undo puts it back in review with its lines.
+    f.book.write(|tx| undo::apply(tx, &u, false)).unwrap();
+    assert_eq!(repo::get(f.book.conn(), id).unwrap().splits.len(), 3);
+    // The edit is audited with the lines before and after.
+    let h = audit::history(f.book.conn(), AuditEntity::PendingEntry, id).unwrap();
+    assert_eq!(h[1].action, AuditAction::Update);
+    assert!(h[1].after_json.as_deref().unwrap().contains("coupon"));
+}
+
+#[test]
+fn a_splits_lines_and_total_change_in_review() {
     let mut f = fx();
     receive(&mut f.book, &sample()).unwrap();
     let id = pending_ids(&f.book)[1];
-    let edit = EntryEdit {
-        date: date("2026-10-12"),
-        payee: "Target".into(),
-        amount: m("100.00"),
-        account: "Double Cash".into(),
-        category: None,
-        memo: String::new(),
-        split_categories: vec!["Taxes:Sales".into(), "Household".into(), "Household".into()],
+    let edit = target_edit(
+        "100.00",
+        vec![
+            line("40.00", "Household", ""),
+            line("60.00", "Groceries", ""),
+        ],
+    );
+    let v = f.book.write(|tx| review::edit(tx, id, &edit)).unwrap();
+    assert_eq!(v.amount, m("100.00"));
+    let e = repo::get(f.book.conn(), id).unwrap();
+    let lines: Vec<(i64, Money)> = e.splits.iter().map(|s| (s.line_no, s.amount)).collect();
+    assert_eq!(lines, [(1, m("40.00")), (2, m("60.00"))]);
+    approve(&mut f.book, &[id]).unwrap();
+    assert_eq!(f.book.balance(f.card).unwrap(), m("-100.00"));
+    clean(&f.book);
+}
+
+#[test]
+fn a_refund_is_split_in_review() {
+    let mut f = fx();
+    receive(&mut f.book, &sample()).unwrap();
+    let id = pending_ids(&f.book)[1];
+    let edit = target_edit(
+        "-10.00",
+        vec![
+            line("-0.60", "Taxes:Sales", ""),
+            line("-9.40", "Household", ""),
+        ],
+    );
+    f.book.write(|tx| review::edit(tx, id, &edit)).unwrap();
+    let (done, _) = approve(&mut f.book, &[id]).unwrap();
+    let t = f.book.txn(done.txns[0]).unwrap();
+    assert_eq!(t.posting_for(f.card).unwrap().amount, m("10.00"));
+    clean(&f.book);
+}
+
+#[test]
+fn a_split_goes_back_to_one_category_in_review() {
+    let mut f = fx();
+    receive(&mut f.book, &sample()).unwrap();
+    let id = pending_ids(&f.book)[1];
+    let one = EntryEdit {
+        category: Some("Household".into()),
+        ..target_edit("107.00", Vec::new())
     };
-    let err = f.book.write(|tx| review::edit(tx, id, &edit)).unwrap_err();
-    assert!(err.to_string().contains("Approve and open"), "{err}");
+    let v = f.book.write(|tx| review::edit(tx, id, &one)).unwrap();
+    assert_eq!(v.category.unwrap().resolved.as_deref(), Some("Household"));
+    assert!(v.splits.is_empty());
+
+    // One line is that category, not a split.
+    let one = target_edit("107.00", vec![line("107.00", "Groceries", "")]);
+    let v = f.book.write(|tx| review::edit(tx, id, &one)).unwrap();
+    assert_eq!(
+        v.category.unwrap().resolved.as_deref(),
+        Some("Food:Groceries")
+    );
+    assert!(v.splits.is_empty());
+}
+
+#[test]
+fn a_split_that_does_not_add_up_is_refused_in_review() {
+    let mut f = fx();
+    receive(&mut f.book, &sample()).unwrap();
+    let id = pending_ids(&f.book)[1];
+    let before = repo::get(f.book.conn(), id).unwrap();
+    let mut refused = |edit: EntryEdit, why: &str| {
+        let err = f.book.write(|tx| review::edit(tx, id, &edit)).unwrap_err();
+        assert!(err.to_string().contains(why), "{err}");
+    };
+    let short = vec![
+        line("7.00", "Taxes:Sales", ""),
+        line("90.00", "Household", ""),
+    ];
+    refused(target_edit("107.00", short), "remainder 10.00");
+    let zero = vec![
+        line("107.00", "Household", ""),
+        line("0.00", "Groceries", ""),
+    ];
+    refused(target_edit("107.00", zero), "line 2: the amount is zero");
+    let blank = vec![line("7.00", "Household", ""), line("100.00", " ", "")];
+    refused(
+        target_edit("107.00", blank),
+        "line 2: the category is empty",
+    );
+    refused(target_edit("107.00", Vec::new()), "the category is empty");
+    let both = EntryEdit {
+        category: Some("Household".into()),
+        ..target_edit("107.00", vec![line("107.00", "Household", "")])
+    };
+    refused(both, "not both");
+    assert_eq!(repo::get(f.book.conn(), id).unwrap(), before);
 }
 
 #[test]

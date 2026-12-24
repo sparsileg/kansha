@@ -2130,19 +2130,19 @@ export type Entry = {
 };
 
 /**
- *  A change to a pending entry made in review. A split's amount is not
- *  changed here (approve and open it to change its lines).
+ *  A change to a pending entry made in review: one category, or split
+ *  lines that add up to the amount.
  */
 export type EntryEdit = {
 	date: string,
 	payee: string,
 	amount: string,
 	account: string,
-	/**  Plain entries only. */
+	/**  `None` for a split. */
 	category: string | null,
 	memo: string,
-	/**  A split's category names, one per line in order. */
-	split_categories: string[],
+	/**  A split's lines, in order; empty for one category. */
+	splits: SplitEdit[],
 };
 
 /**
@@ -4586,6 +4586,14 @@ export type SpendingRowsBy =
 "category" | 
 /**  One row per tag group (TAG-030), "(No tag)" last. */
 "tag";
+
+/**  A split line as edited in review, signed as the entry's amount. */
+export type SplitEdit = {
+	amount: string,
+	/**  A category, or a transfer (`[Account]`). */
+	category: string,
+	memo: string,
+};
 
 /**  A split ratio: `new` shares for every `old` (2:1 is new 2, old 1). */
 export type SplitRatio = {

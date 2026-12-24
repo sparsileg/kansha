@@ -68,6 +68,16 @@ vi.mock("../../api", async (orig) => {
         edits.push({ id, edit });
         return Promise.resolve({ status: "ok", data: plain });
       },
+      // Rust does this; the tests' amounts are few and small.
+      splitRemainder: (total: string, parts: string[]) => {
+        const cents = (m: string) => Math.round(Number(m) * 100);
+        const left = parts.reduce((n, p) => n - cents(p), cents(total));
+        return Promise.resolve({ status: "ok", data: (left / 100).toFixed(2) });
+      },
+      amountEval: (text: string) =>
+        Promise.resolve(
+          text === "3.00+0.20" ? { status: "ok", data: "3.20" } : { status: "error", error: { message: "not a sum" } },
+        ),
       payeeSearch: (text: string) =>
         Promise.resolve({
           status: "ok",
@@ -104,6 +114,7 @@ import { confirmState } from "../../state/confirm.svelte";
 import { viewState } from "../../state/view.svelte";
 import { windowState } from "../../state/windows.svelte";
 import { entriesState, reviewLabel } from "../../state/entries.svelte";
+import { bookSettings } from "../../state/booksettings.svelte";
 import { listsState } from "../../state/lists.svelte";
 import { registerState } from "../../state/register.svelte";
 import { statusState } from "../../state/status.svelte";
@@ -193,9 +204,11 @@ describe("ReviewEntries", () => {
   it("offers Approve only when ready, and Approve and open for a split", async () => {
     render(ReviewEntries);
     await tick();
-    const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    const [approve, second] = screen.getAllByRole("button", { name: "Approve" }) as HTMLButtonElement[];
     expect(approve.disabled).toBe(true);
     expect(approve.title).toMatch(/Fix what is marked/);
+    expect(second.disabled).toBe(false);
+    expect(screen.getAllByRole("button", { name: "Approve and open" })).toHaveLength(1);
     const all = screen.getByRole("button", { name: "Approve all ready (1)" });
     await fireEvent.click(all);
     await tick();
@@ -272,6 +285,122 @@ describe("ReviewEntries", () => {
     });
   });
 
+  const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+  const type = (label: string, value: string) => fireEvent.input(box(label), { target: { value } });
+
+  it("splits a plain entry: each line is offered what is left", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await type("Category", "Food:Groceries");
+    await fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    await tick();
+    // The category chosen so far starts the split, with the whole amount.
+    expect(box("Split 1 category").value).toBe("Food:Groceries");
+    expect(box("Split 1 amount").value).toBe("45.20");
+    await type("Split 1 amount", "40");
+    await fireEvent.focusIn(box("Split 2 category"));
+    await tick();
+    expect(box("Split 2 amount").value).toBe("5.20");
+    // The filled-in line follows the others.
+    await type("Split 1 amount", "42");
+    await tick();
+    expect(box("Split 2 amount").value).toBe("3.20");
+    await type("Split 2 category", "Household");
+    await type("Split 2 memo", "soap");
+    // Tab out of the last line opens no line: nothing is left.
+    await fireEvent.keyDown(box("Split 2 memo"), { key: "Tab" });
+    expect(screen.queryByLabelText("Split 3 category")).toBeNull();
+    expect(screen.getByText(/Remainder:/).textContent).toContain("✓ 0.00");
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    expect(edits[0].edit).toMatchObject({
+      amount: "45.20",
+      category: null,
+      splits: [
+        { amount: "42.00", category: "Food:Groceries", memo: "" },
+        { amount: "3.20", category: "Household", memo: "soap" },
+      ],
+    });
+  });
+
+  it("works out a sum in a split line, opens another line on Tab, and leaves out a blank one", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+    await fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    await tick();
+    await type("Split 1 category", "Household");
+    await type("Split 1 amount", "3.00+0.20");
+    await fireEvent.blur(box("Split 1 amount"));
+    await tick();
+    expect(box("Split 1 amount").value).toBe("3.20");
+    await fireEvent.keyDown(box("Split 2 memo"), { key: "Tab" });
+    await tick();
+    await tick();
+    expect(document.activeElement).toBe(box("Split 3 category"));
+    expect(box("Split 3 amount").value).toBe("42.00");
+    await type("Split 3 category", "Food:Groceries");
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    expect(edits[0].edit.splits.map((s) => [s.amount, s.category])).toEqual([
+      ["3.20", "Household"],
+      ["42.00", "Food:Groceries"],
+    ]);
+  });
+
+  it("starts a split with the first split line category, cursor on its amount (REG-050)", async () => {
+    const was = bookSettings.value;
+    listsState.categories = [{ id: 6, name: "Household", parent: null, kind: "expense", hidden: false }] as never;
+    bookSettings.value = { ...was, first_split_category: 6 };
+    try {
+      render(ReviewEntries);
+      await tick();
+      await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+      await type("Category", "Food:Groceries");
+      await fireEvent.click(screen.getByRole("button", { name: "Split" }));
+      await tick();
+      expect(box("Split 1 category").value).toBe("Household");
+      expect(box("Split 2 category").value).toBe("Food:Groceries");
+      expect(document.activeElement).toBe(box("Split 1 amount"));
+    } finally {
+      bookSettings.value = was;
+      listsState.categories = [];
+    }
+  });
+
+  it("changes a split's lines and amount, or puts it back to one category", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    expect(box("Split 2 amount").value).toBe("100.00");
+    await type("Amount", "90.00");
+    await type("Split 2 amount", "83.00");
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    expect(edits[0].edit).toMatchObject({ amount: "90.00", category: null });
+    expect(edits[0].edit.splits.map((s) => s.amount)).toEqual(["7.00", "83.00"]);
+
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove split 2" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Remove split 1" }));
+    await type("Category", "Household");
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    expect(edits[1].edit).toMatchObject({ category: "Household", splits: [] });
+  });
+
+  it("does not save a split line without an amount", async () => {
+    render(ReviewEntries);
+    await tick();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
+    await type("Split 2 amount", "");
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await tick();
+    expect(edits).toHaveLength(0);
+    expect(screen.getByRole("alert").textContent).toMatch(/Split line 2/);
+  });
+
   it("refreshes an open register after approving", async () => {
     const refresh = vi.spyOn(registerState, "refresh").mockResolvedValue();
     render(ReviewEntries);
@@ -286,7 +415,7 @@ describe("ReviewEntries", () => {
     render(ReviewEntries);
     await tick();
     await tick();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Approve and open" }));
+    expect(document.activeElement).toBe(screen.getAllByRole("button", { name: "Approve" })[1]);
   });
 
   it("focuses the next ready entry after an approve", async () => {

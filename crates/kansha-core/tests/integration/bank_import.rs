@@ -6,7 +6,7 @@
 
 use kansha_core::accounts::{AccountFields, AccountId, AccountType};
 use kansha_core::categories::{CategoryId, CategoryKind};
-use kansha_core::entries::review::{self, EntryEdit};
+use kansha_core::entries::review::{self, EntryEdit, SplitEdit};
 use kansha_core::import::bank::{BankFile, BankMatch, BankOptions};
 use kansha_core::import::rollback;
 use kansha_core::ledger::{Cleared, Target};
@@ -98,7 +98,7 @@ fn set_category(f: &mut Fx, v: &review::PendingView, category: &str) {
         account: v.account.given.clone(),
         category: Some(category.into()),
         memo: v.memo.clone(),
-        split_categories: Vec::new(),
+        splits: Vec::new(),
     };
     f.book.write(|tx| review::edit(tx, v.id, &edit)).unwrap();
 }
@@ -1286,11 +1286,45 @@ fn a_row_edited_in_review_is_still_recognized() {
         account: v.account.given.clone(),
         category: Some("Groceries".into()),
         memo: String::new(),
-        split_categories: Vec::new(),
+        splits: Vec::new(),
     };
     f.book.write(|tx| review::edit(tx, v.id, &edit)).unwrap();
     let p = preview(&f, &text, &BankOptions::default());
     assert_eq!(counts(&p), (0, 0, 1, 0, 0));
+}
+
+#[test]
+fn a_row_split_in_review_is_still_recognized() {
+    let mut f = fx();
+    let text = card_file(BANK, &[charge("05", "20.00", "A1", "BOOKS")]);
+    import(&mut f, &text, &BankOptions::default()).unwrap();
+    let v = pending(&f)[0].clone();
+    let line = |amount: &str, category: &str| SplitEdit {
+        amount: m(amount),
+        category: category.into(),
+        memo: String::new(),
+    };
+    let edit = EntryEdit {
+        date: v.date,
+        payee: v.payee.clone(),
+        amount: v.amount,
+        account: v.account.given.clone(),
+        category: None,
+        memo: String::new(),
+        splits: vec![line("5.00", "Streaming"), line("15.00", "Groceries")],
+    };
+    let after = f.book.write(|tx| review::edit(tx, v.id, &edit)).unwrap();
+    assert!(after.ready);
+    // The same file again: the row still waits, once.
+    let p = preview(&f, &text, &BankOptions::default());
+    assert_eq!(counts(&p), (0, 0, 1, 0, 0));
+
+    let (done, _) = f.book.write(|tx| review::approve(tx, &[v.id])).unwrap();
+    let t = f.book.txn(done.txns[0]).unwrap();
+    assert_eq!(t.postings.len(), 3);
+    let card = t.posting_for(f.card).unwrap();
+    assert_eq!((card.amount, card.cleared), (m("-20.00"), Cleared::Cleared));
+    clean(&f.book);
 }
 
 /// Put an entry in review as the old rule did: the row at `line` of

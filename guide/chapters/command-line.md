@@ -147,11 +147,17 @@ Reject, and one row marked ⚠ for a category name that doesn't match.
 For each entry:
 
 - **Approve** makes it an ordinary transaction in its register.
-- **Approve and open** approves it and opens it in the register, to
-  change a split.
+- **Approve and open**, on a split, approves it and opens it in the
+  register.
 - **Edit** changes it in the list first. A name marked **⚠** doesn't
   match the book; fix it here before approving. Payee, Account, and
   Category complete as you type, as in the register.
+- **Split**, beside Category while you edit, gives the entry more than
+  one category. Lines open under the entry, each with a category (or a
+  transfer, `[Account]`), an amount and a memo. An empty amount is
+  filled with what's left, **Remainder** shows what isn't in a line
+  yet, and **Save** needs it to be zero. To go back to one category,
+  remove the lines with **×**.
 - **Reject** throws it away.
 - **Later** leaves the rest for another time.
 

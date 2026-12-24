@@ -405,8 +405,8 @@ pub fn pending_count(conn: &Connection) -> Result<i64> {
     repo::pending_count(conn)
 }
 
-/// A change to a pending entry made in review. A split's amount is not
-/// changed here (approve and open it to change its lines).
+/// A change to a pending entry made in review: one category, or split
+/// lines that add up to the amount.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct EntryEdit {
@@ -414,11 +414,21 @@ pub struct EntryEdit {
     pub payee: String,
     pub amount: Money,
     pub account: String,
-    /// Plain entries only.
+    /// `None` for a split.
     pub category: Option<String>,
     pub memo: String,
-    /// A split's category names, one per line in order.
-    pub split_categories: Vec<String>,
+    /// A split's lines, in order; empty for one category.
+    pub splits: Vec<SplitEdit>,
+}
+
+/// A split line as edited in review, signed as the entry's amount.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+pub struct SplitEdit {
+    pub amount: Money,
+    /// A category, or a transfer (`[Account]`).
+    pub category: String,
+    pub memo: String,
 }
 
 fn pending_only(e: &PendingEntry) -> Result<()> {
@@ -431,7 +441,37 @@ fn pending_only(e: &PendingEntry) -> Result<()> {
     Ok(())
 }
 
-/// Change a pending entry before approving it.
+/// The edited lines, checked: each with an amount and a category, adding
+/// up to the entry's amount.
+fn split_lines(edit: &EntryEdit) -> Result<Vec<PendingSplit>> {
+    let mut out = Vec::with_capacity(edit.splits.len());
+    for (i, s) in edit.splits.iter().enumerate() {
+        let bad = |what: &str| Error::Invalid(format!("split line {}: {what}", i + 1));
+        if s.amount.is_zero() {
+            return Err(bad("the amount is zero"));
+        }
+        if s.category.trim().is_empty() {
+            return Err(bad("the category is empty"));
+        }
+        out.push(PendingSplit {
+            line_no: i64::try_from(i + 1).unwrap_or(i64::MAX),
+            amount: s.amount,
+            category_name: s.category.trim().to_string(),
+            memo: s.memo.trim().to_string(),
+        });
+    }
+    let left = ledger::split_remainder(edit.amount, out.iter().map(|s| s.amount))?;
+    if !left.is_zero() {
+        return Err(Error::Invalid(format!(
+            "split lines must add up to the total (remainder {left})"
+        )));
+    }
+    Ok(out)
+}
+
+/// Change a pending entry before approving it. A plain entry may become
+/// a split and a split a plain entry; one line alone is its category,
+/// not a split.
 pub fn edit(tx: &Tx<'_>, id: i64, edit: &EntryEdit) -> Result<PendingView> {
     let e = repo::get(tx.conn(), id)?;
     pending_only(&e)?;
@@ -442,26 +482,31 @@ pub fn edit(tx: &Tx<'_>, id: i64, edit: &EntryEdit) -> Result<PendingView> {
     if edit.amount.is_zero() {
         return Err(Error::Invalid("the amount is zero".into()));
     }
-    let split = e.category_name.is_none();
-    if split {
-        if edit.amount != e.amount {
-            return Err(Error::Invalid(
-                "a split's amount is changed in the register: Approve and open it".into(),
-            ));
-        }
-        if edit.split_categories.len() != e.splits.len() {
-            return Err(Error::Invalid("one category per split line".into()));
-        }
-    }
-    let category_name = if split {
-        None
+    let mut memo = edit.memo.clone();
+    let (category_name, splits) = if edit.splits.is_empty() {
+        let category = edit
+            .category
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .ok_or_else(|| Error::Invalid("the category is empty".into()))?;
+        (Some(category.to_string()), Vec::new())
+    } else if edit.category.is_some() {
+        return Err(Error::Invalid(
+            "an entry has one category or split lines, not both".into(),
+        ));
     } else {
-        Some(
-            edit.category
-                .clone()
-                .filter(|c| !c.trim().is_empty())
-                .ok_or_else(|| Error::Invalid("the category is empty".into()))?,
-        )
+        let lines = split_lines(edit)?;
+        match lines.as_slice() {
+            // Its memo becomes the entry's, unless both have one.
+            [one] if one.memo.is_empty() || memo.trim().is_empty() => {
+                if !one.memo.is_empty() {
+                    memo = one.memo.clone();
+                }
+                (Some(one.category_name.clone()), Vec::new())
+            }
+            _ => (None, lines),
+        }
     };
     let fields = PendingFields {
         date: edit.date,
@@ -469,8 +514,8 @@ pub fn edit(tx: &Tx<'_>, id: i64, edit: &EntryEdit) -> Result<PendingView> {
         amount: edit.amount,
         account_name: edit.account.trim().to_string(),
         category_name,
-        memo: edit.memo.clone(),
-        split_categories: edit.split_categories.clone(),
+        memo,
+        splits,
     };
     let after = repo::update(tx, id, &fields)?;
     Ok(view(&book_names(tx.conn())?.names, &after))
