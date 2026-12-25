@@ -62,7 +62,7 @@ A spending card totals the categories you choose: everything for the
 house, or food in all its subcategories. It shows the **Year**, the
 **Month**, and the **Monthly Avg**, one row per category.
 
-To make one, open the insight's gear and choose **New spending
+To make one, click ☰ on the insight's tab and choose **New spending
 card…**. Give it a **Name**, then tick its **Categories**, and on the
 **Accounts** tab the accounts it counts. **OK** puts it on the insight
 you are looking at. To show it on another insight, add it from that
@@ -84,13 +84,15 @@ tag checked, untagged spending is the last row, **(No tag)**, so the
 rows add up to the total; check tags to list only those. Check no
 categories to count every spending category.
 
-A spending card has its own gear with **Customize…** and **Delete
-card…**. **Settings > Interface** sets how many rows a spending card
+The gear on a spending card opens these settings again. **Delete
+card…**, at the bottom left, removes the card from every insight; to
+only take it off one insight, use that insight's **Customize**.
+**Settings > Interface** sets how many rows a spending card
 shows before it scrolls (10 to start with).
 
 ## Budget Card
 
-The Budget card's gear has **Customize…**:
+The Budget card's gear sets:
 
 - **Period**: **This month**, or **Year to date**, January through this
   month. Year to date evens out bills that come once or twice a year.
@@ -112,16 +114,16 @@ as closest to the limit.
 
 ## Arrange Insights
 
-The gear at the end of the tabs holds:
+**+** after the tabs makes a new insight. **☰** on the tab you are
+looking at holds:
 
-- **Customize** and the insight's name: its **Name**, and its cards. **Available
+- **Customize … insight…**: its **Name**, and its cards. **Available
   cards** lists the cards not on it; **On this insight (in order)**
   lists those on it. **Add ›** and **‹ Remove** move a card between
   the two; **▲ Up** and **▼ Down** change the order.
 - **New spending card…**: see above.
-- **Create new insight…**: a new tab.
 - **Move left**, **Move right**: the tab's place.
-- **Delete insight…**: removes the tab.
+- **Delete … insight…**: removes the tab.
 
 ::: tip
 Make a second insight called **Taxes**, with spending cards for

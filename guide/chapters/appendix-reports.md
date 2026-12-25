@@ -112,7 +112,7 @@ it covers. Click a figure to see its transactions.
 
 ## Tax
 
-**Capital Gains.** The Investing report above, starting at Last year.
+**Capital Gains.** The Investing report above, starting at Year to date.
 
 **Tax Schedule.** Amounts by tax form and line, such as Schedule A,
 B, and D, with the transactions under each, from the taxable
@@ -127,8 +127,8 @@ Payees, Securities.
 categories, investment income, taxable gains, and withholding.
 **Subtotal by**: Category (the default, with INCOME, EXPENSES, and
 TRANSFERS), Tax line, Account, Payee, Tag, Month, Quarter, Year, or
-Don't subtotal. **Sort by** as the itemized reports. Starts at Last
-year, sorted Account/Date. Filters: Accounts, Categories, Payees,
+Don't subtotal. **Sort by** as the itemized reports. Starts at Year
+to date, sorted Account/Date. Filters: Accounts, Categories, Payees,
 Tags.
 
 ::: note

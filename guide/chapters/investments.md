@@ -88,7 +88,7 @@ deposit or a sale entered after the buy it paid for.
 ### Export to check against your broker
 
 To compare the register with your broker's activity download, click
-the gear at the top right of the register and choose **Export
+☰ at the top right of the register and choose **Export
 CSV…**. Pick a **Date range** (Year to date at first, or Custom
 dates) and click **Export**. Every transaction in the range goes to a
 CSV file in your Downloads folder, oldest first, with the register's
@@ -575,7 +575,7 @@ Click **Investments** on the navigation bar.
 
 ::: {.shot id="investments-view"}
 The Investments screen: the bar with View, As of, Download prices,
-and the gear, and the table of holdings with
+and the ☰ menu, and the table of holdings with
 Quote/Price, Shares, Cost Basis, Market Value, Gain/Loss, and Day
 Gain/Loss.
 :::
@@ -587,9 +587,9 @@ and percent, and **Day Gain/Loss**.
 - **As of** shows the holdings on another date.
 - **View** switches among five views: **Default** and **Custom 2**
   through **Custom 5**.
-- The gear's **Customize…** sets what a view shows: its **Columns**,
+- **Customize…**, in the ☰ menu, sets what a view shows: its **Columns**,
   **Accounts**, and **Securities**. **Reset view** puts it back.
-- **Show closed lots**, in the gear, includes lots already sold.
+- **Show closed lots**, in the ☰ menu, includes lots already sold.
 
 Click a security to open its details: a graph of its market value or
 price history over a range you choose, with **Fit graph to data** to

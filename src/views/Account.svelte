@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ContextMenu from "../lib/components/ContextMenu.svelte";
-  import GearButton from "../lib/components/GearButton.svelte";
+  import MenuButton from "../lib/components/MenuButton.svelte";
   import RegisterGrid from "../lib/components/RegisterGrid.svelte";
   import InvExportModal from "../lib/components/invest/InvExportModal.svelte";
   import InvestmentAccount from "../lib/components/invest/InvestmentAccount.svelte";
@@ -32,7 +32,7 @@
 </script>
 
 {#if account}
-  <section class="account">
+  <section class="account" data-tour="register">
     <header>
       <h1>{account.name}{account.status === "closed" ? " (closed)" : ""}</h1>
       {#if account.account_type === "loan"}
@@ -41,7 +41,7 @@
       {#if reconciling(account.id)}
         <button type="button" onclick={() => void backToReconcile()}>Back to Reconcile</button>
       {/if}
-      <span class="gear"><GearButton label="Account options" onclick={openMenu} /></span>
+      <span class="menu-at"><MenuButton label="Account options" onclick={openMenu} /></span>
     </header>
     {#if menu}
       <ContextMenu
@@ -84,8 +84,8 @@
     gap: 0.5rem 1.5rem;
     align-items: center;
   }
-  /* The gear is at the view's right edge. */
-  .gear {
+  /* The ☰ is at the view's right edge. */
+  .menu-at {
     margin-left: auto;
   }
   h1 {

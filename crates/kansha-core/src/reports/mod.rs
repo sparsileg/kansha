@@ -52,6 +52,7 @@ use crate::date::Date;
 use crate::error::Result;
 use crate::ledger::{Cleared, TxnId};
 use crate::money::Money;
+use crate::persistence::{Tx, settings};
 use crate::securities::{AssetClass, SecurityId};
 use crate::text_enum::text_enum;
 
@@ -457,7 +458,7 @@ impl ReportSettings {
     pub fn defaults(kind: ReportKind) -> ReportSettings {
         use ReportKind as K;
         let (title, preset) = match kind {
-            K::CapitalGains => ("Capital Gains", DatePreset::LastYear),
+            K::CapitalGains => ("Capital Gains", DatePreset::YearToDate),
             K::NetWorth => ("Net Worth", DatePreset::YearToDate),
             K::ItemizedCategories => ("Itemized Categories", DatePreset::YearToDate),
             K::ItemizedPayees => ("Itemized Payees", DatePreset::YearToDate),
@@ -467,8 +468,8 @@ impl ReportSettings {
             K::InvestmentIncome => ("Investment Income", DatePreset::YearToDate),
             K::Holdings => ("Holdings", DatePreset::YearToDate),
             K::AssetAllocation => ("Asset Allocation", DatePreset::YearToDate),
-            K::TaxSchedule => ("Tax Schedule", DatePreset::LastYear),
-            K::TaxSummary => ("Tax Summary", DatePreset::LastYear),
+            K::TaxSchedule => ("Tax Schedule", DatePreset::YearToDate),
+            K::TaxSummary => ("Tax Summary", DatePreset::YearToDate),
             K::CompareCategory => (
                 "Current Spending vs. Average by Category",
                 DatePreset::MonthToDate,
@@ -759,6 +760,31 @@ pub fn run(conn: &Connection, settings: &ReportSettings, today: Date) -> Result<
         tree::round_to_dollars(&mut report)?;
     }
     Ok(report)
+}
+
+/// The setting that holds a report's last period (RPT-040).
+fn period_key(kind: ReportKind) -> String {
+    format!("report_period_{}", kind.as_str())
+}
+
+/// The settings a report opens with from the Reports menu: its standard
+/// ones, with the period last chosen for it (RPT-040).
+pub fn start(conn: &Connection, kind: ReportKind) -> Result<ReportSettings> {
+    let mut s = ReportSettings::defaults(kind);
+    let last = settings::get(conn, &period_key(kind))?.and_then(|v| v.parse().ok());
+    if let Some(preset) = last {
+        s.range.preset = preset;
+    }
+    Ok(s)
+}
+
+/// Remember the period chosen for a report (RPT-040). Custom dates are
+/// not remembered: the last period before them stays.
+pub fn remember_period(tx: &Tx<'_>, kind: ReportKind, preset: DatePreset) -> Result<()> {
+    if preset == DatePreset::Custom {
+        return Ok(());
+    }
+    settings::set(tx, &period_key(kind), preset.as_str())
 }
 
 /// Columns a report kind can show, for the Customize dialog's list (net

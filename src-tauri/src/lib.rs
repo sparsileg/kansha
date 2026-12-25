@@ -239,6 +239,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::import::bank_run,
             commands::import::bank_cancel,
             commands::reports::report_defaults,
+            commands::reports::report_start,
+            commands::reports::report_remember_period,
             commands::reports::report_columns,
             commands::reports::report_range,
             commands::reports::report_period_choices,

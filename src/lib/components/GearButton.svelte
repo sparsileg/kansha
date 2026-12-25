@@ -1,6 +1,6 @@
 <script lang="ts">
-  /** A small gear button that opens a screen's options. The click stays
-   * here, so a menu it opens is not closed by the same click. */
+  /** A small gear button that opens settings directly (UI-075); ☰
+   * (MenuButton) opens a menu. */
   let { label, onclick }: { label: string; onclick: (e: MouseEvent) => void } = $props();
 </script>
 

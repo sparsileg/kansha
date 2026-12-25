@@ -272,9 +272,9 @@ const tabs = () =>
     .getAllByRole("tab")
     .map((t) => [t.textContent?.trim(), t.getAttribute("aria-selected")]);
 
-async function gear(item: string) {
+async function menu(item: string | RegExp) {
   await fireEvent.click(
-    screen.getByRole("button", { name: "Insight options" }),
+    screen.getByRole("button", { name: / insight options$/ }),
   );
   await fireEvent.click(screen.getByRole("menuitem", { name: item }));
 }
@@ -453,7 +453,7 @@ describe("Needs attention: problems only, each with what to do (CARD-030)", () =
   });
 });
 
-describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
+describe("Insights: tabs and their menu (INS-010 … INS-030)", () => {
   it("shows one tab per insight; the first opens unless one is named", async () => {
     listsState.insights = [status, spending];
     const { container } = render(Insights);
@@ -483,7 +483,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
   it("Create shows a new tab with the modal; Cancel drops it and makes nothing", async () => {
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Create new insight…");
+    await fireEvent.click(screen.getByRole("button", { name: "Create new insight" }));
     expect(tabs()).toEqual([
       ["Status", "false"],
       ["New insight", "true"],
@@ -505,7 +505,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     ins.list.mockReturnValue(ok([status, made]));
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Create new insight…");
+    await fireEvent.click(screen.getByRole("button", { name: "Create new insight" }));
     const dlg = screen.getByRole("dialog", { name: "New insight" });
     const save = within(dlg).getByRole("button", {
       name: "Save",
@@ -547,7 +547,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     );
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Customize Status…");
+    await menu("Customize Status insight…");
     const dlg = screen.getByRole("dialog", { name: "Customize insight" });
     const name = within(dlg).getByRole("textbox", {
       name: "Name",
@@ -590,7 +590,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     );
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Create new insight…");
+    await fireEvent.click(screen.getByRole("button", { name: "Create new insight" }));
     const dlg = screen.getByRole("dialog", { name: "New insight" });
     await fireEvent.input(within(dlg).getByRole("textbox", { name: "Name" }), {
       target: { value: "Status" },
@@ -602,20 +602,30 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     expect(screen.getByRole("dialog", { name: "New insight" })).toBeTruthy();
   });
 
+  it("only the tab shown has the ☰, and + is after the tabs", async () => {
+    listsState.insights = [status, spending];
+    render(Insights);
+    await fireEvent.click(await screen.findByRole("tab", { name: "Spending" }));
+    expect(screen.getAllByRole("button", { name: / insight options$/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Spending insight options",
+    ]);
+    expect(screen.getByRole("button", { name: "Create new insight" }).closest('[role="tablist"]')).toBeNull();
+  });
+
   it("moves and deletes are greyed out where they cannot apply", async () => {
     render(Insights);
     await screen.findAllByText("10,019,506.27");
     await fireEvent.click(
-      screen.getByRole("button", { name: "Insight options" }),
+      screen.getByRole("button", { name: / insight options$/ }),
     );
     const off = (n: string) =>
       (screen.getByRole("menuitem", { name: n }) as HTMLButtonElement).disabled;
     expect([
       off("Move left"),
       off("Move right"),
-      off("Delete insight…"),
+      off("Delete Status insight…"),
     ]).toEqual([true, true, true]);
-    expect(off("Customize Status…")).toBe(false);
+    expect(off("Customize Status insight…")).toBe(false);
   });
 
   it("Move right reorders the tabs", async () => {
@@ -623,7 +633,7 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     ins.move.mockReturnValue(ok([spending, status]));
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Move right");
+    await menu("Move right");
     await waitFor(() => expect(ins.move).toHaveBeenCalledWith(1, 1));
     await waitFor(() =>
       expect(tabs().map((t) => t[0])).toEqual(["Spending", "Status"]),
@@ -641,10 +651,10 @@ describe("Insights: tabs and the gear (INS-010 … INS-030)", () => {
     ins.list.mockReturnValue(ok([status]));
     render(Insights);
     await screen.findAllByText("10,019,506.27");
-    await gear("Delete insight…");
+    await menu(/^Delete .* insight…$/);
     await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
     expect(ins.remove).not.toHaveBeenCalled();
-    await gear("Delete insight…");
+    await menu(/^Delete .* insight…$/);
     await waitFor(() => expect(ins.remove).toHaveBeenCalledWith(2));
     await waitFor(() => expect(tabs()).toEqual([["Status", "true"]]));
     expect(viewState.params.insight).toBeUndefined();
@@ -800,7 +810,7 @@ describe("Insights: spending cards (CARD-060)", () => {
     ).toBe("Car costs – Includes past and scheduled transactions");
   });
 
-  it("the gear's Customize… names the card and chooses accounts (open ones first) and spending categories", async () => {
+  it("the gear opens Customize, which names the card and chooses accounts (open ones first) and spending categories", async () => {
     listsState.tags = [{ id: 3, name: "Trip", hidden: false }] as never;
     listsState.categories = [
       { id: 5, name: "Car", parent: null, kind: "expense", hidden: false },
@@ -828,9 +838,8 @@ describe("Insights: spending cards (CARD-060)", () => {
     const card = await screen.findByRole("article", { name: "Car costs" });
     await waitFor(() => expect(autoCall).toHaveBeenCalledTimes(1));
     await fireEvent.click(
-      within(card).getByRole("button", { name: "Car costs options" }),
+      within(card).getByRole("button", { name: "Customize Car costs" }),
     );
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Customize…" }));
 
     const dialog = screen.getByRole("dialog", {
       name: "Customize spending card",
@@ -924,9 +933,8 @@ describe("Insights: spending cards (CARD-060)", () => {
     render(Insights);
     const card = await screen.findByRole("article", { name: "Car costs" });
     await fireEvent.click(
-      within(card).getByRole("button", { name: "Car costs options" }),
+      within(card).getByRole("button", { name: "Customize Car costs" }),
     );
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Customize…" }));
     const dialog = screen.getByRole("dialog", {
       name: "Customize spending card",
     });
@@ -947,10 +955,10 @@ describe("Insights: spending cards (CARD-060)", () => {
     render(Insights);
     const card = await screen.findByRole("article", { name: "Car costs" });
     await fireEvent.click(
-      within(card).getByRole("button", { name: "Car costs options" }),
+      within(card).getByRole("button", { name: "Customize Car costs" }),
     );
     await fireEvent.click(
-      screen.getByRole("menuitem", { name: "Delete card…" }),
+      screen.getByRole("button", { name: "Delete card…" }),
     );
     await waitFor(() => expect(sc.remove).toHaveBeenCalledWith(4));
     expect(ask).toHaveBeenCalledWith(
@@ -959,6 +967,21 @@ describe("Insights: spending cards (CARD-060)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("article", { name: "Car costs" })).toBeNull(),
     );
+  });
+
+  it("answering No to Delete card… returns to Customize as edited", async () => {
+    vi.spyOn(confirmState, "ask").mockResolvedValue(false);
+    sc.remove.mockClear();
+    shown();
+    render(Insights);
+    const card = await screen.findByRole("article", { name: "Car costs" });
+    await fireEvent.click(within(card).getByRole("button", { name: "Customize Car costs" }));
+    const dlg = screen.getByRole("dialog", { name: "Customize spending card" });
+    const name = within(dlg).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    await fireEvent.input(name, { target: { value: "Cars" } });
+    await fireEvent.click(within(dlg).getByRole("button", { name: "Delete card…" }));
+    expect(sc.remove).not.toHaveBeenCalled();
+    expect((within(dlg).getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Cars");
   });
 
   it("New spending card… opens a blank card window; OK makes the card on this insight", async () => {
@@ -975,9 +998,10 @@ describe("Insights: spending cards (CARD-060)", () => {
     shown();
     render(Insights);
     await screen.findByRole("article", { name: "Car costs" });
-    await gear("New spending card…");
+    await menu("New spending card…");
 
     const dlg = screen.getByRole("dialog", { name: "New spending card" });
+    expect(within(dlg).queryByRole("button", { name: "Delete card…" })).toBeNull();
     const name = within(dlg).getByRole("textbox", {
       name: "Name",
     }) as HTMLInputElement;
@@ -1026,9 +1050,8 @@ describe("Insights: spending cards (CARD-060)", () => {
     expect(rows).toEqual(["Tag", "Trip", "(No tag)", "Total"]);
 
     await fireEvent.click(
-      within(card).getByRole("button", { name: "Car costs options" }),
+      within(card).getByRole("button", { name: "Customize Car costs" }),
     );
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Customize…" }));
     const dialog = screen.getByRole("dialog", {
       name: "Customize spending card",
     });
@@ -1058,7 +1081,7 @@ describe("Insights: spending cards (CARD-060)", () => {
     shown();
     render(Insights);
     await screen.findByRole("article", { name: "Car costs" });
-    await gear("New spending card…");
+    await menu("New spending card…");
     await fireEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Cancel",
@@ -1072,7 +1095,7 @@ describe("Insights: spending cards (CARD-060)", () => {
     shown();
     render(Insights);
     await screen.findByRole("article", { name: "Car costs" });
-    await gear("Customize Car…");
+    await menu("Customize Car insight…");
     expect(
       within(screen.getByRole("dialog")).queryByRole("button", {
         name: "New spending card…",
@@ -1132,8 +1155,7 @@ describe("Insights: Budget (CARD-090)", () => {
   });
 
   const customize = async (card: HTMLElement) => {
-    await fireEvent.click(await within(card).findByRole("button", { name: "Budget options" }));
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Customize…" }));
+    await fireEvent.click(await within(card).findByRole("button", { name: "Customize budget card" }));
     return screen.findByRole("dialog", { name: "Customize budget card" });
   };
   const pick = (dlg: HTMLElement, name: string, value: string) =>

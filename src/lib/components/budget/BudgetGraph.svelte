@@ -16,14 +16,14 @@
     ensureYear,
     drill,
     viewPick,
-    gear,
+    menu,
   }: {
     w: BudgetWin;
     /** Whether `year` is held, after asking to create it (BUD-050). */
     ensureYear: (year: number, held: number[], to?: { at: GraphAt | null }) => Promise<boolean>;
     drill: (r: GraphRow, from: string, to: string) => void;
     viewPick: Snippet;
-    gear: Snippet;
+    menu: Snippet;
   } = $props();
 
   const PERIODS: [GraphPeriod, string][] = [
@@ -157,7 +157,7 @@
       <button type="button" aria-label="Next period" disabled={!view.next} onclick={() => void go(view!.next)}>▶</button>
     </span>
   {/if}
-  {@render gear()}
+  {@render menu()}
 </div>
 
 {#if error}<p class="err" role="alert">⚠ {error}</p>{/if}

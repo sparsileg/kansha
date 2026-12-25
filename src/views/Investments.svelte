@@ -4,7 +4,7 @@
   // columns, accounts, and equities. Every figure comes from Rust.
   import { untrack } from "svelte";
   import ContextMenu from "../lib/components/ContextMenu.svelte";
-  import GearButton from "../lib/components/GearButton.svelte";
+  import MenuButton from "../lib/components/MenuButton.svelte";
   import CustomizeViewModal from "../lib/components/invest/CustomizeViewModal.svelte";
   import SecurityDetailsModal from "../lib/components/invest/SecurityDetailsModal.svelte";
   import DatePicker from "../lib/components/invest/DatePicker.svelte";
@@ -20,7 +20,7 @@
   let downloading = $state(false);
   /** The security whose details are open. */
   let details = $state<number | null>(null);
-  /** Where the gear's menu opens, while it is open. */
+  /** Where the ☰ menu opens, while it is open. */
   let menu = $state<{ x: number; y: number } | null>(null);
 
   function openMenu(e: MouseEvent) {
@@ -69,7 +69,7 @@
   </th>
 {/snippet}
 
-<section class="inv">
+<section class="inv" data-tour="investments">
   <div class="bar">
     <select aria-label="View" value={String(st.selected)} onchange={(e) => st.select(Number(e.currentTarget.value))}>
       {#each st.views as v, i (i)}<option value={String(i)}>{v.name}</option>{/each}
@@ -77,7 +77,7 @@
     <DatePicker value={st.asOf || listsState.today} today={listsState.today} label="As of" onchange={(iso) => (st.asOf = iso)} />
     <button type="button" disabled={downloading} onclick={() => void download()}>Download prices</button>
     <span class="grow"></span>
-    <GearButton label="Investments options" onclick={openMenu} />
+    <MenuButton label="Investments options" onclick={openMenu} />
   </div>
   {#if menu}
     <ContextMenu

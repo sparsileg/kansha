@@ -4,14 +4,15 @@
   // show net worth and its parts, this month's income and spending, net
   // worth over 1, 2, or 5 years, what is due, what needs attention, this
   // month against a budget, and the user's spending cards.
-  // The gear acts on the tab shown:
-  // Customize <name>…, New spending card…, Create new insight…, Move
-  // left/right, Delete insight….
+  // The ☰ on the tab shown acts on it: Customize <name> insight…, New
+  // spending card…, Move left/right, Delete <name> insight…. The + after
+  // the tabs makes a new one.
   // Every figure comes from Rust.
   import { onMount, type Snippet } from "svelte";
   import { call, commands } from "../lib/api";
   import ContextMenu from "../lib/components/ContextMenu.svelte";
   import GearButton from "../lib/components/GearButton.svelte";
+  import MenuButton from "../lib/components/MenuButton.svelte";
   import InsightModal from "../lib/components/InsightModal.svelte";
   import BudgetCardModal from "../lib/components/insights/BudgetCardModal.svelte";
   import BudgetSummary from "../lib/components/budget/BudgetSummary.svelte";
@@ -97,7 +98,7 @@
 
   // The Budget card, loaded only while it is shown, and again when the
   // budgets change; what it shows is a book setting, changed with its
-  // list and its gear's Customize… (CARD-090).
+  // list and its gear, Customize (CARD-090).
   let budgetCard = $state<BudgetCard | null>(null);
   let budgetLoaded = $state(false);
   let budgetError = $state<string | null>(null);
@@ -106,7 +107,7 @@
   const BUDGET_LISTS: Record<CardList, { caption: string; none: string }> = {
     over: { caption: "Most over budget", none: "No category is over budget." },
     near: { caption: "Closest to the limit", none: "No spending in the budgeted categories." },
-    chosen: { caption: "Chosen categories", none: "None of the chosen categories is in this budget. Choose with the gear’s Customize…." },
+    chosen: { caption: "Chosen categories", none: "None of the chosen categories is in this budget. Choose them with the card’s gear." },
   };
   const showsBudget = $derived(cards.some((c) => c.id === "budget"));
 
@@ -128,12 +129,12 @@
   });
 
   // Spending cards, each loaded only while it is shown, and again when the
-  // cards are reloaded after a change (CARD-060). A card's gear has
-  // Customize… (name, accounts, categories, tags, columns) and Delete card….
+  // cards are reloaded after a change (CARD-060). A card's gear
+  // opens Customize (name, accounts, categories, tags, columns, and
+  // Delete card…).
   let spent = $state<Record<SpendingCardId, ExpenseCard>>({});
   let spentError = $state<Record<SpendingCardId, string>>({});
   const spentSeq: Record<SpendingCardId, number> = {};
-  let cardMenu = $state<{ x: number; y: number; card: SpendingCard | "budget" } | null>(null);
   let customizing = $state<SpendingCard | null>(null);
   /** New spending card… is open: nothing exists until OK. */
   let making = $state(false);
@@ -156,17 +157,6 @@
     }
   });
 
-  function openCardMenu(e: MouseEvent, card: SpendingCard | "budget") {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    cardMenu = cardMenu ? null : { x: r.right, y: r.bottom, card };
-  }
-
-  const cardItems = (card: SpendingCard) => [
-    { label: "Customize…", action: () => (customizing = card) },
-    { label: "Delete card…", action: () => void deleteCard(card) },
-  ];
-  const cardMenuItems = $derived(cardMenu === null ? [] : cardMenu.card === "budget" ? [{ label: "Customize…", action: () => (customizingBudget = true) }] : cardItems(cardMenu.card));
-
   // Only these columns include scheduled transactions.
   const showsScheduled = (id: SpendingCardId) =>
     listsState.spendingCards.find((s) => s.id === id)?.columns.some((c) => c === "year" || c === "month" || c === "monthly_avg") ?? false;
@@ -185,16 +175,14 @@
     making = false;
   }
 
+  /** From Customize, which stays open unless the card goes. */
   async function deleteCard(card: SpendingCard) {
     const on = insights.filter((i) => i.cards.includes(spendingId(card.id))).map((i) => `“${i.name}”`);
     const where = on.length === 0 ? "It is on no insight." : `It will be taken off ${on.length === 1 ? "the insight" : "the insights"} ${on.join(", ")}.`;
     if (!(await confirmState.ask(`Delete the spending card “${card.name}”? ${where}`))) return;
-    try {
-      await call(commands.spendingCardDelete(card.id));
-      await listsState.loadInsights();
-    } catch (e) {
-      statusState.show(e instanceof Error ? e.message : String(e), "alert");
-    }
+    await call(commands.spendingCardDelete(card.id));
+    customizing = null;
+    await listsState.loadInsights();
   }
 
   function showIntegrity() {
@@ -211,7 +199,7 @@
 
   function openMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = menu ? null : { x: r.right, y: r.bottom };
+    menu = menu ? null : { x: r.left, y: r.bottom };
   }
 
   async function save(name: string, ids: string[]) {
@@ -250,12 +238,11 @@
   }
 
   const menuItems = $derived([
-    { label: selected === null ? "Customize…" : `Customize ${selected.name}…`, action: () => (editing = selected), disabled: selected === null },
+    { label: `Customize ${selected?.name} insight…`, action: () => (editing = selected), disabled: selected === null },
     { label: "New spending card…", action: () => (making = true), disabled: selected === null },
-    { label: "Create new insight…", action: () => (editing = "new") },
-    { label: "Move left", action: () => void move(-1), disabled: at <= 0 },
+    { label: "Move left", action: () => void move(-1), disabled: at <= 0, divider: true },
     { label: "Move right", action: () => void move(1), disabled: at < 0 || at >= insights.length - 1 },
-    { label: "Delete insight…", action: () => void remove(), disabled: insights.length <= 1 },
+    { label: `Delete ${selected?.name} insight…`, action: () => void remove(), disabled: insights.length <= 1, divider: true },
   ]);
 
   onMount(async () => {
@@ -285,21 +272,22 @@
   };
 </script>
 
-<section class="dash view-sheet" aria-labelledby="dash-title">
+<section class="dash view-sheet" data-tour="insights" aria-labelledby="dash-title">
   <header class="view-title">
     <h1 id="dash-title">Insights</h1>
-    <div class="tabs" role="tablist" aria-labelledby="dash-title">
-      {#each insights as i (i.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!creating && i.id === selected?.id}
-          onclick={() => openInsight(i.id)}>{i.name}</button
-        >
-      {/each}
-      {#if creating}<button type="button" role="tab" aria-selected="true">New insight</button>{/if}
+    <div class="tabs">
+      <div class="list" role="tablist" aria-labelledby="dash-title">
+        {#each insights as i (i.id)}
+          {@const on = !creating && i.id === selected?.id}
+          <span class="tab" role="presentation">
+            <button type="button" role="tab" aria-selected={on} data-name={i.name} onclick={() => openInsight(i.id)}>{i.name}</button>
+            {#if on}<span class="tab-menu"><MenuButton small label="{i.name} insight options" onclick={openMenu} /></span>{/if}
+          </span>
+        {/each}
+        {#if creating}<button type="button" role="tab" aria-selected="true">New insight</button>{/if}
+      </div>
+      <button type="button" class="new" aria-label="Create new insight" title="Create new insight" onclick={() => (editing = "new")}>+</button>
     </div>
-    <GearButton label="Insight options" onclick={openMenu} />
   </header>
   {#if menu}
     <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} items={menuItems} />
@@ -308,9 +296,6 @@
     <InsightModal title="New insight" name="" cards={[]} onsave={save} onclose={() => (editing = null)} />
   {:else if editing !== null}
     <InsightModal title="Customize insight" name={editing.name} cards={editing.cards} onsave={save} onclose={() => (editing = null)} />
-  {/if}
-  {#if cardMenu}
-    <ContextMenu x={cardMenu.x} y={cardMenu.y} onclose={() => (cardMenu = null)} items={cardMenuItems} />
   {/if}
   {#if customizingBudget && budgetCard}
     <BudgetCardModal budget={budgetCard.budget} onclose={() => (customizingBudget = false)} />
@@ -328,6 +313,7 @@
     />
   {/if}
   {#if customizing}
+    {@const card = customizing}
     <CardFilterModal
       title="Customize spending card"
       name={customizing.name}
@@ -337,6 +323,7 @@
       columns={customizing.columns}
       rowsBy={customizing.rows_by}
       onsave={saveCard}
+      ondelete={() => deleteCard(card)}
       onclose={() => (customizing = null)}
     />
   {/if}
@@ -357,7 +344,7 @@
               {#if c.id === "budget" && budgetCard}{@render budgetControls(budgetCard)}{/if}
               {#if c.spending !== undefined}
                 {@const card = listsState.spendingCards.find((s) => s.id === c.spending)}
-                {#if card}<GearButton label={`${card.name} options`} onclick={(e) => openCardMenu(e, card)} />{/if}
+                {#if card}<GearButton label={`Customize ${card.name}`} onclick={() => (customizing = card)} />{/if}
               {/if}
             </header>
             <div class="body">
@@ -366,7 +353,7 @@
           </article>
         {/each}
       </div>
-      {#if cards.length === 0}<p class="sub">No cards on this insight. Use the gear’s Customize… to add some.</p>{/if}
+      {#if cards.length === 0}<p class="sub">No cards on this insight. To add some, choose Customize from the ☰ on its tab.</p>{/if}
     {:else if !error}
       <p class="sub">Loading…</p>
     {/if}
@@ -442,7 +429,7 @@
   >
     {#each budgetState.list as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
   </select>
-  <GearButton label="Budget options" onclick={(e) => openCardMenu(e, "budget")} />
+  <GearButton label="Customize budget card" onclick={() => (customizingBudget = true)} />
 {/snippet}
 
 {#snippet budgetBody(_: CardData)}
@@ -570,7 +557,7 @@
     <p class="err" role="alert">{spentError[id]}</p>
   {:else if auto}
     {#if auto.rows.length === 0 && auto.chosen === 0}
-      <p class="sub">Choose accounts, and categories or tags: the gear’s Customize….</p>
+      <p class="sub">Choose accounts, and categories or tags, with the card’s gear.</p>
     {:else if auto.rows.length === 0}
       <p class="sub">No spending in the columns shown for what is chosen.</p>
     {:else}
@@ -611,7 +598,7 @@
     font-weight: 400;
     opacity: 0.8;
   }
-  /* The tabs share the title band with the heading and the gear. */
+  /* The tabs share the title band with the heading. */
   section.view-sheet > header.view-title > h1 {
     flex: none;
   }
@@ -621,6 +608,48 @@
     flex-wrap: wrap;
     gap: 0.25rem;
     min-width: 0;
+  }
+  .tabs .list {
+    display: contents;
+  }
+  .tab {
+    position: relative;
+    display: inline-flex;
+  }
+  /* Every tab keeps room for the ☰ and for its name in bold, so no name
+     moves when another tab is shown. */
+  .tab [role="tab"] {
+    display: inline-grid;
+    justify-items: start;
+    padding-right: 1.9rem;
+  }
+  .tab [role="tab"]::after {
+    content: attr(data-name);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 700;
+  }
+  .tab-menu {
+    position: absolute;
+    right: 0.35rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    color: var(--fg);
+  }
+  .new {
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0.15rem 0.6rem;
+    cursor: pointer;
+  }
+  .new:hover {
+    border-color: var(--line-soft);
   }
   [role="tab"] {
     font: inherit;

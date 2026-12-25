@@ -886,9 +886,52 @@ fn tax_summary_subtotals_by_each_choice_with_one_overall_total() {
 }
 
 #[test]
-fn tax_summary_defaults_to_last_year_by_category_sorted_by_account() {
+fn tax_reports_and_capital_gains_start_at_year_to_date() {
+    for kind in [
+        ReportKind::TaxSummary,
+        ReportKind::TaxSchedule,
+        ReportKind::CapitalGains,
+    ] {
+        let s = ReportSettings::defaults(kind);
+        assert_eq!(s.range.preset, DatePreset::YearToDate, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_report_starts_at_the_period_last_chosen_for_it() {
+    let mut fx = fixture();
+    let start = |fx: &Fx, kind| reports::start(fx.book.conn(), kind).unwrap();
+    let remember = |fx: &mut Fx, kind, preset| {
+        fx.book
+            .write(|tx| reports::remember_period(tx, kind, preset))
+            .unwrap();
+    };
+    let (tax, worth) = (ReportKind::TaxSummary, ReportKind::NetWorth);
+    assert_eq!(start(&fx, tax), ReportSettings::defaults(tax));
+
+    remember(&mut fx, tax, DatePreset::LastYear);
+    let mut expected = ReportSettings::defaults(tax);
+    expected.range.preset = DatePreset::LastYear;
+    assert_eq!(start(&fx, tax), expected);
+    // Each report has its own.
+    assert_eq!(start(&fx, worth), ReportSettings::defaults(worth));
+
+    // Custom dates leave the last period in place.
+    remember(&mut fx, tax, DatePreset::Custom);
+    assert_eq!(start(&fx, tax), expected);
+
+    // An unreadable value: the default.
+    fx.book
+        .write(|tx| {
+            kansha_core::persistence::settings::set(tx, "report_period_tax_summary", "someday")
+        })
+        .unwrap();
+    assert_eq!(start(&fx, tax), ReportSettings::defaults(tax));
+}
+
+#[test]
+fn tax_summary_defaults_to_by_category_sorted_by_account() {
     let s = ReportSettings::defaults(ReportKind::TaxSummary);
-    assert_eq!(s.range.preset, DatePreset::LastYear);
     assert_eq!(s.sort, DetailSort::AccountDate);
     assert_eq!(s.tax_group, TaxGroup::Category);
     // Saved before the setting existed: by category.

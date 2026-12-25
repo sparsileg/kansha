@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.186 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.187 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -227,7 +227,7 @@ splits into principal and interest and drive the payment reminder
   card account), and the interest category (any expense category;
   none is built in). Saving a new Loan/Mortgage account in New
   Account opens the loan screen; a loan's register has a Loan
-  details… button, also on its gear menu, that opens it again.
+  details… button, also on its ☰ menu, that opens it again.
   Twice per month asks for its two days, as REC-020 does.
 - **LOAN-020** [1.0][S] Rate per payment. With annual rate r,
   compounding m times a year (daily 365, monthly 12, semi-annually 2)
@@ -1132,7 +1132,7 @@ common patterns.
   Shares moved in kind are warned about but not counted.
 
 - **INV-080** [1.0][S] **Export CSV…** (built, 0.7.126, #65) on an
-  investment account's gear menu writes the register's transactions
+  investment account's ☰ menu writes the register's transactions
   in a date range to a CSV file, to check them against the broker's.
   The dialog asks for the date range, with the reports' choices
   (RPT-040), Year to date first. Every transaction from From through
@@ -1303,7 +1303,7 @@ common patterns.
   Name ascending is the default (equities by name, lots by acquisition
   date, sales by sale date); blanks go last either way and ties keep the
   default order; Ticker sorts lots and sales in the default order, and a
-  sale sorts by proceeds under Market Value. A gear at the end of the
+  sale sorts by proceeds under Market Value. A ☰ at the end of the
   screen's bar opens a menu: Customize (the view dialog; its tabs are
   Columns, Accounts, and Securities) and Show closed lots, which each
   view keeps for itself. With Show closed lots, each sale from a lot
@@ -2031,6 +2031,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   (not void) transaction, or at the range's end when that is later:
   a book whose first transaction is dated ahead shows an empty report,
   not a range error (0.7.112).
+  A report opened from the Reports menu starts at the period last
+  chosen for it there, each report its own, kept in the book (0.7.187).
+  Only the preset is kept: Last year stays last year, and Monthly,
+  Quarterly, or Yearly opens on the current one. Custom dates are not
+  kept; the last period before them is. No other setting is kept. Saved
+  reports, and reports opened from a figure or a budget, neither use
+  nor change it.
 - **RPT-050** [1.0][S] Export to CSV and PDF; print. CSV goes to the
   Downloads folder, every group expanded. A text cell a spreadsheet
   would run as a formula (starting with `=`, `+`, `@`, tab, carriage
@@ -2091,7 +2098,8 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   Tax Schedule order; lines with no tax line last), Account, Payee,
   Tag, Month, Quarter, Year, or Don't subtotal; every choice but
   Category has no sections, as Quicken. Subtotal by and Sort by are on
-  the report bar. Defaults: Last year, sorted Account/Date.
+  the report bar. Defaults: Year to date (Tax Schedule and Capital
+  Gains too; 0.7.187), sorted Account/Date.
 - **RPT-145** [1.0][S] **Tax Schedule** — amounts by tax form and line
   (CAT-050) with their transactions, from taxable accounts; Schedule D
   by holding period from lot disposals. No overall total. Its Date
@@ -2304,16 +2312,17 @@ entries in Appendix A and migration 0014 use those IDs.
   checked; its subcategories are not added in. A chosen category with
   no transactions in the columns shown is left out (0.7.35, CARD-070);
   one whose purchases and refunds net to zero is listed. Only spending (expense)
-  categories can be chosen. New spending card… on the insight's gear
+  categories can be chosen. New spending card… on the insight's ☰ menu
   (INS-030) opens the card's Customize, titled New spending card, with
   Name blank, every open account checked, nothing else chosen, and the
   starting columns. OK needs a name and, in one step, makes the card
   and puts it last on the insight shown; Cancel makes nothing. A card
-  with no category or tag says how to choose. The card's gear has
-  Customize…, with a Name
+  with no category or tag says how to choose. The card's gear
+  opens its Customize (0.7.187), with a Name
   field and an Accounts tab and a Categories tab as a report's
   Customize has (a refused name keeps it open with the reason), and
-  Delete card…, which asks first, naming the insights the card is on,
+  Delete card… at the bottom left, not on a new card, which asks first
+  (No returns to Customize as edited), naming the insights the card is on,
   and takes it off them. Taking a card off one insight keeps it.
   Merging a category or tag moves a card to the target, listed once;
   deleting a category, tag, or account takes it off the card (0.7.117).
@@ -2391,7 +2400,7 @@ entries in Appendix A and migration 0014 use those IDs.
   coming year or December of a past one, and Year to date is the whole
   year. In place of the pace, a coming year says "Starts" and its
   January 1; a past one, only the percent spent.
-  The gear's **Customize…** (#119, 0.7.167) sets, in the book
+  The gear opens its **Customize** (#119, 0.7.167), which sets, in the book
   (`budget_card`):
   - Period: This month (default), or Year to date, January through this
     month as BUD-060's; the pace then counts days from January 1 to the
@@ -2412,16 +2421,18 @@ entries in Appendix A and migration 0014 use those IDs.
   and planning. The Insights view is in Tools > Insights, after
   Investments, and can be put on the navigation bar. It is one outlined sheet;
   its shaded title band holds the title "Insights", one tab per insight
-  in the user's order, and a gear. Opening Insights shows the first
+  in the user's order with a ☰ on the one shown (every tab keeps room
+  for it), and a + that makes a new one (0.7.187). Opening Insights shows the first
   tab. A book always has at least one insight; a new book's first is
   named "Status" and holds every card (CARD-010 … CARD-050).
 - **INS-020** [1.0][S] An insight is a name (unique, any case) and an
   ordered list of card IDs, kept in the book (`insight` table). The
   same card can be on several insights, at most once on each. The card
   catalog is the UI's; an ID it does not know is skipped.
-- **INS-030** [1.0][S] The gear acts on the tab shown: Customize
-  <name>… (the insight's name), New spending card… (CARD-060), Create
-  new insight…, Move left, Move right, Delete insight…. Move left and
+- **INS-030** [1.0][S] The ☰ on the tab shown acts on it, in three
+  groups: Customize <name> insight… and New spending card… (CARD-060);
+  Move left and Move right; Delete <name> insight…. The + after the
+  tabs is Create new insight (0.7.187). Move left and
   Move right are greyed out at the ends. Delete asks first and is
   greyed out while only one insight remains; any insight, the first
   included, can be deleted while another remains. Customize and Create
@@ -2492,7 +2503,7 @@ Annual View; the Graph View's figures are built, its screen is next.
 - **BUD-040** [1.0][S] The budget view is one sheet. Its title band
   holds the budget's name, followed by "Budget" unless the name says it
   already ("2026 Budget"; so do the dock and Back; 0.7.166), and a
-  gear: Select categories to budget…
+  ☰ menu: Select categories to budget…
   (taking off a category that holds amounts in any year asks first,
   naming each such category by path; Cancel changes nothing; one with
   no amounts asks nothing),
@@ -2563,7 +2574,7 @@ Annual View; the Graph View's figures are built, its screen is next.
   column in Budget, Balance, and Actual; in Details only at month
   boundaries, so a month's Budget, Actual, and Balance sit together. A
   second header row names the figure under each month in every Show
-  choice. In Details and Budget, each month's "Budget" heading has a ▾
+  choice. In Details and Budget, each month's "Budget" heading has a ☰
   menu: Copy <Month> budgets to all future months in <year>, to all
   past months in <year>, to all months in <year> (every category). A
   row's copy icon copies a month across that row the same three ways,
@@ -2575,17 +2586,23 @@ Annual View; the Graph View's figures are built, its screen is next.
   whole months before <Month>, none after the last whole month before
   today (as BUD-020). The to-date column shows only in the current
   year. A row's copy icon copies the month last edited in the row (the
-  current month at first). The ▾ menus and the copy icon show only
+  current month at first). The ☰ and ▾ menus and the copy icon show only
   with Details and Budget (0.7.101). Category rows are indented under
   their group's toggle. A copy (any of the menus above) or a set from
   the average is one change for Undo (UI-060): Undo puts back every
   cell of that budget year as it was, zeros included. A typed cell is
-  not undoable.
+  not undoable. A ◂ after each month's name collapses it to a narrow
+  column with its name and ▸, its cells blank; ▸ opens it (0.7.187).
+  Collapse months and Expand months, left of the ☰, do all twelve,
+  greyed out when there is nothing to do. The same months stay
+  collapsed in every Show choice and year while the window is open; it
+  starts with all open. The category, to-date, and year columns always
+  show, and their figures count collapsed months.
 - **BUD-080** [1.0][S] Deleting a category removes its budget amounts;
   merging one adds them into the target's.
 - **BUD-090** [1.0][S] Budget vs. Actual report (#59, 0.7.166;
   formerly RPT-300) and the Budget card (CARD-090). One report, in
-  Reports ▸ Budget. The gear opens it on the budget shown as Current
+  Reports ▸ Budget. The ☰ menu opens it on the budget shown as Current
   budget (this year, one total) or Historical budgets (every year the
   budget holds through this one, side by side). Rows are the Annual
   View's, and its figures equal that view's; Everything Else opens to
@@ -2863,7 +2880,7 @@ platform has one.
   Phones… (CLI-080), then Holdings (INV-085). QIF export is not
   planned (0.7.181). Review Entries… (CLI-040)
   stays in File, below them. A register's own exports (INV-080) stay
-  on its gear menu. Navigation bar buttons already chosen keep
+  on its ☰ menu. Navigation bar buttons already chosen keep
   working (UI-020). Their file pickers open on the Downloads folder
   (where downloads and saved attachments land), not the system's
   recent files; Import prices uses the system picker too. Each
@@ -3063,6 +3080,26 @@ platform has one.
   indented: line number, category, memo, and amount as the split
   panel shows them. Choosing a line opens the transaction's edit with
   the split lines showing and that line ringed (0.7.133, #82).
+
+- **UI-075** [1.0][S] **Menu and gear icons** (0.7.187). A ☰ opens a
+  menu of actions; a gear opens settings directly; a + makes a new one.
+
+- **UI-076** [1.0][S] **Tour** (0.7.187, #62). Help > Take a Tour shows
+  ten steps, each a title, a sentence or two, and a link to its User's
+  Guide section: Welcome, the account list, a register, entering a
+  transaction, Investments, Insights, Budgets, Reports, Settings, and
+  Backups and help. It is never offered by itself. A step frames what
+  it is about (an outline, the rest dimmed) with the box beside it; the
+  app behind cannot be used, and the tour changes no data. It goes to
+  each screen itself; the register is the account list's first, ahead
+  of investment accounts. A step whose subject is not on the screen (an
+  empty book, the Accounts panel closed) says what would be there, in a
+  centered box. Back, Next, Skip; Esc skips. However it ends, the
+  screen, the history, and the open windows are as when it began; a
+  guide link then opens the guide. Welcome lists which of these the
+  book has no open account of, and offers to add them first, never
+  requiring it: cash; checking; savings (or money market); credit card;
+  investment (any type).
 
 - **UI-080** [1.0][S] **Books** (0.5). A book is a database file and
   its key file side by side, `<name>.db` and `<name>.key`, in any
@@ -4488,6 +4525,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.187 | 2026-12-24 | New UI-075: ☰ opens a menu, a gear opens settings, + makes a new one. The budget window, account and Investments gears become ☰ (BUD-040, INV-080, POS-040), as does the ▾ on a month's Budget heading (BUD-070). BUD-070: Annual View months collapse with ◂ and open with ▸, or all with Collapse months and Expand months. INS-010, INS-030: ☰ on the insight tab shown, its items naming the insight; + makes a new insight. CARD-060, CARD-090: a card's gear opens its Customize; Delete card… moves into a spending card's. RPT-140, RPT-145, RPT-150: Tax Summary, Tax Schedule and Capital Gains start at Year to date, not Last year. SET-050, INV-085: Settings shows the backup and holdings file folders beside their labels. RPT-040: a report from the menu starts at the period last chosen for it. New UI-076 (#62): Help > Take a Tour, ten steps through the main areas. API: new `report_start`, `report_remember_period`. No schema change. |
 | 0.7.186 | 2026-12-24 | MIG-208: the Vanguard or Fidelity import window says which Vanguard download to use: QFX, or CSV when the dates include a Roth conversion. No schema or API change. |
 | 0.7.185 | 2026-12-24 | RPT-010: a graph axis that reaches a million is labeled in millions whatever its step; a fitted one (CARD-050) read $9500K. No schema or API change. |
 | 0.7.184 | 2026-12-24 | MIG-208: a QFX that takes more shares from a Roth IRA than it holds is warned of a missing Roth conversion, which Vanguard's QFX can leave out, with the CSV as the way out. No schema or API change. |

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 const ok = <T>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const run = vi.hoisted(() => vi.fn());
+const remember = vi.hoisted(() => vi.fn());
 const create = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
 const goTo = vi.hoisted(() => vi.fn());
@@ -38,6 +39,8 @@ vi.mock("../../api", async (orig) => {
     ...real,
     commands: {
       reportDefaults: (kind: string) => Promise.resolve(defaults(kind)),
+      reportStart: (kind: string) => ok(defaults(kind)),
+      reportRememberPeriod: (kind: string, preset: string) => remember(kind, preset),
       reportRun: (s: unknown) => run(s),
       reportRange: () => ok({ from: "2025-01-01", to: "2025-12-31" }),
       reportPeriodChoices: (r: { from: string | null }) => {
@@ -113,6 +116,7 @@ beforeEach(async () => {
   viewState.reset();
   listsState.today = "2026-09-27";
   run.mockImplementation(() => ok(report));
+  remember.mockImplementation(() => ok(null));
   create.mockImplementation((name: string, settings: unknown) => ok({ id: 1, name, settings }));
   update.mockImplementation((id: number, name: string, settings: unknown) => ok({ id, name, settings }));
   inst = await reportState.open("capital_gains");
@@ -581,6 +585,30 @@ describe("Report windows", () => {
     expect(inst.heading).toBe("Gains Last Year");
     show();
     expect(await screen.findByRole("heading", { name: "Gains Last Year" })).toBeTruthy();
+  });
+
+  it("remembers the period chosen for a report from the menu, except custom dates", async () => {
+    const at = (preset: "last_year" | "year_to_date" | "custom") => ({
+      ...inst.settings,
+      range: { preset, from: null, to: preset === "custom" ? "2026-03-17" : null },
+    });
+    await inst.apply({ ...inst.settings, subtotal: "year" });
+    await inst.apply(at("custom"));
+    expect(remember).not.toHaveBeenCalled();
+    // Failing to remember it leaves the report alone.
+    remember.mockImplementation(() => Promise.resolve({ status: "error", error: { kind: "internal", message: "no" } }));
+    await inst.apply(at("year_to_date"));
+    expect(remember.mock.calls).toEqual([["capital_gains", "year_to_date"]]);
+    expect(inst.error).toBeNull();
+  });
+
+  it("a saved report and a drill-down don't change the remembered period", async () => {
+    const ytd = { ...inst.settings, range: { preset: "year_to_date" as const, from: null, to: null } };
+    const drill = await reportState.openWith(inst.settings, null, inst.id);
+    await drill.apply(ytd);
+    const saved = await reportState.openSaved({ id: 1, name: "Mine", settings: inst.settings } as never);
+    await saved.apply(ytd);
+    expect(remember).not.toHaveBeenCalled();
   });
 
   it("the menu replaces its open copy of the report, asking first if changed", async () => {

@@ -3,7 +3,8 @@
   // Accounts, Categories (spending categories only), and Tags tabs, as a
   // report's Customize has, each with Select All and Clear All, and a
   // Columns tab, where at least one must stay checked. Rows by: a row per
-  // category or per tag group (CARD-080). Nothing changes
+  // category or per tag group (CARD-080). Delete card… is at the bottom
+  // left, apart from OK. Nothing changes
   // until OK; a refused name keeps the dialog open with the reason.
   import { listsState } from "../../state/lists.svelte";
   import type { AccountId, CategoryId, SpendingColumn, SpendingRowsBy, TagId } from "../../types/bindings";
@@ -35,6 +36,7 @@
     columns,
     rowsBy: startRowsBy = "category",
     onsave,
+    ondelete,
     onclose,
   }: {
     title: string;
@@ -54,6 +56,8 @@
       columns: SpendingColumn[],
       rowsBy: SpendingRowsBy,
     ) => Promise<void>;
+    /** Asks, then deletes the card; left out for a new one. Rejects with the reason. */
+    ondelete?: () => Promise<void>;
     onclose: () => void;
   } = $props();
 
@@ -145,6 +149,15 @@
       saving = false;
     }
   }
+
+  async function remove() {
+    error = null;
+    try {
+      await ondelete?.();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+  }
 </script>
 
 <Modal help="insights/spending-cards" {title} {onclose} wide>
@@ -212,7 +225,12 @@
     {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div class="buttons">
-      <span class="grow"></span>
+      {#if ondelete}
+        <button type="button" onclick={() => void remove()}>Delete card…</button>
+        <span class="hint grow">To only take it off this insight, use the insight’s Customize.</span>
+      {:else}
+        <span class="grow"></span>
+      {/if}
       <button type="button" onclick={onclose}>Cancel</button>
       <button type="submit" disabled={!name.trim() || shownColumns.length === 0 || saving}>OK</button>
     </div>
@@ -302,6 +320,7 @@
   }
   .buttons {
     display: flex;
+    align-items: center;
     gap: 0.5rem;
   }
   .grow {

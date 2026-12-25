@@ -16,6 +16,8 @@ export interface BudgetWin {
   /** The Annual View's year. */
   year: number;
   show: BudgetShow;
+  /** The Annual View's collapsed months, 1 to 12 (BUD-070). */
+  closed: number[];
   period: GraphPeriod;
   /** The Graph View's month, quarter, or year; `null` the current one. */
   at: GraphAt | null;
@@ -86,7 +88,7 @@ class BudgetState {
     }
     const held = this.list.find((b) => b.id === budget)?.years ?? [];
     windowState.show(
-      this.#add({ budget, view: "annual", year: nearestHeld(year, held) ?? year, show: "details", period: "monthly", at: null }),
+      this.#add({ budget, view: "annual", year: nearestHeld(year, held) ?? year, show: "details", closed: [], period: "monthly", at: null }),
     );
   }
 
@@ -107,10 +109,10 @@ class BudgetState {
   /** Go on from one budget's window to another's, on `year` (and the
    * Graph View's `at`), looking the same. */
   goOn(from: BudgetWin, budget: BudgetId, year: number, at: GraphAt | null): void {
-    const { view, show, period } = from;
+    const { view, show, closed, period } = from;
     this.open(budget, year);
     const open = Object.values(this.#wins).find((w) => w.budget === budget);
-    if (open) Object.assign(open, { view, show, period, year, at });
+    if (open) Object.assign(open, { view, show, closed: [...closed], period, year, at });
   }
 
   /** A budget was deleted: close its windows. */

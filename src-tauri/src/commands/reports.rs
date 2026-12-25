@@ -7,8 +7,9 @@ use kansha_core::Money;
 use kansha_core::categories::TaxLine;
 use kansha_core::persistence::reports as repo;
 use kansha_core::reports::{
-    self, Attention, CardData, Chart, Column, DateRange, PeriodChoice, Report, ReportFolder,
-    ReportFolderId, ReportKind, ReportSettings, ResolvedRange, SavedReport, SavedReportId,
+    self, Attention, CardData, Chart, Column, DatePreset, DateRange, PeriodChoice, Report,
+    ReportFolder, ReportFolderId, ReportKind, ReportSettings, ResolvedRange, SavedReport,
+    SavedReportId,
 };
 use tauri::{Manager, State};
 
@@ -19,6 +20,24 @@ use crate::state::{AppState, CmdResult, ErrorKind, IpcError};
 #[specta::specta]
 pub fn report_defaults(kind: ReportKind) -> ReportSettings {
     ReportSettings::defaults(kind)
+}
+
+/// The settings a report opens with from the Reports menu (RPT-040).
+#[tauri::command]
+#[specta::specta]
+pub fn report_start(state: State<'_, AppState>, kind: ReportKind) -> CmdResult<ReportSettings> {
+    state.read(|db, _| reports::start(db.conn(), kind))
+}
+
+/// Remember the period chosen for a report (RPT-040).
+#[tauri::command]
+#[specta::specta]
+pub fn report_remember_period(
+    state: State<'_, AppState>,
+    kind: ReportKind,
+    preset: DatePreset,
+) -> CmdResult<()> {
+    state.write(|tx| reports::remember_period(tx, kind, preset))
 }
 
 /// The columns a report can show, for the Customize dialog.

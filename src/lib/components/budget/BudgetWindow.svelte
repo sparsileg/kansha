@@ -1,6 +1,6 @@
 <script lang="ts">
   // A budget's window (BUD-040 … BUD-070). The window frame names it;
-  // under that, the controls with the gear at the right, the summary
+  // under that, the controls with the ☰ menu at the right, the summary
   // band, and the Annual View grid or the Graph View. Every figure comes from Rust
   // (`budget_annual`), in whole dollars; this file only lays them out.
   import { call, commands } from "../../api";
@@ -13,7 +13,7 @@
   import ContextMenu, { type MenuItem } from "../ContextMenu.svelte";
   import BudgetGraph from "./BudgetGraph.svelte";
   import BudgetSummary from "./BudgetSummary.svelte";
-  import GearButton from "../GearButton.svelte";
+  import MenuButton from "../MenuButton.svelte";
 
   let { id }: { id: number } = $props();
 
@@ -92,9 +92,17 @@
   }
 
   // ---- Columns ----
+  /** A collapsed month keeps its name and ▸ only; its figures still
+   * count in the to-date and year columns. */
+  const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
+  const shut = (c: MonthColumn) => w.closed.includes(c.month);
+  function fold(c: MonthColumn) {
+    w.closed = shut(c) ? w.closed.filter((m) => m !== c.month) : [...w.closed, c.month];
+  }
   /** In Details, past and current months and those with an actual
    * already show Budget, Actual, and Balance; the rest Budget only. */
   function parts(c: MonthColumn): (keyof BudgetFigures)[] {
+    if (shut(c)) return [];
     if (w.show !== "details") return [FIGURE[w.show]];
     return c.detailed ? ["budget", "actual", "balance"] : ["budget"];
   }
@@ -176,7 +184,7 @@
     }
   }
   const monthName = (month: number) => view?.columns[month - 1]?.long ?? "";
-  /** The header Budget ▾: every category's budgets for `month`. */
+  /** The header Budget ☰: every category's budgets for `month`. */
   function copyItems(month: number): MenuItem[] {
     const name = monthName(month);
     return [
@@ -214,13 +222,13 @@
   }
   function openMenu(e: MouseEvent, items: MenuItem[]) {
     // The click stays here, so the menu's own window listener does not
-    // close it at once (as GearButton does).
+    // close it at once (as MenuButton does).
     e.stopPropagation();
     showMenu(e.currentTarget as HTMLElement, items);
   }
 
-  // ---- Gear (BUD-040) ----
-  function gear(e: MouseEvent) {
+  // ---- The ☰ menu (BUD-040) ----
+  function actions(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const name = budgetState.name(w.budget);
     menu = menu
@@ -332,13 +340,13 @@
     </select>
   </label>
 {/snippet}
-{#snippet gearSlot()}
-  <span class="gear"><GearButton label="Budget actions" onclick={gear} /></span>
+{#snippet menuSlot()}
+  <span class="menu-at"><MenuButton label="Budget actions" onclick={actions} /></span>
 {/snippet}
 
 <div class="budget-win">
   {#if w.view === "graph"}
-    <BudgetGraph {w} {ensureYear} {drill} {viewPick} gear={gearSlot} />
+    <BudgetGraph {w} {ensureYear} {drill} {viewPick} menu={menuSlot} />
   {:else}
   <div class="controls">
     {@render viewPick()}
@@ -353,7 +361,11 @@
         {#each SHOW as [v, label] (v)}<option value={v}>{label}</option>{/each}
       </select>
     </label>
-    {@render gearSlot()}
+    <span class="months">
+      <button type="button" disabled={w.closed.length === 12} onclick={() => (w.closed = MONTHS)}>Collapse months</button>
+      <button type="button" disabled={w.closed.length === 0} onclick={() => (w.closed = [])}>Expand months</button>
+    </span>
+    {@render menuSlot()}
   </div>
 
   {#if error}<p class="err" role="alert">⚠ {error}</p>{/if}
@@ -373,7 +385,18 @@
           <tr>
             <th rowspan="2" class="label-col">Category</th>
             {#each view.columns as c (c.month)}
-              <th colspan={parts(c).length} class:shade={view.current === c.month} class="month mstart">{c.short}</th>
+              <th
+                colspan={shut(c) ? 1 : parts(c).length}
+                rowspan={shut(c) ? 2 : 1}
+                class:shade={view.current === c.month}
+                class="month mstart"
+                >{c.short}<button
+                  type="button"
+                  class="fold-month"
+                  aria-label="{shut(c) ? 'Expand' : 'Collapse'} {c.long}"
+                  title="{shut(c) ? 'Expand' : 'Collapse'} {c.long}"
+                  onclick={() => fold(c)}>{shut(c) ? "▸" : "◂"}</button
+                ></th>
               {#if showToDate && c.month === view.current}
                 <th rowspan="2" class="todate">{PART_LABEL[toDateFigure]} <br />to date</th>
               {/if}
@@ -387,11 +410,7 @@
                 <th class="sub" class:mstart={j === 0} class:shade={view.current === c.month}>
                   {PART_LABEL[p]}
                   {#if p === "budget" && editable && (w.show === "details" || w.show === "budget")}
-                    <button
-                      type="button"
-                      class="drop"
-                      aria-label="{c.long} budget copy options"
-                      onclick={(e) => openMenu(e, copyItems(c.month))}>▾</button>
+                    <MenuButton small label="{c.long} budget copy options" onclick={(e) => openMenu(e, copyItems(c.month))} />
                   {/if}
                 </th>
               {/each}
@@ -434,6 +453,7 @@
                 {/if}
               </th>
               {#each view.columns as c, i (c.month)}
+                {#if shut(c)}<td class="mstart" class:shade={view.current === c.month}></td>{/if}
                 {#each parts(c) as p, j (p)}
                   <td class="num {p}" class:mstart={j === 0} class:shade={view.current === c.month}>
                     {#if actualOnly(s) && p !== "actual"}
@@ -529,8 +549,16 @@
     gap: 0.4rem;
     align-items: center;
   }
-  .gear {
+  .menu-at,
+  .months {
     margin-left: auto;
+  }
+  .months {
+    display: inline-flex;
+    gap: 0.4rem;
+  }
+  .months + .menu-at {
+    margin-left: 0;
   }
   .err {
     color: var(--bad);
@@ -555,7 +583,7 @@
     padding: 0.15rem 0.45rem;
   }
   /* One row height in every Show choice. Only Details and Budget have
-     Budget cells, ▾, and ⇉; their negative margins keep them from
+     Budget cells, ▾, ☰, and ⇉; their negative margins keep them from
      making a row taller. */
   .grid tbody th,
   .grid tbody td,
@@ -655,7 +683,7 @@
     color: var(--bad);
   }
   .fold,
-  .drop,
+  .fold-month,
   .copy {
     border: none;
     background: none;
@@ -666,7 +694,7 @@
     color: inherit;
   }
   .copy,
-  .drop {
+  .fold-month {
     height: 1.4em;
     margin-block: -0.4em;
     line-height: 1;

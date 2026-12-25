@@ -146,7 +146,7 @@ the bottom. Click an account to open its register.
 ## Change, Close, or Delete
 
 To change an account's details, open **Tools > Accounts** and click
-**Edit…** beside it. From a register, the gear (**Account options**)
+**Edit…** beside it. From a register, ☰ (**Account options**)
 has **Edit account details…**.
 
 At the bottom of the account dialog:

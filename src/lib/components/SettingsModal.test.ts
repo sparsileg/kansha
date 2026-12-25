@@ -45,7 +45,7 @@ describe("SettingsModal backups", () => {
     expect(screen.queryByText(/A folder on this computer/)).toBeNull();
   });
 
-  it("shows the folder path and its buttons under the Backup folder label", async () => {
+  it("shows the folder path and its buttons with the Backup folder label", async () => {
     render(SettingsModal);
     await show("backups");
     const field = screen.getByText("Backup folder").closest(".folder")!;

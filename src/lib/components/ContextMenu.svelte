@@ -3,6 +3,8 @@
     label: string;
     action: () => void;
     disabled?: boolean;
+    /** A line above it: it starts a group. */
+    divider?: boolean;
   }
 
   let {
@@ -60,6 +62,7 @@
     <button
       type="button"
       role="menuitem"
+      class:divider={it.divider}
       disabled={it.disabled}
       onclick={() => {
         onclose();
@@ -96,6 +99,9 @@
   button:focus {
     background: var(--hover-bg);
     outline: none;
+  }
+  .divider {
+    border-top: 1px solid var(--popup-border);
   }
   button:disabled {
     opacity: 0.5;

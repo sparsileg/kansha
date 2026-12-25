@@ -133,6 +133,38 @@ describe("BudgetWindow, Annual View", () => {
     expect(["Oct", "Nov", "Dec"].map(span)).toEqual([3, 1, 3]);
   });
 
+  it("collapses a month to its name, in every Show choice, and opens it again (BUD-070)", async () => {
+    render(BudgetWindow, { id: open() });
+    await screen.findByRole("button", { name: "Collapse March" });
+    const heads = () => screen.getAllByRole("columnheader", { name: "Actual" }).length;
+    const before = heads();
+    const total = () => screen.getByRole("columnheader", { name: "Balance to date" });
+    await fireEvent.click(screen.getByRole("button", { name: "Collapse March" }));
+    expect(heads()).toBe(before - 1);
+    expect(screen.queryByRole("button", { name: "March budget copy options" })).toBeNull();
+    expect(total()).toBeTruthy();
+    // Every body row keeps one cell for it.
+    const widths = [...document.querySelectorAll("tbody tr")].map((r) => [...r.children].reduce((n, c) => n + (c as HTMLTableCellElement).colSpan, 0));
+    expect(new Set(widths).size).toBe(1);
+
+    await fireEvent.change(screen.getByRole("combobox", { name: "Show" }), { target: { value: "budget" } });
+    expect(screen.getByRole("button", { name: "Expand March" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Expand March" }));
+    expect(screen.getByRole("button", { name: "March budget copy options" })).toBeTruthy();
+  });
+
+  it("Collapse months and Expand months do all twelve, greyed when there is nothing to do (BUD-070)", async () => {
+    render(BudgetWindow, { id: open() });
+    await screen.findByRole("button", { name: "Collapse March" });
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    expect(button("Expand months").disabled).toBe(true);
+    await fireEvent.click(button("Collapse months"));
+    expect(screen.getAllByRole("button", { name: /^Expand (?!months)/ })).toHaveLength(12);
+    expect(button("Collapse months").disabled).toBe(true);
+    await fireEvent.click(button("Expand months"));
+    expect(screen.getAllByRole("button", { name: /^Collapse (?!months)/ })).toHaveLength(12);
+  });
+
   it("gives figure cells no class the window itself carries", async () => {
     // A shared class pulled the window's flex layout onto every budget
     // cell, stacking a row's months in one column.
@@ -203,7 +235,7 @@ describe("BudgetWindow, Annual View", () => {
     budgetState.win(id)!.show = "details";
   });
 
-  it("the gear opens the report on this budget: this year, or its years side by side (BUD-090)", async () => {
+  it("the ☰ menu opens the report on this budget: this year, or its years side by side (BUD-090)", async () => {
     vi.spyOn(reportState, "openWith").mockImplementation((s) => openWith(s));
     render(BudgetWindow, { id: open() });
     await screen.findByText("Groceries");

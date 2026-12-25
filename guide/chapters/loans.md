@@ -11,7 +11,7 @@ an extra or late payment shows in the next one.
 
 Make the account first: see [Accounts](accounts.md). Saving a new
 Loan account opens the loan screen. To open it later, click **Loan
-details…** on the loan's register, or use the register's gear menu.
+details…** on the loan's register, or use the register's ☰ menu.
 
 **Loan details:**
 

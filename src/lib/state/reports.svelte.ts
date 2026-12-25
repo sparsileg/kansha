@@ -104,6 +104,11 @@ export class ReportInstance {
 
   /** New settings from the Customize dialog or the toolbar. */
   async apply(settings: ReportSettings): Promise<void> {
+    const { preset } = settings.range;
+    // The menu opens this report with the same period next time
+    // (RPT-040). Failing to remember it must not stop the report.
+    if (this.fromMenu && !this.saved && preset !== "custom" && preset !== this.settings.range.preset)
+      call(commands.reportRememberPeriod(settings.kind, preset)).catch(() => {});
     this.settings = settings;
     this.collapsed = new Set();
     await this.run();
@@ -238,10 +243,11 @@ class ReportsState {
     return id === null ? null : (this.#open.get(id) ?? null);
   }
 
-  /** A report with its standard settings (the Reports menu): in place
+  /** A report with its standard settings and the period last chosen for
+   * it (the Reports menu): in place
    * of the open menu copy of that report, else in a new window. */
   async open(kind: ReportKind): Promise<ReportInstance> {
-    const settings = await commands.reportDefaults(kind);
+    const settings = await call(commands.reportStart(kind));
     const old = [...this.#open.values()].find((i) => i.fromMenu && i.saved === null && i.kind === kind);
     if (old) return this.#replace(old, settings, null);
     const inst = await this.openWith(settings);

@@ -113,6 +113,11 @@ it, this year only. The last column is for the whole year. Both say
 what they show: with Details, **Balance to date** and **2027
 Balance**, the year's Budget less every Actual entered so far.
 
+**Collapse a month:** click ◂ beside its name. The month becomes a
+narrow column; ▸ opens it again. **Collapse months** and **Expand
+months** do all twelve. The totals still count every month. Collapsed
+months stay so while the budget window is open.
+
 **Edit a budget:** click a Budget cell and type. Enter moves down, and
 Tab moves right.
 
@@ -120,7 +125,7 @@ Tab moves right.
 
 | Click | To |
 |:---|:---|
-| ▾ on a month's Budget heading | Copy that month, every category, to future, past, or all months |
+| ☰ on a month's Budget heading | Copy that month, every category, to future, past, or all months |
 | ⇉ beside a category | Copy one month across that row |
 | ▾ in a Budget cell (or Alt+Down) | Apply forward, apply to the whole year, or set the month from the category's average |
 
@@ -143,7 +148,9 @@ its budgets, or only its categories, from the nearest year held.
 Last 3 and Last 6 months don't ask; months outside the budget count
 as 0. A year not held shows budgets of 0 and says so.
 
-## The Gear
+## The Budget Menu
+
+**☰** at the right of the budget's bar holds:
 
 | Item | What it does |
 |:---|:---|

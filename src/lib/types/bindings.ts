@@ -730,6 +730,10 @@ export const commands = {
 	bankCancel: (options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("bank_cancel", undefined, options)),
 	/**  A report's standard settings. */
 	reportDefaults: (kind: ReportKind, options?: InvokeOptions) => __TAURI_INVOKE<ReportSettings>("report_defaults", { kind }, options),
+	/**  The settings a report opens with from the Reports menu (RPT-040). */
+	reportStart: (kind: ReportKind, options?: InvokeOptions) => typedError<ReportSettings, IpcError>(__TAURI_INVOKE("report_start", { kind }, options)),
+	/**  Remember the period chosen for a report (RPT-040). */
+	reportRememberPeriod: (kind: ReportKind, preset: DatePreset, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("report_remember_period", { kind, preset }, options)),
 	/**  The columns a report can show, for the Customize dialog. */
 	reportColumns: (kind: ReportKind, options?: InvokeOptions) => __TAURI_INVOKE<Column[]>("report_columns", { kind }, options),
 	/**  A date range's dates today. */

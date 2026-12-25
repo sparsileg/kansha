@@ -35,7 +35,9 @@ The bar across the top holds the choices you change most:
 
 - **Date range**: a preset such as **Year to date**, **Last month**,
   **Last 12 months**, or **Custom dates…**. Some presets add a second
-  list to pick which month, quarter, or year.
+  list to pick which month, quarter, or year. A report from the menu
+  opens at the period you last chose for it. **Custom dates** aren't
+  remembered; the period you used before them is.
 - **Interval** (the two Income/Expense reports): one column per
   week, month, quarter, year, and so on, or **None** for one column.
   Net Worth has its Interval under **Customize… > Display**.
@@ -149,7 +151,8 @@ The three Tax reports gather what your return needs:
   and gain, short-term and long-term apart. It leaves out the
   tax-deferred and tax-exempt accounts.
 
-All three start at **Last year**.
+All three start at **Year to date** the first time. To file last year's return, set
+**Date range** to **Last year**.
 
 ::: why
 Kansha's numbers come from what you entered. Your broker's 1099-B and

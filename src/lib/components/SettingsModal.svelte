@@ -315,16 +315,16 @@
     min-width: 0;
     max-width: 100%;
   }
-  /* The folder gets the full width: label, then the path, then buttons. */
+  /* The path is beside its label, as other settings' values are, and
+     wraps when long; its buttons are under it. */
   .folder {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    min-width: 0;
+    display: contents;
   }
   .folder .head {
-    text-align: left;
+    align-self: start;
+  }
+  .folder .buttons {
+    grid-column: 2;
   }
   .buttons {
     display: flex;
@@ -332,6 +332,7 @@
     gap: 0.5rem;
   }
   .folder p {
+    grid-column: 1 / -1;
     margin: 0;
   }
   input[type="number"] {
@@ -339,7 +340,7 @@
   }
   .path {
     font-family: monospace;
-    word-break: break-all;
+    overflow-wrap: anywhere;
   }
   /* Wraps to the width the settings take: `width: 0` keeps the note from
      widening the grid, `min-width: 100%` then fills it. */
