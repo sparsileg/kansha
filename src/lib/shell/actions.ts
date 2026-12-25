@@ -17,6 +17,7 @@ import { viewState } from "../state/view.svelte";
 import { focusSearch } from "../ui/findKey";
 import { dialogHelp, helpSection, INTRODUCTION, START } from "../guide/context";
 import { helpPopup } from "../state/helpPopup.svelte";
+import { tourState } from "../state/tour.svelte";
 import { exitApp, openAccount, openInsights, openReconcile } from "./nav";
 import { openPanel } from "./panels";
 import { windowState } from "../state/windows.svelte";
@@ -93,6 +94,9 @@ export function runAction(id: string): void {
         break;
       case "help.guide_pdf":
         void openGuide();
+        break;
+      case "help.tour":
+        tourState.start();
         break;
       case "help.about":
         dialogState.about = true;

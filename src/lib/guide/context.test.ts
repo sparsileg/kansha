@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { STEPS } from "../tour/steps";
 import { dialogHelp, HELP_SECTIONS, helpSection } from "./context";
 import { listsState } from "../state/lists.svelte";
 import { viewState, type ViewId } from "../state/view.svelte";
@@ -47,6 +48,8 @@ describe("F1 knows where you are (#87)", () => {
     expect(HELP_SECTIONS.filter((s) => !ids.has(s))).toEqual([]);
     // Each dialog's own section (Modal's `help`, #93).
     expect(DIALOG_SECTIONS.filter(([, s]) => !ids.has(s))).toEqual([]);
+    // The tour's links (UI-076).
+    expect(TOUR_SECTIONS.filter((s) => !ids.has(s))).toEqual([]);
   });
 });
 
@@ -59,6 +62,7 @@ const DIALOG_SECTIONS = OPENINGS.flatMap(([file, tag]) => {
   const help = /\bhelp="([^"]+)"/.exec(tag);
   return help ? [[file, help[1]] as const] : [];
 });
+const TOUR_SECTIONS = ["getting-started/take-the-tour", ...STEPS.map((s) => s.guide.section)];
 // Dialogs the guide has nothing to say about.
 const NO_HELP = ["/src/lib/components/AboutModal.svelte", "/src/lib/components/ConfirmDialog.svelte", "/src/views/Guide.svelte", "/src/lib/components/HelpPopup.svelte"];
 

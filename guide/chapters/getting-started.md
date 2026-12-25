@@ -157,6 +157,22 @@ If you're coming from Quicken, don't add accounts by hand: import
 them, with their history (see [Coming from
 Quicken](coming-from-quicken.md)).
 
+### Take the tour
+
+**Help > Take a Tour** points out Kansha's main areas in ten short
+steps: the account list, a register, entering a transaction,
+Investments, Insights, budgets, reports, Settings, and backups. You
+only look; the tour changes nothing in your book. **Next** and
+**Back** move through it, and **Skip** or **Escape** ends it at any
+step. When it ends, you're back on the screen you started from. Each
+step has a link to its part of this guide; following it ends the
+tour.
+
+The tour shows more in a book with a few accounts. If yours has no
+cash, checking, savings, credit card, or investment account, the
+first step says which to add. You can add them first or take the tour
+as it is.
+
 ## Opening Kansha Each Day
 
 From then on, Kansha starts with a small window showing the book's

@@ -78,6 +78,9 @@ QuickFill finds memorized payees. **Back**
 returns to the section you came from. **Help > User's Guide (PDF)**
 opens this guide as a PDF, to print or keep.
 
+New to Kansha? **Help > Take a Tour** points out the main areas in ten
+short steps (see [Getting Started](getting-started.md)).
+
 ## What Do You Want to Do?
 
 Start from your question and go to the screen that answers it.
@@ -137,8 +140,8 @@ bar, the navigation bar with its buttons and the Search box, the
 Accounts panel on the left, and the status bar.
 :::
 
-Across the top is the **menu bar**: File, Edit, Tools, Reports, and
-Help. At its right end are the book's name and the theme, font, and
+Across the top is the **menu bar**: File, Edit, Tools, Reports,
+Budget, and Help. At its right end are the book's name and the theme, font, and
 text size lists.
 
 Under it is the **navigation bar**. Its buttons go straight to the

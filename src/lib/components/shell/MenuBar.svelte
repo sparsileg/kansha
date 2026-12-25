@@ -215,6 +215,7 @@
       <button
         type="button"
         bind:this={buttons[i]}
+        data-tour="menu-{menu.id}"
         aria-haspopup="menu"
         aria-expanded={open === i}
         class:on={open === i}

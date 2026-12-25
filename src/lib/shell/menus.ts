@@ -159,6 +159,8 @@ export const MENUS: Menu[] = [
       { id: "help.context", label: "Help for this screen (F1)" },
       { id: "help.guide", label: "User's Guide" },
       { id: "help.guide_pdf", label: "User's Guide (PDF)" },
+      // The short tour of the main areas (UI-076).
+      { id: "help.tour", label: "Take a Tour" },
       { id: "help.about", label: "About Kansha", divider: true },
     ],
   },

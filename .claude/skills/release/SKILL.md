@@ -52,8 +52,8 @@ The tests don't check whether the guide's wording is true, so read:
 
 - For each change since the last release that a user could notice, search every
   chapter in `guide/chapters/` for statements about it. Compare them with the
-  code, and correct what's wrong or missing. Kansha has no in-app tutorials
-  yet (#62); once it has, they get the same check.
+  code, and correct what's wrong or missing. The in-app tour
+  (`src/lib/tour/steps.ts`) gets the same check.
 - If a view in a guide picture looks different now, retake that one:
   `just ui-guide-shots <id>`, and look at the new picture. Commit only
   pictures a chapter uses.

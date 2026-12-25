@@ -9,8 +9,11 @@
   import AccountModal from "./lib/components/AccountModal.svelte";
   import LoanModal from "./lib/components/LoanModal.svelte";
   import ConfirmDialog from "./lib/components/ConfirmDialog.svelte";
+  import Tour from "./lib/components/Tour.svelte";
   import HelpPopup from "./lib/components/HelpPopup.svelte";
   import { helpPopup } from "./lib/state/helpPopup.svelte";
+  import { confirmState } from "./lib/state/confirm.svelte";
+  import { tourState } from "./lib/state/tour.svelte";
   import { statusState } from "./lib/state/status.svelte";
   import DueDialog from "./lib/components/DueDialog.svelte";
   import ReviewEntries from "./lib/components/entries/ReviewEntries.svelte";
@@ -208,7 +211,8 @@
 {#if !bookState.open}
 <StartScreen />
 {:else}
-<div class="app" style:--account-panel-w={settingsState.accountPanelCss}>
+<!-- During the tour nothing here can be used, but for a question asked. -->
+<div class="app" inert={tourState.isOpen && confirmState.message === null} style:--account-panel-w={settingsState.accountPanelCss}>
   <MenuBar {menus} onselect={runAction}>
     <div class="bar-end">
       <span class="book" title={bookState.status?.db_path}>{bookState.status?.name}</span>
@@ -298,6 +302,7 @@
   </div>
   <Dock />
 </div>
+{#if tourState.isOpen}<Tour />{/if}
 {/if}
 <!-- Over everything, the start screen and dialogs too (#86). -->
 {#if helpPopup.isOpen}<HelpPopup />{/if}

@@ -16,6 +16,7 @@ const book = vi.hoisted(() => ({
   setups: [] as unknown[][],
   picks: 0,
   empty: false,
+  invest: false,
 }));
 
 vi.mock("./lib/api", async (orig) => {
@@ -65,6 +66,14 @@ vi.mock("./lib/api", async (orig) => {
     show_in_list: true,
     sort_order: 0,
     investment: null,
+  };
+  const broker = {
+    ...acct,
+    id: 2,
+    name: "Broker",
+    account_type: "brokerage",
+    group: "investments",
+    investment: { default_lot_method: "fifo", settlement_security: null },
   };
   return {
     ...real,
@@ -138,12 +147,13 @@ vi.mock("./lib/api", async (orig) => {
           folder_missing_now: false,
         }),
       today: () => ok("2026-09-24"),
-      accountList: () => ok(book.empty ? [] : [acct]),
+      accountList: () => ok(book.empty ? [] : book.invest ? [acct, broker] : [acct]),
       accountNumberMasked: () => Promise.resolve(""),
       accountDefaults: (name: string, t: string) =>
         ok({ ...acct, name, account_type: t, description: "", institution: "", account_number: "", notes: "", opening_date: null }),
       accountBar: () =>
         ok({ balances: [{ account: 1, current: "10.00", ending: "10.00" }], section_totals: [], net_worth: "10.00" }),
+      helpGuide: () => ok(null),
       categoryList: () => ok([]),
       tagList: () => ok([]),
       payeeList: () => ok([]),
@@ -181,6 +191,8 @@ import { dialogState } from "./lib/state/dialogs.svelte";
 import { settingsState } from "./lib/state/settings.svelte";
 import { viewState } from "./lib/state/view.svelte";
 import { windowState } from "./lib/state/windows.svelte";
+import { tourState } from "./lib/state/tour.svelte";
+import { STEPS } from "./lib/tour/steps";
 
 const account = () => screen.findByRole("button", { name: /Savings/ });
 
@@ -191,6 +203,7 @@ beforeEach(() => {
   book.unlocks = [];
   book.verifies = [];
   book.empty = false;
+  book.invest = false;
   dialogState.account = undefined;
   settingsState.setAccountPanelOpen(true);
   settingsState.setStartup("insights");
@@ -505,5 +518,106 @@ describe("App shell", () => {
       await screen.findByText(/Keep the existing book; it will be encrypted/),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Encrypt book" })).toBeTruthy();
+  });
+});
+
+describe("Help > Take a Tour (UI-076)", () => {
+  const box = (title: string) => screen.findByRole("dialog", { name: title });
+  const press = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+  async function begin() {
+    await fireEvent.click(await screen.findByRole("button", { name: "Help" }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Take a Tour" }));
+    await box("Welcome to Kansha");
+  }
+  const where = () => ({ entries: JSON.stringify(viewState.entries), index: viewState.index, windows: windowState.wins.length });
+  beforeEach(() => {
+    // Dialogs earlier tests left open.
+    dialogState.newBook = false;
+    dialogState.renameBook = false;
+    dialogState.settings = false;
+    void tourState.end();
+  });
+
+  it("every step finds what it points at, and Done goes back to the start", async () => {
+    book.invest = true;
+    render(App);
+    await account();
+    viewState.navigate("manage", { tab: "tags" });
+    const before = where();
+    await begin();
+    await press("Take the tour");
+    for (const s of STEPS.slice(1)) {
+      await box(s.title);
+      expect(screen.getByText(s.text)).toBeTruthy();
+      await waitFor(() => expect([s.title, document.querySelectorAll(`[data-tour="${s.target}"]`).length]).toEqual([s.title, 1]));
+      await press(tourState.isLast ? "Done" : "Next");
+    }
+    await waitFor(() => expect(where()).toEqual(before));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Esc and Skip end it at every step, on the starting screen", async () => {
+    book.invest = true;
+    render(App);
+    await account();
+    const before = where();
+    for (let i = 0; i < STEPS.length; i++) {
+      await begin();
+      for (let k = 0; k < i; k++) await press(k === 0 ? "Take the tour" : "Next");
+      await box(STEPS[i].title);
+      const skip = i === 0 ? "Cancel" : "Skip";
+      if (i % 2 === 0 && !tourState.isLast) await press(skip);
+      else await fireEvent.keyDown(document.body, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(where()).toEqual(before));
+    }
+  });
+
+  it("runs in an empty book, saying what would be there", async () => {
+    book.empty = true;
+    render(App);
+    await screen.findByRole("heading", { name: "No accounts yet" });
+    await begin();
+    expect(within(screen.getByRole("dialog")).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+      "Cash", "Checking", "Savings", "Credit card", "Investment",
+    ]);
+    await press("Take the tour");
+    for (const s of STEPS.slice(1)) {
+      await box(s.title);
+      expect(screen.getByText(s.without ?? s.text)).toBeTruthy();
+      await press(tourState.isLast ? "Done" : "Next");
+    }
+    await screen.findByRole("heading", { name: "No accounts yet" });
+  });
+
+  it("suggests only the missing accounts; Add accounts first opens the New account dialog", async () => {
+    render(App);
+    await account();
+    await begin();
+    expect(within(screen.getByRole("dialog")).queryByText("Savings")).toBeNull();
+    await press("Add accounts first");
+    await waitFor(() => expect(dialogState.account).toBeNull());
+    expect(tourState.isOpen).toBe(false);
+  });
+
+  it("the app behind cannot be used, and Undo waits", async () => {
+    render(App);
+    await account();
+    await begin();
+    expect(document.querySelector(".app")?.hasAttribute("inert") || (document.querySelector(".app") as HTMLElement).inert).toBeTruthy();
+    const key = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(tourState.isOpen).toBe(true);
+  });
+
+  it("a guide link ends the tour and opens that section", async () => {
+    render(App);
+    await account();
+    await begin();
+    await press("Introduction");
+    await waitFor(() => expect(viewState.current).toBe("guide"));
+    expect(viewState.params.section).toBe("introduction");
+    expect(tourState.isOpen).toBe(false);
   });
 });

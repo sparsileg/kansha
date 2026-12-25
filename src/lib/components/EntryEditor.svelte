@@ -746,7 +746,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="entry" class:editing={txn !== null} onsubmit={save} {onkeydown} bind:this={formEl}>
+<form class="entry" class:editing={txn !== null} data-tour={txn === null ? "entry" : undefined} onsubmit={save} {onkeydown} bind:this={formEl}>
   {#if isSplit && !registerState.descending}{@render splitPanel()}{/if}
   <div class="cells">
     <input class="c-date" aria-label="Date" placeholder="Date" bind:this={dateInput} bind:value={d.date} onkeydown={onDateKey} onblur={() => (d.date = completeDate(d.date.trim(), listsState.today))} />

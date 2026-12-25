@@ -48,7 +48,7 @@
   }
 </script>
 
-<aside class="panel" class:right bind:this={panel} aria-label="Accounts" transition:drawer>
+<aside class="panel" class:right bind:this={panel} data-tour="accounts" aria-label="Accounts" transition:drawer>
   <!-- Drag the edge to change the width; arrows nudge it, Home or a double
        click restores the stock width. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
