@@ -38,6 +38,7 @@ inbox until you approve them in Kansha (File > Review Entries…).
   kansha run <file>          a kansha-entries 1 file
   kansha run -               the same, read from standard input
   kansha help                this text
+  kansha --version           Kansha's version number
 
 Options (before or after the command):
   --book <path>   the book's .db file (else KANSHA_DB, else the last book opened)
@@ -53,7 +54,10 @@ Asked field by field, an amount may be a sum: 4.97+3.99, 3.99*3, 20-4.55, 10/3;
 
 /// The first word that makes Kansha run as a command, not a window.
 pub fn is_command(first: &str) -> bool {
-    matches!(first, "add" | "run" | "help" | "--help" | "-h")
+    matches!(
+        first,
+        "add" | "run" | "help" | "--help" | "-h" | "--version"
+    )
 }
 
 /// Asks the interactive questions of `kansha add` (CLI-030).
@@ -148,6 +152,11 @@ pub fn main(
     let result = match a.command.as_str() {
         "help" | "--help" | "-h" => {
             let _ = write!(out, "{USAGE}");
+            return 0;
+        }
+        // The number alone, for scripts.
+        "--version" => {
+            let _ = writeln!(out, "{}", env!("CARGO_PKG_VERSION"));
             return 0;
         }
         "add" => add(&a, env, stdin, out, prompter),
@@ -1244,8 +1253,19 @@ yesterday Kroger 10.00 Groceries acct Checking
     }
 
     #[test]
+    fn version_prints_the_number_alone() {
+        let r = cli(&["--version"], "", None);
+        assert_eq!(
+            (r.code, r.out.as_str()),
+            (0, concat!(env!("CARGO_PKG_VERSION"), "\n"))
+        );
+        assert!(r.err.is_empty(), "{}", r.err);
+    }
+
+    #[test]
     fn is_command_words() {
         assert!(is_command("add") && is_command("run") && is_command("--help"));
+        assert!(is_command("--version"));
         assert!(!is_command("") && !is_command("--book"));
     }
 }

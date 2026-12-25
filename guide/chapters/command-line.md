@@ -76,6 +76,7 @@ A name with spaces goes in quotes.
 | `kansha run <file>` | Reads a file of entries |
 | `kansha run -` | Reads entries from standard input |
 | `kansha help` | Shows the usage |
+| `kansha --version` | Shows which version of Kansha is installed |
 
 ### Where entries go
 
