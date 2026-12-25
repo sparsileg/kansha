@@ -32,29 +32,20 @@ pub fn app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
-/// The User's Guide among the app's bundled resources (UI-048);
-/// `tauri.conf.json` copies it there from `src-tauri/help/`.
-pub const GUIDE_RESOURCE: &str = "help/kansha-guide.pdf";
+/// The User's Guide as a PDF (UI-048, #133): astryx.tools serves the one
+/// on the latest published release.
+pub const GUIDE_URL: &str = "https://astryx.tools/kansha_assets/kansha-guide.pdf";
 
-/// Help > User's Guide (UI-048): open the bundled PDF in the PDF viewer.
+/// Help > User's Guide (PDF) (UI-048): open it in the web browser. Kansha
+/// itself makes no request.
 #[tauri::command]
 #[specta::specta]
 pub fn help_open_guide(app: tauri::AppHandle) -> CmdResult<()> {
-    use tauri::Manager;
-    use tauri::path::BaseDirectory;
     use tauri_plugin_opener::OpenerExt;
 
-    let path = app
-        .path()
-        .resolve(GUIDE_RESOURCE, BaseDirectory::Resource)
-        .map_err(|e| IpcError::internal(e.to_string()))?;
-    // An empty file is the stand-in a build without the guide has.
-    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
-        return Err(IpcError::internal("The User's Guide is not in this build."));
-    }
     app.opener()
-        .open_path(path.display().to_string(), None::<&str>)
-        .map_err(|e| IpcError::internal(format!("No PDF viewer opened it: {e}")))
+        .open_url(GUIDE_URL, None::<&str>)
+        .map_err(|_| IpcError::internal(format!("no browser opened. It is at {GUIDE_URL}")))
 }
 
 /// The newest database schema version this build understands; an open
@@ -86,20 +77,23 @@ pub fn today(state: State<'_, AppState>) -> CmdResult<Date> {
 mod tests {
     use std::path::Path;
 
-    use super::GUIDE_RESOURCE;
+    use super::help::GUIDE_JSON_RESOURCE;
 
-    /// UI-048: the guide is in the source tree and the bundle puts it
-    /// where `help_open_guide` looks.
+    /// UI-048: the bundle puts the in-app guide where `help_guide`
+    /// looks, and leaves the PDF out (#133).
     #[test]
-    fn guide_is_bundled_where_the_command_looks() {
+    fn only_the_in_app_guide_is_bundled() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(
-            dir.join(GUIDE_RESOURCE).is_file(),
+            dir.join(GUIDE_JSON_RESOURCE).is_file(),
             "build the guide: just guide"
         );
         let conf: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("tauri.conf.json")).unwrap())
                 .unwrap();
-        assert_eq!(conf["bundle"]["resources"][GUIDE_RESOURCE], GUIDE_RESOURCE);
+        assert_eq!(
+            conf["bundle"]["resources"],
+            serde_json::json!({ GUIDE_JSON_RESOURCE: GUIDE_JSON_RESOURCE })
+        );
     }
 }

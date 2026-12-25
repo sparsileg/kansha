@@ -12,7 +12,10 @@ export const commands = {
 	 *  book is migrated up to it.
 	 */
 	schemaVersion: (options?: InvokeOptions) => __TAURI_INVOKE<number>("schema_version", undefined, options),
-	/**  Help > User's Guide (UI-048): open the bundled PDF in the PDF viewer. */
+	/**
+	 *  Help > User's Guide (PDF) (UI-048): open it in the web browser. Kansha
+	 *  itself makes no request.
+	 */
 	helpOpenGuide: (options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("help_open_guide", undefined, options)),
 	/**
 	 *  Help > User's Guide: the guide for the Guide view; `None` when this

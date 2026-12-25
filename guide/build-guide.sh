@@ -3,8 +3,9 @@
 # the PDF, and kansha-guide.json beside it for the in-app Guide view
 # (guide-json.lua). Needs pandoc (3.x) and typst on the PATH.
 # Usage: ./build-guide.sh [output.pdf]
-#   (default: ../src-tauri/help/kansha-guide.pdf, which the app bundles;
-#   neither file is committed: the release workflow builds them)
+#   (default: ../src-tauri/help/kansha-guide.pdf. The app bundles only the
+#   JSON; the PDF goes on the release, and astryx.tools serves it, #133.
+#   Neither file is committed: the release workflow builds them)
 set -euo pipefail
 cd "$(dirname "$0")"
 

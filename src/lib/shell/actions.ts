@@ -246,7 +246,8 @@ export function openGuideView(): void {
   viewState.navigate("guide", last ? { ...last.params } : {});
 }
 
-/** Help > User's Guide (PDF) (UI-048): the bundled PDF in the PDF viewer. */
+/** Help > User's Guide (PDF) (UI-048, #133): the PDF at astryx.tools, in
+ * the web browser. */
 export async function openGuide(): Promise<void> {
   try {
     await call(commands.helpOpenGuide());

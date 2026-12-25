@@ -4,8 +4,8 @@
 # Kubuntu .deb and the Windows NSIS installer; Stan publishes it
 # (/ship's Publish, or on GitHub). Run by hand (workflow_dispatch),
 # it builds both and keeps them as workflow artifacts, with no
-# release. Tests run locally before the tag (just perf, just check),
-# not here. The User's Guide is built here first (#83).
+# release. "[deb only]" in the tagged commit's message skips Windows.
+# Tests run locally before the tag (just perf, just check), not here. The User's Guide is built here first (#83).
 #
 # Third-party actions are pinned by commit; the tag is in the comment.
 
@@ -124,11 +124,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-            bundles: deb
-          - os: windows-latest
-            bundles: nsis
+        # "[deb only]" in the tagged commit's message leaves Windows out.
+        include: >-
+          ${{ fromJSON(contains(github.event.head_commit.message, '[deb only]')
+          && '[{"os":"ubuntu-22.04","bundles":"deb"}]'
+          || '[{"os":"ubuntu-22.04","bundles":"deb"},{"os":"windows-latest","bundles":"nsis"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,14 +138,13 @@ jobs:
           name: guide
           path: src-tauri/help
 
-      # build.rs puts an empty stand-in where a guide file is missing;
-      # a release must not ship one.
+      # build.rs puts an empty stand-in where the in-app guide is missing;
+      # a release must not ship it. The PDF is not in the installers (#133).
       - name: The guide is there
         shell: bash
         run: |
-          for f in src-tauri/help/kansha-guide.pdf src-tauri/help/kansha-guide.json; do
-            if [ ! -s "$f" ]; then echo "::error::$f is missing or empty"; exit 1; fi
-          done
+          f=src-tauri/help/kansha-guide.json
+          if [ ! -s "$f" ]; then echo "::error::$f is missing or empty"; exit 1; fi
 
       # ubuntu-22.04: older glibc than Kubuntu, so the .deb installs on
       # current and older releases.

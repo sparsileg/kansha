@@ -156,9 +156,8 @@ refuses that book (spec §21). There is no way back except a backup.
 
 ## 5. Build
 
-1. [ ] Rebuild the User's Guide, so its cover shows X.Y.Z, and
-   commit `src-tauri/help/kansha-guide.pdf` (needs pandoc and
-   typst, so on Kubuntu):
+1. [ ] Rebuild the User's Guide, so it shows X.Y.Z (needs pandoc
+   and typst, so on Kubuntu). It is not committed:
 
    ```sh
    just guide

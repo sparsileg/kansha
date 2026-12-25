@@ -76,7 +76,9 @@ typo is forgiven: reconcile with a letter left out still finds
 reconcile. Quicken's words work too, so
 QuickFill finds memorized payees. **Back**
 returns to the section you came from. **Help > User's Guide (PDF)**
-opens this guide as a PDF, to print or keep.
+opens this guide as a PDF in your web browser, to print or keep. It
+comes from astryx.tools, so it needs the internet, and it is the guide
+for the newest version of Kansha.
 
 New to Kansha? **Help > Take a Tour** points out the main areas in ten
 short steps (see [Getting Started](getting-started.md)).
@@ -121,8 +123,9 @@ for three things only, each one your choice:
 - **A new version**, only when you click **Help > Check for a New
   Version…**. It sends nothing about you or your book.
 
-This guide, and its PDF, are part of Kansha and open without the
-internet.
+This guide is part of Kansha and opens without the internet. Its PDF
+is on the Kansha website: **Help > User's Guide (PDF)** opens it in
+your web browser, and sends nothing about you or your book.
 
 The book is encrypted. Without your passphrase, the file can't be
 read, by anyone.

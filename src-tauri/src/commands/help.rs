@@ -1,6 +1,6 @@
 //! The User's Guide inside the app (UI-048, #84): the guide as JSON,
-//! built by `guide/build-guide.sh` (guide-json.lua) and bundled beside
-//! the PDF. Help text only; nothing here touches a book.
+//! built by `guide/build-guide.sh` (guide-json.lua) and bundled with the
+//! app. Help text only; nothing here touches a book.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;

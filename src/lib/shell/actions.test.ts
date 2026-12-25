@@ -198,9 +198,9 @@ describe("Help > User's Guide (UI-048)", () => {
   });
 
   it("says why the guide did not open", async () => {
-    c.helpOpenGuide.mockImplementation(() => fail("internal", "The User's Guide is not in this build.") as never);
+    c.helpOpenGuide.mockImplementation(() => fail("internal", "no browser opened. It is at https://example.org/guide.pdf") as never);
     await openGuide();
-    expect(statusState.message?.text).toBe("The User's Guide did not open: The User's Guide is not in this build.");
+    expect(statusState.message?.text).toBe("The User's Guide did not open: no browser opened. It is at https://example.org/guide.pdf");
     expect(statusState.message?.kind).toBe("alert");
   });
 });

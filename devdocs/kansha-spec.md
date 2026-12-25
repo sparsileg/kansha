@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.190 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.191 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -2903,8 +2903,10 @@ platform has one.
   Check for a New Version… (UI-077), made only when that is chosen,
   never by itself. Requests go from Rust, never from the webview, and
   carry only the ticker, or the currency and date; the version check
-  carries nothing about the user or the book. No telemetry. The User's
-  Guide PDF is part of the app, not downloaded.
+  carries nothing about the user or the book. No telemetry. Help >
+  User's Guide (PDF) hands a fixed astryx.tools address to the web
+  browser, only when chosen; Kansha itself requests nothing (0.7.191).
+  The in-app guide is part of the app.
 - **SECU-080** [1.0][S] First-run setup, one screen in order: (1)
   create a new database (named, in a folder, UI-080) or restore from a
   backup (BAK-070); (2) choose
@@ -3029,16 +3031,20 @@ platform has one.
   Guide (PDF), then About Kansha (0.7.134, #86). The guide is written in Markdown chapters under
   `guide/chapters/` and built with `just guide` (pandoc and typst)
   into `src-tauri/help/kansha-guide.pdf` and, the same text,
-  `src-tauri/help/kansha-guide.json` (0.7.133, #84); both are bundle
-  resources. Neither is committed (#83): `just build` and
+  `src-tauri/help/kansha-guide.json` (0.7.133, #84). Only the JSON is a
+  bundle resource (0.7.191, #133); the PDF is a file of its own on each
+  release. Neither is committed (#83): `just build` and
   `just build-exe` build them first on Linux, and the release
   workflow builds them in its own job, with pinned and checked pandoc
-  and typst, for every platform's build, which fails if either is
-  missing or empty. A build without them (CI, Windows without the
-  tools) bundles empty stand-ins and says the guide "is not in this
+  and typst, for every platform's build, which fails if the
+  JSON is missing or empty. A build without it (CI, Windows without the
+  tools) bundles an empty stand-in and says the guide "is not in this
   build".
-  - User's Guide (PDF) opens the PDF in the system's PDF viewer. If
-    it cannot open, the status bar says why (UI-045). The PDF ends
+  - User's Guide (PDF) opens
+    `https://astryx.tools/kansha_assets/kansha-guide.pdf`, the guide of
+    the latest published release, in the web browser (0.7.191, #133; was
+    the bundled copy). If no browser opens, the status bar says so and
+    gives the address (UI-045). The PDF ends
     with an index (0.7.122): the terms in `guide/index-terms.txt`,
     Quicken's words among them as "see" entries, each with the pages
     of its first mention in each section; page numbers link to their
@@ -4609,6 +4615,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.191 | 2026-12-25 | UI-048, SECU-070 (#133): Help > User's Guide (PDF) opens the guide at astryx.tools in the web browser, so a correction needs no new install; the PDF is no longer in the installers. The in-app guide stays bundled and works offline. Guide: Introduction. |
 | 0.7.190 | 2026-12-25 | CLI-030: `kansha --version` prints the version number and exits. Guide: Command Line. |
 | 0.7.189 | 2026-12-24 | MIG-207, MIG-200 (#131): checking, savings, and money market OFX/QFX files import as card ones do: money in and out, income categories, check numbers matched and filled in, a transfer in two downloads entered once. MIG-207 (#107): Reconcile after a download starts with an empty date and balance, the download's shown below with Use this balance. New RPT-055 (#130): export all transactions to CSV. New UI-077 (#129): Help > Check for a New Version…; SECU-070 names it. REG-170 (#132): Payee and Category complete in Find/Replace. Migration 0035: `pending_entry.check_num`, `bank_account_id`. API: `check_new_version`, `transactions_export_csv` new; bank preview's `cards` is now `accounts`; `PendingList.income`, `Approved.joined`, `check_num` new. |
 | 0.7.188 | 2026-12-24 | ACCT-010: an existing account can be switched between Checking and Savings; other types stay fixed. UI-076: the tour points at the Accounts bar while the panel is closed, has colors of its own in each theme, and is reworded. UI-075: an account's ☰ menu is a gear that opens Edit account at once. INV-080: its Export CSV… moves to File > Export > Investment Transactions (CSV)…, with a choice of account. §21: the release carries the User's Guide PDF, which the website serves. No schema or API change. |

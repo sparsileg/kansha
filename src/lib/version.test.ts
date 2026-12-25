@@ -16,7 +16,7 @@ describe("version", () => {
     expect({ pkg, tauri, cargo }).toEqual({ pkg, tauri: pkg, cargo: pkg });
   });
 
-  it("is 0.111.0", () => {
-    expect((JSON.parse(PACKAGE) as { version: string }).version).toBe("0.111.0");
+  it("is 0.112.0", () => {
+    expect((JSON.parse(PACKAGE) as { version: string }).version).toBe("0.112.0");
   });
 });

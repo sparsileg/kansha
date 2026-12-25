@@ -93,7 +93,7 @@ typecheck:
     npm run check
 
 # typst is found in ~/.cargo/bin too (cargo install typst-cli)
-# Build the User's Guide the app bundles, PDF and JSON (UI-048; pandoc, typst)
+# Build the User's Guide, the JSON the app bundles and the PDF (UI-048; pandoc, typst)
 [unix]
 guide:
     PATH="$HOME/.cargo/bin:$PATH" guide/build-guide.sh
