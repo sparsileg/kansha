@@ -77,7 +77,8 @@ Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
   Postings sum to zero (`unbalanced_txn` view).
 - `security_id` on investment-account posting = holding at cost basis.
 - Lots immutable; open qty/basis derived from `lot_disposal` +
-  `lot_adjustment`. Account type fixed at creation.
+  `lot_adjustment`. Account type fixed at creation
+  (except Checking ↔ Savings).
 
 ## Models
 

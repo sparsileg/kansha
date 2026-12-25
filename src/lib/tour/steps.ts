@@ -18,6 +18,8 @@ export interface TourStep {
    * `without` replaces the text and the box is centered. */
   ready?: () => boolean;
   without?: string;
+  /** Another thing to point at while `when` holds, with its own text. */
+  instead?: { when: () => boolean; target: string; text: string };
   /** Goes to the screen the step is about. */
   show?: () => void | Promise<void>;
   /** The User's Guide chapter with more, and its name. */
@@ -43,16 +45,21 @@ function showRegister(): void | Promise<void> {
 export const STEPS: TourStep[] = [
   {
     title: "Welcome to Kansha",
-    text: "Kansha keeps track of your money: bank accounts, cards, loans, and investments. Everything is in one encrypted file, your book, which stays on this computer. This tour points out the main areas. It changes nothing in your book.",
+    text: "Kansha keeps track of your money: bank accounts, cards, loans, investments, and budgets. Everything is in one encrypted file, your book, which stays on this computer. This tour points out the main areas. It changes nothing in your book.",
     guide: { section: "introduction", name: "Introduction" },
   },
   {
     title: "The account list",
-    text: "Your accounts and their balances, grouped by type, with your net worth at the bottom. Click an account to open its register.",
+    text: "Your accounts and their balances, grouped by type, with your net worth at the bottom. Click an account to open its register. The Accounts panel is anchored to the side of the window, as here, or collapsed into a menu at the top of that side. The triangle on the Accounts bar opens and closes it. Choose left or right in Edit > Settings.",
     target: "accounts",
     ready: () => settingsState.accountPanelOpen && !listsState.isEmptyBook,
+    instead: {
+      when: () => !settingsState.accountPanelOpen && !listsState.isEmptyBook,
+      target: "accounts-bar",
+      text: "Your accounts are in this menu, collapsed at the top of the side of the window. Click it to see them and their balances. The triangle opens it as a panel anchored to the side. Choose left or right in Edit > Settings.",
+    },
     without:
-      "Once you have accounts, the Accounts panel at the side of the window lists them with their balances. The triangle on the Accounts bar opens and closes it.",
+      "Once you have accounts, the Accounts panel lists them with their balances, grouped by type, with your net worth at the bottom. It is anchored to the side of the window, or collapsed into a menu at the top of that side. The triangle on the Accounts bar opens and closes it. Choose left or right in Edit > Settings.",
     guide: { section: "accounts", name: "Accounts" },
   },
   {
@@ -66,7 +73,7 @@ export const STEPS: TourStep[] = [
   },
   {
     title: "Entering a transaction",
-    text: "New transactions go in the line at the bottom: the date, who it was, the amount, and a category. Enter saves it. Kansha finishes payee and category names as you type.",
+    text: "New transactions go in the line at the bottom: the date, who it was, the amount, and a category. Enter saves it. Kansha autocompletes payee and category names as you type. You can also add a tag or a memo.",
     target: "entry",
     ready: hasEntryForm,
     without: "In a bank or card register, new transactions go in the line at the bottom: the date, who it was, the amount, and a category. Enter saves it.",
@@ -93,7 +100,7 @@ export const STEPS: TourStep[] = [
   },
   {
     title: "Budgets",
-    text: "The Budget menu creates a budget and opens the ones you have. A budget shows what you planned for each category beside what you spent.",
+    text: "The Budget menu creates a budget and opens the ones you have. A budget shows what you planned for each category as well as what you spent.",
     target: "menu-budget",
     guide: { section: "budgets", name: "Budgets" },
   },
@@ -105,7 +112,7 @@ export const STEPS: TourStep[] = [
   },
   {
     title: "Settings",
-    text: "Settings is in the Edit menu. Set the backup folder early, on another disk if you can. The theme and text size are at the right end of the menu bar.",
+    text: "Settings is in the Edit menu. Set the backup folder early, on a separate disk that is copied to the cloud. The theme, font, and text size are at the right end of the menu bar.",
     target: "menu-edit",
     guide: { section: "settings", name: "Settings and Themes" },
   },
@@ -116,6 +123,13 @@ export const STEPS: TourStep[] = [
     guide: { section: "backups", name: "Backups and Restore" },
   },
 ];
+
+/** What a step says and points at, as the screen is now. */
+export function showing(s: TourStep): { text: string; target?: string } {
+  if (s.instead?.when()) return s.instead;
+  if (s.ready?.() ?? true) return s;
+  return { text: s.without ?? s.text };
+}
 
 /** The accounts the tour shows best with, and the types that count. */
 const SUGGESTED: [string, AccountType[]][] = [

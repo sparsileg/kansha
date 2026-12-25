@@ -136,6 +136,16 @@ describe("budget bars (BUD-060)", () => {
   });
 });
 
+describe("the tour's own colors (UI-076)", () => {
+  it.each(Object.keys(THEME_FILES))("%s: text is readable, the outline stands out, and the box is not the page's color", (file) => {
+    const css = noComments(THEME_FILES[file]);
+    const v = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim() ?? "";
+    expect(contrast(v("--tour-fg"), v("--tour-bg"))).toBeGreaterThanOrEqual(4.5);
+    for (const bg of ["--tour-bg", "--bg", "--panel-bg"]) expect(contrast(v("--tour-line"), v(bg))).toBeGreaterThanOrEqual(3);
+    expect([v("--bg"), v("--panel-bg"), v("--popup-bg")]).not.toContain(v("--tour-bg"));
+  });
+});
+
 describe("Matrix theme", () => {
   const css = noComments(THEME_FILES["css/themes/matrix.css"]);
   const value = (name: string) => css.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1].trim() ?? "";

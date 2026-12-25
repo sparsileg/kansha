@@ -161,6 +161,42 @@ fn account_update_audits_before_and_after_and_type_is_fixed() {
 }
 
 #[test]
+fn checking_and_savings_can_be_switched_and_nothing_else() {
+    // ACCT-010: Quicken bank accounts come in as Checking.
+    let mut db = db();
+    let a = write(&mut db, |tx| {
+        accounts::insert(tx, &AccountFields::new("Rainy day", AccountType::Checking))
+    })
+    .unwrap();
+    let mut f = a.fields.clone();
+    f.account_type = AccountType::Savings;
+    let b = write(&mut db, |tx| accounts::update(tx, a.id, &f)).unwrap();
+    assert_eq!(b.fields, f, "only the type changes");
+    let h = audit::history(db.conn(), AuditEntity::Account, a.id.0).unwrap();
+    assert_eq!(h.len(), 2);
+    let json = |s: &Option<String>| s.clone().unwrap();
+    assert!(json(&h[1].before_json).contains(r#""account_type":"checking""#));
+    assert!(json(&h[1].after_json).contains(r#""account_type":"savings""#));
+
+    for t in [
+        AccountType::MoneyMarket,
+        AccountType::Cash,
+        AccountType::OtherLiability,
+    ] {
+        let mut g = f.clone();
+        g.account_type = t;
+        assert!(matches!(
+            write(&mut db, |tx| accounts::update(tx, a.id, &g)),
+            Err(Error::Invalid(_))
+        ));
+    }
+
+    // And back.
+    let c = write(&mut db, |tx| accounts::update(tx, a.id, &a.fields)).unwrap();
+    assert_eq!(c.fields, a.fields);
+}
+
+#[test]
 fn close_and_reopen_account() {
     let mut db = db();
     let a = write(&mut db, |tx| {

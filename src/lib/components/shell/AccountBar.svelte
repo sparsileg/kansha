@@ -47,7 +47,7 @@
 <div class="bar" class:right={settingsState.accountPanelSide === "right"} bind:this={root} {onkeydown} role="group" aria-label="Account list">
   {#if !listsState.isEmptyBook}
   <span class="anchor" class:open>
-    <span class="frame">
+    <span class="frame" data-tour={open ? undefined : "accounts-bar"}>
       <button
         type="button"
         class="pin"

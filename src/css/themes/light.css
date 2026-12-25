@@ -115,6 +115,11 @@
     --popup-border: rgba(128, 128, 128, 0.6);
     --backdrop:     rgba(0, 0, 0, 0.45);
 
+    /* ── The tour's box and outline (UI-076) ─────────────────────────── */
+    --tour-bg:      #fff6cc;
+    --tour-fg:      #111111;
+    --tour-line:    #b84a00;
+
     /* ── Shadows ────────────────────────────────────────────────────── */
     --shadow-popup: 0 3px 10px rgba(0, 0, 0, 0.35);
 }

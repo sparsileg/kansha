@@ -10,11 +10,14 @@ const brokerage = {
   other_asset: null, tax_line_out: null, tax_line_in: null,
 };
 
+const { accountUpdate } = vi.hoisted(() => ({ accountUpdate: vi.fn() }));
+
 vi.mock("../api", async (orig) => {
   const real = await orig<typeof import("../api")>();
   return {
     ...real,
     commands: {
+      accountUpdate,
       accountNumberMasked: () => Promise.resolve(""),
       accountDefaults: vi.fn((name: string, t: string) => ok({ ...brokerage, name, account_type: t, investment: t === "checking" ? null : brokerage.investment })),
     },
@@ -48,6 +51,23 @@ describe("AccountModal", () => {
     render(AccountModal, { account: checking });
     await fireEvent.click(screen.getByRole("button", { name: "History…" }));
     expect(dialogState.history).toEqual({ entity: "account", id: 7 });
+  });
+
+  it("an existing account switches between Checking and Savings only (ACCT-010)", async () => {
+    accountUpdate.mockReset().mockReturnValue(Promise.resolve({ status: "error", error: { kind: "invalid", message: "stop here" } }));
+    render(AccountModal, { account: { ...(checking as object), notes: "keep" } as never });
+    const type = screen.getByLabelText(/^Type/) as HTMLSelectElement;
+    expect(type.disabled).toBe(false);
+    expect([...type.options].map((o) => o.value)).toEqual(["checking", "savings"]);
+    await fireEvent.change(type, { target: { value: "savings" } });
+    await fireEvent.submit(type.closest("form")!);
+    await waitFor(() => expect(accountUpdate).toHaveBeenCalled());
+    expect(accountUpdate.mock.calls[0]).toEqual([7, expect.objectContaining({ account_type: "savings", name: "Checking", group: "banking", notes: "keep" })]);
+  });
+
+  it("any other type stays locked", () => {
+    render(AccountModal, { account: { ...(checking as object), account_type: "money_market" } as never });
+    expect((screen.getByLabelText(/^Type/) as HTMLSelectElement).disabled).toBe(true);
   });
 
   it("a new investment account starts with the book's lot method (SET-040)", async () => {

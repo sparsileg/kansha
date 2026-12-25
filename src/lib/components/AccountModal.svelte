@@ -60,6 +60,10 @@
   let busy = $state(false);
 
   const isNew = initial === null;
+  // An existing account's type is fixed, except between these two (ACCT-010).
+  const SWITCHABLE: AccountType[] = ["checking", "savings"];
+  const switchable = initial !== null && SWITCHABLE.includes(initial.account_type);
+  const types = switchable ? TYPES.filter(([v]) => SWITCHABLE.includes(v)) : TYPES;
   const today = $derived(listsState.today);
 
   $effect(() => {
@@ -182,10 +186,15 @@
         Type
         <select
           value={f.account_type}
-          disabled={!isNew}
-          onchange={(e) => pickType(e.currentTarget.value as AccountType)}
+          disabled={!isNew && !switchable}
+          onchange={(e) => {
+            const t = e.currentTarget.value as AccountType;
+            // Everything else about an existing account stays as it is.
+            if (isNew) void pickType(t);
+            else f!.account_type = t;
+          }}
         >
-          {#each TYPES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+          {#each types as [v, label] (v)}<option value={v}>{label}</option>{/each}
         </select>
       </label>
       <label>

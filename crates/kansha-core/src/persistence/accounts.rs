@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use super::Tx;
 use super::audit::{self, AuditAction, AuditEntity};
 use crate::accounts::{
-    Account, AccountFields, AccountId, AccountStatus, GroupOrder, InvestmentSettings,
+    Account, AccountFields, AccountId, AccountStatus, AccountType, GroupOrder, InvestmentSettings,
     OtherAssetSettings,
 };
 use crate::date::Date;
@@ -240,13 +240,20 @@ pub fn list(conn: &Connection) -> Result<Vec<Account>> {
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// Whether an account's type may change from `a` to `b` (ACCT-010): only
+/// between Checking and Savings, which follow the same rules.
+fn type_may_change(a: AccountType, b: AccountType) -> bool {
+    let bank = |t| matches!(t, AccountType::Checking | AccountType::Savings);
+    a == b || (bank(a) && bank(b))
+}
+
 /// Replace an account's editable fields. The account type is fixed at
-/// creation.
+/// creation, except between Checking and Savings.
 pub fn update(tx: &Tx<'_>, id: AccountId, f: &AccountFields) -> Result<Account> {
     validate(f)?;
     let before = get(tx.conn(), id)?;
     validate_links(tx.conn(), f, Some(&before))?;
-    if before.fields.account_type != f.account_type {
+    if !type_may_change(before.fields.account_type, f.account_type) {
         return Err(Error::Invalid(format!(
             "account type cannot change ({} to {})",
             before.fields.account_type, f.account_type
@@ -268,7 +275,7 @@ pub fn update(tx: &Tx<'_>, id: AccountId, f: &AccountFields) -> Result<Account> 
     let inv = f.investment.as_ref();
     let oa = f.other_asset.as_ref();
     tx.conn().execute(
-        "UPDATE account SET name = :name, account_group = :grp, tax_treatment = :tax,
+        "UPDATE account SET name = :name, type = :type, account_group = :grp, tax_treatment = :tax,
              description = :description, institution = :institution, account_number = :number,
              contact_phone = :phone, home_url = :url, notes = :notes, opening_date = :opening,
              show_in_bar = :bar, show_in_list = :list, sort_order = :sort, interest_rate = :rate,
@@ -280,6 +287,7 @@ pub fn update(tx: &Tx<'_>, id: AccountId, f: &AccountFields) -> Result<Account> 
         named_params! {
             ":id": id,
             ":name": f.name.trim(),
+            ":type": f.account_type,
             ":grp": f.group,
             ":tax": f.tax_treatment,
             ":description": f.description,

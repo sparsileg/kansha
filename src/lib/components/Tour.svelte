@@ -9,13 +9,13 @@
   import { listsState } from "../state/lists.svelte";
   import { tourState } from "../state/tour.svelte";
   import { place, type Box } from "../tour/place";
-  import { missingAccounts, STEPS } from "../tour/steps";
+  import { missingAccounts, showing, STEPS } from "../tour/steps";
 
   const step = $derived(tourState.step ?? STEPS[0]);
   const first = $derived(tourState.index === 0);
-  const ready = $derived(step.ready?.() ?? true);
-  const target = $derived(ready ? step.target : undefined);
-  const text = $derived(ready ? step.text : (step.without ?? step.text));
+  const now = $derived(showing(step));
+  const target = $derived(now.target);
+  const text = $derived(now.text);
   const missing = $derived(first ? missingAccounts(listsState.accounts) : []);
 
   let box: HTMLElement | undefined = $state();
@@ -140,12 +140,13 @@
   .tour.plain {
     background: var(--backdrop);
   }
-  /* The outline and the dimming around it both mark the place; color
+  /* The tour has colors of its own, so it stands out from the page. The
+     outline and the dimming around it both mark the place; color
      alone never does. */
   .frame {
     position: absolute;
     box-sizing: border-box;
-    border: 3px solid var(--focus-ring);
+    border: 4px solid var(--tour-line);
     border-radius: 6px;
     box-shadow: 0 0 0 200vmax var(--backdrop);
   }
@@ -156,8 +157,9 @@
     max-height: 94vh;
     overflow-y: auto;
     padding: 1rem;
-    background: var(--popup-bg);
-    border: 1px solid var(--popup-border);
+    background: var(--tour-bg);
+    color: var(--tour-fg);
+    border: 4px solid var(--tour-line);
     border-radius: 6px;
     box-shadow: var(--shadow-popup);
     line-height: 1.5;
