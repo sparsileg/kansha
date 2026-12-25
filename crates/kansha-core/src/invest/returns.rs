@@ -68,7 +68,7 @@ pub fn irr(flows: &[(Date, Money)]) -> Option<Decimal> {
         .iter()
         .filter(|(_, m)| !m.is_zero())
         .map(|(d, m)| {
-            let days = d.naive().signed_duration_since(first.naive()).num_days();
+            let days = d.days_since(first);
             (days, m.to_decimal())
         })
         .collect();

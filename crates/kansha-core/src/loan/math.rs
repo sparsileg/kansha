@@ -194,7 +194,7 @@ pub fn project(p: &Projection<'_>, dates: impl IntoIterator<Item = Date>) -> Res
                 m
             }
         };
-        let days = (date.naive() - previous.naive()).num_days();
+        let days = date.days_since(previous);
         let interest = interest(balance, rate, p.compounding, p.frequency, days)?;
         let owed = balance.checked_add(interest).ok_or_else(overflow)?;
         let due = payment.checked_add(p.extra).ok_or_else(overflow)?;

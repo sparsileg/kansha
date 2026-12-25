@@ -240,10 +240,7 @@ pub(super) fn valuation(
 ) -> Result<Option<(Price, Option<Date>, bool)>> {
     match securities::latest_price(conn, s.id, as_of)? {
         Some(p) => {
-            let age = as_of
-                .naive()
-                .signed_duration_since(p.date.naive())
-                .num_days();
+            let age = as_of.days_since(p.date);
             // A money market fund stays at $1.00: its price is never old.
             let stale = age > stale_days && s.fields.security_type != SecurityType::MoneyMarket;
             Ok(Some((p.price, Some(p.date), stale)))

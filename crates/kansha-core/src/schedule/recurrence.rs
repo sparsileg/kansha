@@ -11,7 +11,6 @@
 //! clamp to the month's last day (REC-040); a yearly Feb 29 becomes Feb 28
 //! in other years.
 
-use chrono::{Datelike, NaiveDate, TimeDelta, Weekday};
 use serde::{Deserialize, Serialize};
 
 use crate::date::Date;
@@ -158,12 +157,13 @@ impl Recurrence {
     /// The date a nominal date is actually due, after the weekend rule
     /// (REC-050). Saturday and Sunday move to Friday or Monday.
     pub fn due_date(&self, nominal: Date) -> Date {
-        let n = nominal.naive();
-        let shift = match (self.weekend_rule, n.weekday()) {
-            (WeekendRule::Previous, Weekday::Sat) => -1,
-            (WeekendRule::Previous, Weekday::Sun) => -2,
-            (WeekendRule::Next, Weekday::Sat) => 2,
-            (WeekendRule::Next, Weekday::Sun) => 1,
+        const SATURDAY: u32 = 6;
+        const SUNDAY: u32 = 7;
+        let shift = match (self.weekend_rule, nominal.weekday()) {
+            (WeekendRule::Previous, SATURDAY) => -1,
+            (WeekendRule::Previous, SUNDAY) => -2,
+            (WeekendRule::Next, SATURDAY) => 2,
+            (WeekendRule::Next, SUNDAY) => 1,
             _ => 0,
         };
         add_days(nominal, shift).unwrap_or(nominal)
@@ -182,9 +182,7 @@ impl Recurrence {
             Frequency::Once => "Only once".into(),
             Frequency::Daily => every("day", "days"),
             Frequency::Weekly => {
-                let day = weekday_name(i64::from(
-                    self.start_date.naive().weekday().number_from_monday(),
-                ));
+                let day = weekday_name(i64::from(self.start_date.weekday()));
                 let base = every("week", "weeks");
                 format!("{base} on {day}")
             }
@@ -239,7 +237,7 @@ impl Recurrence {
         if from <= s || self.frequency == Frequency::Once {
             return 0;
         }
-        let days = (from.naive() - s.naive()).num_days();
+        let days = from.days_since(s);
         let months = i64::from(from.year()) * 12 + i64::from(from.month())
             - (i64::from(s.year()) * 12 + i64::from(s.month()));
         let years = i64::from(from.year()) - i64::from(s.year());
@@ -349,19 +347,13 @@ impl Iterator for Dates {
 
 /// `date` plus `days` (negative goes back); `None` outside the calendar.
 pub fn add_days(date: Date, days: i64) -> Option<Date> {
-    let delta = TimeDelta::try_days(days)?;
-    date.naive().checked_add_signed(delta).map(Date::from_naive)
+    date.add_days(days)
 }
 
 /// The last day of a month.
 fn last_day(year: i32, month: u32) -> Option<u32> {
-    let (y, m) = if month == 12 {
-        (year.checked_add(1)?, 1)
-    } else {
-        (year, month + 1)
-    };
-    let first_of_next = NaiveDate::from_ymd_opt(y, m, 1)?;
-    first_of_next.pred_opt().map(|d| d.day())
+    let first = Date::from_ymd(year, month, 1).ok()?;
+    Some(first.last_of_month().day())
 }
 
 /// `day` of the month, or its last day if the month is shorter (REC-040).
@@ -373,15 +365,11 @@ fn clamped(year: i32, month: u32, day: u32) -> Option<Date> {
 fn nth_weekday(year: i32, month: u32, weekday: u32, n: i64) -> Option<Date> {
     if n == -1 {
         let last = last_day(year, month)?;
-        let last_wd = NaiveDate::from_ymd_opt(year, month, last)?
-            .weekday()
-            .number_from_monday();
+        let last_wd = Date::from_ymd(year, month, last).ok()?.weekday();
         let back = (last_wd + 7 - weekday) % 7;
         return Date::from_ymd(year, month, last - back).ok();
     }
-    let first_wd = NaiveDate::from_ymd_opt(year, month, 1)?
-        .weekday()
-        .number_from_monday();
+    let first_wd = Date::from_ymd(year, month, 1).ok()?.weekday();
     let first = 1 + (weekday + 7 - first_wd) % 7;
     let day = first + 7 * u32::try_from(n.checked_sub(1)?).ok()?;
     Date::from_ymd(year, month, day).ok()
@@ -742,10 +730,12 @@ mod tests {
 
     #[test]
     fn dates_end_at_the_calendars_limit() {
-        // chrono's calendar ends in 262142: one date, then none.
-        let start = Date::from_ymd(262_142, 6, 1).unwrap();
+        // The calendar ends with 9999: one date, then none.
+        let start = d("9999-06-01");
         let y = Recurrence::new(Frequency::Yearly, start);
         assert_eq!(y.dates_from(start).count(), 1);
+        let m = Recurrence::new(Frequency::MonthlyLastDay, start);
+        assert_eq!(m.dates_from(start).last(), Some(d("9999-12-31")));
     }
 
     #[test]

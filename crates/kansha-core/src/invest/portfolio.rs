@@ -195,10 +195,10 @@ fn day_change(
     let Some(today) = securities::find_price(conn, security, as_of)? else {
         return Ok(None);
     };
-    let Some(day_before) = as_of.naive().pred_opt() else {
+    let Some(day_before) = as_of.add_days(-1) else {
         return Ok(None);
     };
-    let Some(prev) = securities::latest_price(conn, security, Date::from_naive(day_before))? else {
+    let Some(prev) = securities::latest_price(conn, security, day_before)? else {
         return Ok(None);
     };
     let delta = today

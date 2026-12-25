@@ -6,45 +6,105 @@
 use std::fmt;
 use std::str::FromStr;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeDelta, Timelike};
+use jiff::civil::DateTime;
+use jiff::tz::Offset;
+use jiff::{SignedDuration, Span, ZonedDateTime};
 
 use crate::error::{Error, Result};
 
-/// A calendar date. Text form is ISO `YYYY-MM-DD`, exactly 10 characters.
+/// The calendar's years: those the text form can write.
+const YEARS: std::ops::RangeInclusive<i16> = 0..=9999;
+
+/// A calendar date. Text form is ISO `YYYY-MM-DD`, exactly 10 characters,
+/// so the calendar ends on 9999-12-31.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Date(NaiveDate);
+pub struct Date(jiff::civil::Date);
 
 impl Date {
     pub fn from_ymd(year: i32, month: u32, day: u32) -> Result<Date> {
-        NaiveDate::from_ymd_opt(year, month, day)
-            .map(Date)
-            .ok_or_else(|| Error::Parse {
-                kind: "date",
-                input: format!("{year:04}-{month:02}-{day:02}"),
-                reason: "no such calendar date".into(),
-            })
+        let date = || {
+            jiff::civil::Date::new(
+                i16::try_from(year).ok()?,
+                i8::try_from(month).ok()?,
+                i8::try_from(day).ok()?,
+            )
+            .ok()
+        };
+        date().and_then(Date::in_range).ok_or_else(|| Error::Parse {
+            kind: "date",
+            input: format!("{year:04}-{month:02}-{day:02}"),
+            reason: "no such calendar date".into(),
+        })
     }
 
     pub fn year(self) -> i32 {
-        self.0.year()
+        i32::from(self.0.year())
     }
 
     pub fn month(self) -> u32 {
-        self.0.month()
+        u32::from(self.0.month().unsigned_abs())
     }
 
     pub fn day(self) -> u32 {
-        self.0.day()
+        u32::from(self.0.day().unsigned_abs())
     }
 
-    /// Underlying chrono date, for engine-internal calendar math.
-    pub fn naive(self) -> NaiveDate {
-        self.0
+    /// Monday 1 to Sunday 7.
+    pub fn weekday(self) -> u32 {
+        u32::from(self.0.weekday().to_monday_one_offset().unsigned_abs())
     }
 
-    pub fn from_naive(date: NaiveDate) -> Date {
-        Date(date)
+    /// 1 January is 1.
+    pub fn day_of_year(self) -> u32 {
+        u32::from(self.0.day_of_year().unsigned_abs())
     }
+
+    /// The last day of this date's month.
+    pub fn last_of_month(self) -> Date {
+        Date(self.0.last_of_month())
+    }
+
+    /// `days` later (negative: earlier); `None` outside the calendar.
+    pub fn add_days(self, days: i64) -> Option<Date> {
+        self.add(Span::new().try_days(days).ok()?)
+    }
+
+    /// The same day `months` later (negative: earlier), or that month's
+    /// last day if it is shorter; `None` outside the calendar.
+    pub fn add_months(self, months: i64) -> Option<Date> {
+        self.add(Span::new().try_months(months).ok()?)
+    }
+
+    /// Days from `earlier` to `self` (negative when `self` is the
+    /// earlier one).
+    pub fn days_since(self, earlier: Date) -> i64 {
+        self.0.duration_since(earlier.0).as_secs() / 86_400
+    }
+
+    fn add(self, span: Span) -> Option<Date> {
+        self.0.checked_add(span).ok().and_then(Date::in_range)
+    }
+
+    fn in_range(date: jiff::civil::Date) -> Option<Date> {
+        YEARS.contains(&date.year()).then_some(Date(date))
+    }
+}
+
+/// The number that `b`'s digits write; `None` if any isn't a digit.
+fn digits(b: &[u8]) -> Option<u32> {
+    b.iter().try_fold(0u32, |n, c| {
+        let d = c.is_ascii_digit().then(|| u32::from(c - b'0'))?;
+        n.checked_mul(10)?.checked_add(d)
+    })
+}
+
+/// Year, month and day from exactly `YYYY-MM-DD`.
+fn ymd(b: &[u8]) -> Option<(i32, u32, u32)> {
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return None;
+    }
+    let year = i32::try_from(digits(&b[..4])?).ok()?;
+    Some((year, digits(&b[5..7])?, digits(&b[8..])?))
 }
 
 impl FromStr for Date {
@@ -56,52 +116,50 @@ impl FromStr for Date {
             input: s.to_string(),
             reason: reason.into(),
         };
-        let b = s.as_bytes();
-        let shape_ok = b.len() == 10
-            && b[4] == b'-'
-            && b[7] == b'-'
-            && b.iter()
-                .enumerate()
-                .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
-        if !shape_ok {
-            return Err(err("expected YYYY-MM-DD"));
-        }
-        NaiveDate::parse_from_str(s, "%Y-%m-%d")
-            .map(Date)
-            .map_err(|_| err("no such calendar date"))
+        let (y, m, d) = ymd(s.as_bytes()).ok_or_else(|| err("expected YYYY-MM-DD"))?;
+        Date::from_ymd(y, m, d).map_err(|_| err("no such calendar date"))
     }
 }
 
 impl fmt::Display for Date {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0.format("%Y-%m-%d"))
+        write!(
+            f,
+            "{:04}-{:02}-{:02}",
+            self.year(),
+            self.month(),
+            self.day()
+        )
     }
 }
 
 /// A UTC instant to the second, for record-keeping (audit log, created_at).
 /// Never used for financial dates. Text form is `YYYY-MM-DDTHH:MM:SSZ`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Timestamp(NaiveDateTime);
-
-const TIMESTAMP_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
+pub struct Timestamp(DateTime);
 
 impl Timestamp {
     /// Midnight UTC at the start of `date`.
     pub fn start_of(date: Date) -> Timestamp {
-        Timestamp(date.0.and_time(NaiveTime::MIN))
+        Timestamp(date.0.at(0, 0, 0, 0))
     }
 
     /// Whole seconds from `earlier` to `self` (negative when `self` is
     /// the earlier one).
     pub fn seconds_since(self, earlier: Timestamp) -> i64 {
-        self.0.signed_duration_since(earlier.0).num_seconds()
+        self.0.duration_since(earlier.0).as_secs()
     }
 
     /// The local clock time of this instant, `offset` seconds east of
     /// UTC: "2:32 PM". For display only.
     pub fn time_of_day(self, offset: i32) -> String {
-        let local = self.0 + TimeDelta::seconds(i64::from(offset));
-        local.format("%-I:%M %p").to_string()
+        let local = self
+            .0
+            .saturating_add(SignedDuration::from_secs(i64::from(offset)));
+        let (hour, minute) = (local.hour(), local.minute());
+        let half = if hour < 12 { "AM" } else { "PM" };
+        let hour = if hour % 12 == 0 { 12 } else { hour % 12 };
+        format!("{hour}:{minute:02} {half}")
     }
 
     pub fn from_ymd_hms(
@@ -112,14 +170,21 @@ impl Timestamp {
         m: u32,
         s: u32,
     ) -> Result<Timestamp> {
-        NaiveDate::from_ymd_opt(year, month, day)
-            .and_then(|d| d.and_hms_opt(h, m, s))
-            .map(Timestamp)
-            .ok_or_else(|| Error::Parse {
-                kind: "timestamp",
-                input: format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z"),
-                reason: "no such instant".into(),
-            })
+        let instant = || {
+            let date = Date::from_ymd(year, month, day).ok()?;
+            let time = jiff::civil::Time::new(
+                i8::try_from(h).ok()?,
+                i8::try_from(m).ok()?,
+                i8::try_from(s).ok()?,
+                0,
+            );
+            Some(Timestamp(date.0.to_datetime(time.ok()?)))
+        };
+        instant().ok_or_else(|| Error::Parse {
+            kind: "timestamp",
+            input: format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z"),
+            reason: "no such instant".into(),
+        })
     }
 }
 
@@ -127,12 +192,21 @@ impl FromStr for Timestamp {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        let parsed = NaiveDateTime::parse_from_str(s, TIMESTAMP_FORMAT)
-            .ok()
-            .map(Timestamp)
-            // Round-trip check rejects non-canonical forms (e.g. `2026-9-1T…`).
-            .filter(|t| t.to_string() == s);
-        parsed.ok_or_else(|| Error::Parse {
+        let parse = || {
+            let b = s.as_bytes();
+            let marks = [(10, b'T'), (13, b':'), (16, b':'), (19, b'Z')];
+            if b.len() != 20 || marks.iter().any(|&(i, c)| b[i] != c) {
+                return None;
+            }
+            let (year, month, day) = ymd(&b[..10])?;
+            let (h, m, sec) = (
+                digits(&b[11..13])?,
+                digits(&b[14..16])?,
+                digits(&b[17..19])?,
+            );
+            Timestamp::from_ymd_hms(year, month, day, h, m, sec).ok()
+        };
+        parse().ok_or_else(|| Error::Parse {
             kind: "timestamp",
             input: s.to_string(),
             reason: "expected YYYY-MM-DDTHH:MM:SSZ".into(),
@@ -142,7 +216,8 @@ impl FromStr for Timestamp {
 
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.0.format(TIMESTAMP_FORMAT))
+        let (h, m, s) = (self.0.hour(), self.0.minute(), self.0.second());
+        write!(f, "{}T{h:02}:{m:02}:{s:02}Z", Date(self.0.date()))
     }
 }
 
@@ -220,17 +295,17 @@ impl Clock for SystemClock {
         {
             return day;
         }
-        Date(chrono::Local::now().date_naive())
+        Date(ZonedDateTime::now().date())
     }
 
     fn now(&self) -> Timestamp {
         // Truncated to whole seconds to match the stored text form.
-        let now = chrono::Utc::now().naive_utc();
-        Timestamp(now.with_nanosecond(0).unwrap_or(now))
+        let now = Offset::UTC.to_datetime(jiff::Timestamp::now());
+        Timestamp(now.date().at(now.hour(), now.minute(), now.second(), 0))
     }
 
     fn utc_offset(&self) -> i32 {
-        chrono::Local::now().offset().fix().local_minus_utc()
+        ZonedDateTime::now().offset().seconds()
     }
 }
 
@@ -278,6 +353,126 @@ mod tests {
             assert!(bad.parse::<Date>().is_err(), "accepted {bad:?}");
         }
         assert!(Date::from_ymd(2026, 2, 30).is_err());
+    }
+
+    fn d(s: &str) -> Date {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn months_clamp_to_the_months_last_day() {
+        let add = |s: &str, n| d(s).add_months(n).unwrap().to_string();
+        assert_eq!(add("2026-01-31", 1), "2026-02-28");
+        assert_eq!(add("2024-01-31", 1), "2024-02-29");
+        assert_eq!(add("2026-03-31", -1), "2026-02-28");
+        assert_eq!(add("2026-05-31", 1), "2026-06-30");
+        assert_eq!(add("2026-02-28", 1), "2026-03-28");
+        assert_eq!(add("2024-02-29", 12), "2025-02-28");
+        assert_eq!(add("2024-02-29", 48), "2028-02-29");
+        assert_eq!(add("2024-02-29", -12), "2023-02-28");
+        assert_eq!(add("2026-12-15", 1), "2027-01-15");
+        assert_eq!(add("2026-01-15", -1), "2025-12-15");
+        assert_eq!(add("2026-07-04", 0), "2026-07-04");
+        assert_eq!(add("2026-08-31", -120), "2016-08-31");
+    }
+
+    #[test]
+    fn leap_years_follow_the_century_rule() {
+        for (year, leap) in [
+            (1900, false),
+            (2000, true),
+            (2024, true),
+            (2026, false),
+            (2100, false),
+        ] {
+            assert_eq!(Date::from_ymd(year, 2, 29).is_ok(), leap, "{year}");
+            let end = Date::from_ymd(year, 2, 1).unwrap().last_of_month();
+            assert_eq!(end.day(), if leap { 29 } else { 28 }, "{year}");
+            let last = Date::from_ymd(year, 12, 31).unwrap();
+            assert_eq!(last.day_of_year(), if leap { 366 } else { 365 }, "{year}");
+        }
+        assert_eq!(d("2026-01-01").day_of_year(), 1);
+        assert_eq!(d("2026-04-30").last_of_month(), d("2026-04-30"));
+        assert_eq!(d("2026-12-02").last_of_month(), d("2026-12-31"));
+    }
+
+    #[test]
+    fn days_count_across_months_and_years() {
+        assert_eq!(d("2026-02-28").add_days(1), Some(d("2026-03-01")));
+        assert_eq!(d("2024-03-01").add_days(-1), Some(d("2024-02-29")));
+        assert_eq!(d("2025-12-31").add_days(1), Some(d("2026-01-01")));
+        assert_eq!(d("2026-01-01").add_days(0), Some(d("2026-01-01")));
+        assert_eq!(d("2027-01-01").days_since(d("2026-01-01")), 365);
+        assert_eq!(d("2024-02-28").days_since(d("2024-03-01")), -2);
+        assert_eq!(d("2026-06-30").days_since(d("2026-06-30")), 0);
+        // The Unix epoch, which online prices count from.
+        assert_eq!(d("2026-12-25").days_since(d("1970-01-01")), 20_812);
+        assert_eq!(d("1970-01-01").add_days(20_812), Some(d("2026-12-25")));
+    }
+
+    #[test]
+    fn weekdays_run_monday_1_to_sunday_7() {
+        assert_eq!(d("2026-12-21").weekday(), 1);
+        assert_eq!(d("2026-12-25").weekday(), 5);
+        assert_eq!(d("2026-12-27").weekday(), 7);
+        assert_eq!(d("2000-02-29").weekday(), 2);
+        assert_eq!(d("1970-01-01").weekday(), 4);
+    }
+
+    #[test]
+    fn the_calendar_ends_with_9999() {
+        let last = d("9999-12-31");
+        assert_eq!(last.weekday(), 5);
+        assert_eq!(last.last_of_month(), last);
+        assert_eq!(last.add_days(1), None);
+        assert_eq!(last.add_months(1), None);
+        assert_eq!(last.add_months(-1), Some(d("9999-11-30")));
+        assert!(Date::from_ymd(10_000, 1, 1).is_err());
+        let first = d("0000-01-01");
+        assert_eq!(first.add_days(-1), None);
+        assert_eq!(first.add_months(-1), None);
+        assert!(Date::from_ymd(-1, 12, 31).is_err());
+        assert_eq!(last.days_since(first), 3_652_424);
+        assert_eq!(first.add_days(3_652_424), Some(last));
+        for n in [i64::MAX, i64::MIN, 1 << 40, -(1 << 40)] {
+            assert_eq!(d("2026-01-01").add_days(n), None, "{n}");
+            assert_eq!(d("2026-01-01").add_months(n), None, "{n}");
+        }
+    }
+
+    #[test]
+    fn seconds_count_across_days() {
+        let t = |s: &str| s.parse::<Timestamp>().unwrap();
+        let start = Timestamp::start_of(d("2026-03-01"));
+        assert_eq!(start.to_string(), "2026-03-01T00:00:00Z");
+        assert_eq!(start.seconds_since(t("2026-02-28T23:59:58Z")), 2);
+        assert_eq!(t("2026-02-28T00:00:00Z").seconds_since(start), -86_400);
+        assert_eq!(
+            Timestamp::start_of(d("2026-12-25"))
+                .seconds_since(Timestamp::start_of(d("1970-01-01"))),
+            20_812 * 86_400
+        );
+        assert!(Timestamp::from_ymd_hms(2026, 2, 29, 0, 0, 0).is_err());
+        assert!(Timestamp::from_ymd_hms(2026, 2, 28, 24, 0, 0).is_err());
+    }
+
+    /// The local date is the UTC instant moved by the offset, whatever
+    /// zone the machine is in.
+    #[test]
+    fn system_clock_date_and_offset_agree() {
+        let clock = SystemClock;
+        let at = |clock: &SystemClock| {
+            let secs = clock
+                .now()
+                .seconds_since(Timestamp::start_of(d("1970-01-01")));
+            let local = secs + i64::from(clock.utc_offset());
+            d("1970-01-01").add_days(local.div_euclid(86_400)).unwrap()
+        };
+        assert!(clock.utc_offset().abs() <= 14 * 3600);
+        // Midnight can pass between two readings.
+        let before = at(&clock);
+        let today = clock.today();
+        assert!(before == today || at(&clock) == today);
     }
 
     #[test]

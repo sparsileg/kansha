@@ -9,7 +9,7 @@ rust-version = "1.94"
 license = "MIT"
 
 [workspace.dependencies]
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+jiff = "1.1"
 proptest = "1"
 # Tax packs (TAX-160): verify the signature on an installed pack. Only
 # verification is used; the signing key never enters the repository.

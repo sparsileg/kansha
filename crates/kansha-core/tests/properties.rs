@@ -146,7 +146,7 @@ impl World {
     fn build(&self, spec: &EntrySpec) -> (Entry, BTreeMap<AccountId, i64>) {
         let main = self.accounts[spec.account];
         let start: Date = "2026-01-01".parse().unwrap();
-        let date = Date::from_naive(start.naive() + chrono::Days::new(spec.day as u64));
+        let date = start.add_days(spec.day).unwrap();
         let mut postings: BTreeMap<AccountId, i64> = BTreeMap::new();
         let mut lines = Vec::new();
         let mut total = 0;
@@ -889,7 +889,7 @@ proptest! {
                 .price(world.securities[0], d, kansha_core::Price::from_raw(*raw))
                 .unwrap();
         }
-        let span = (world.day.naive() - start.naive()).num_days() + 2;
+        let span = world.day.days_since(start) + 2;
         // Every day, newest first, so the order given is kept.
         let dates: Vec<Date> = (0..=span)
             .rev()

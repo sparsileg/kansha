@@ -3,8 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::Days;
-
 use super::period::{self, GraphAt, GraphPeriod};
 use super::{Budget, BudgetCell, BudgetChoice, BudgetChoices, BudgetId, BudgetSource, CopyScope};
 use crate::categories::{CategoryId, CategoryKind, SystemCategory};
@@ -35,14 +33,10 @@ fn average(total: Money, months: usize) -> Result<Money> {
 /// month still to come has no spending to average.
 fn average_window(year: i32, month: u32, today: Date) -> Result<(Date, Date)> {
     let (y, m) = (year, month).min((today.year(), today.month()));
-    let first = Date::from_ymd(y, m, 1)?.naive();
-    let to = first
-        .checked_sub_days(Days::new(1))
-        .map(Date::from_naive)
-        .ok_or(Error::Overflow("budget dates"))?;
+    let first = Date::from_ymd(y, m, 1)?;
+    let to = first.add_days(-1).ok_or(Error::Overflow("budget dates"))?;
     let from = first
-        .checked_sub_months(chrono::Months::new(12))
-        .map(Date::from_naive)
+        .add_months(-12)
         .ok_or(Error::Overflow("budget dates"))?;
     Ok((from, to))
 }

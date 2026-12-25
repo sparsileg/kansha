@@ -2,9 +2,9 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.193 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.194 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
-| **Last updated**     | 2026-12-24                                                                                                                                                       |
+| **Last updated**     | 2026-12-25                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
 | **Status**           | Draft. Every [1.0] area is built and in daily use on Stan's book since 2026-10-01; §23 lists what is not built. 0.90.0 is the release preview before 1.0.0 (§21) |
 
@@ -3781,9 +3781,9 @@ and generates a matching
 
 - Decimal math: `rust_decimal`. Errors: `thiserror`. Serialization:
   `serde`.
-- Dates: `time` or `chrono` date-only types in Rust; ISO `YYYY-MM-DD`
-  strings in TypeScript. The JavaScript `Date` object is not used for
-  financial dates.
+- Dates: `jiff` date-only types in Rust, used only in `date.rs`; ISO
+  `YYYY-MM-DD` strings in TypeScript. The JavaScript `Date` object is not
+  used for financial dates.
 - Charts: hand-drawn SVG, no library (D-140, decided Phase 7).
 - PDF export: the webview prints the page; no PDF crate. On Linux,
   WebKitGTK's print operation with the page setup set in code
@@ -3826,10 +3826,9 @@ which `tauri-plugin-dialog` 2.9 needs.
 | `jsdom` 29 (tests only) | 31.3.0 | 30 and later need Node 22.22.2 |
 | X25519 keys in `age` 0.13 | | Kept, though `age` marks them deprecated: the key file and every backup made so far use them |
 
-`cargo audit` finds no vulnerability. It reports six crates as no
-longer maintained, with no fixed version: `chrono` (used directly, for
-dates), and `basic-toml`, `paste`, `zbus_names`, `zvariant` and
-`zvariant_derive` (used by other crates).
+`cargo audit` finds no vulnerability. It reports five crates as no
+longer maintained, with no fixed version, all used by other crates:
+`basic-toml`, `paste`, `zbus_names`, `zvariant` and `zvariant_derive`.
 
 ### 17. Architecture
 
@@ -4621,6 +4620,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.194 | 2026-12-25 | §16 R4, §16.4 (#134): dates use `jiff`; `chrono`, no longer maintained, is gone. All date math is in `date.rs`. The calendar now ends on 9999-12-31, the last date the text form can write. No schema or API change. |
 | 0.7.193 | 2026-12-25 | §21: a release can run in a Claude cloud session (`/release`, `scripts/cloud-setup.sh`), which cannot push tags: a commit on `main` marked `[release]` starts `release.yml`, and GitHub makes the tag last. The complete suite still passes first, and `just perf` runs again on Stan's computer before publishing. |
 | 0.7.192 | 2026-12-25 | RPT-055: in the full export, shares leaving an account are negative, All dates has transactions dated ahead, and a conversion in kind entered by its value shows its price. INV-080: shares leaving the account are negative there too. UI-015, CLI-010, CLI-080, CLI-090: File > Export > Names for Phones… and its command removed until there is a phone app (#60 holds the details); the names copy beside the book stays. Guide: Backups, Investments, Command Line, Entry File Format. |
 | 0.7.191 | 2026-12-25 | UI-048, SECU-070 (#133): Help > User's Guide (PDF) opens the guide at astryx.tools in the web browser, so a correction needs no new install; the PDF is no longer in the installers. The in-app guide stays bundled and works offline. Guide: Introduction. |

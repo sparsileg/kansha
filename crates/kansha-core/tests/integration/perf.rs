@@ -481,7 +481,6 @@ fn trading_account(
     clock: &FixedClock,
     today: kansha_core::Date,
 ) -> (AccountId, usize) {
-    use chrono::Days;
     use kansha_core::accounts::{AccountFields, AccountType};
     use kansha_core::invest::{self, InvAction, InvInput};
     use kansha_core::ledger::Target;
@@ -499,8 +498,8 @@ fn trading_account(
             kansha_core::categories::SystemCategory::OpeningBalance,
         )?
         .id;
-        let start = today.naive() - Days::new(2 * 1200);
-        let day = |n: u64| kansha_core::Date::from_naive(start + Days::new(2 * n));
+        let start = today.add_days(-2 * 1200).unwrap();
+        let day = |n: i64| start.add_days(2 * n).unwrap();
         let mut rows = 0;
         let mut post = |i: &InvInput| -> kansha_core::Result<()> {
             invest::create(tx, i)?;
@@ -513,7 +512,7 @@ fn trading_account(
         post(&cash)?;
         for n in 1..1200 {
             let on = day(n);
-            let price = Price::from_raw(200_000_000 + (n as i64 % 50) * 1_000_000);
+            let price = Price::from_raw(200_000_000 + (n % 50) * 1_000_000);
             let input = |action| {
                 let mut i = InvInput::new(account, action, on);
                 i.security = Some(vti);

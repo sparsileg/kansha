@@ -1,6 +1,5 @@
 //! Date range presets (RPT-040) and report periods.
 
-use chrono::{Datelike, Duration, Months, NaiveDate};
 use rusqlite::Connection;
 
 use super::{CompareTo, DatePreset, DateRange, Interval, PeriodChoice, ResolvedRange};
@@ -14,29 +13,19 @@ fn ymd(y: i32, m: u32, d: u32) -> Result<Date> {
 }
 
 fn add_days(d: Date, n: i64) -> Result<Date> {
-    d.naive()
-        .checked_add_signed(Duration::days(n))
-        .map(Date::from_naive)
-        .ok_or(Error::Overflow("date"))
+    d.add_days(n).ok_or(Error::Overflow("date"))
 }
 
-fn add_months(d: NaiveDate, n: u32) -> Result<NaiveDate> {
-    d.checked_add_months(Months::new(n))
-        .ok_or(Error::Overflow("date"))
-}
-
-fn sub_months(d: NaiveDate, n: u32) -> Result<NaiveDate> {
-    d.checked_sub_months(Months::new(n))
-        .ok_or(Error::Overflow("date"))
+fn sub_months(d: Date, n: u32) -> Result<Date> {
+    d.add_months(-i64::from(n)).ok_or(Error::Overflow("date"))
 }
 
 /// Last day of the month `months` after `d`'s month (0 = its own).
 pub(super) fn month_end(d: Date, months: u32) -> Result<Date> {
-    let first = ymd(d.year(), d.month(), 1)?.naive();
-    let next = add_months(first, months + 1)?;
-    Ok(Date::from_naive(
-        next.pred_opt().ok_or(Error::Overflow("date"))?,
-    ))
+    let month = d
+        .add_months(i64::from(months))
+        .ok_or(Error::Overflow("date"))?;
+    Ok(month.last_of_month())
 }
 
 fn quarter_start(d: Date) -> Result<Date> {
@@ -45,10 +34,9 @@ fn quarter_start(d: Date) -> Result<Date> {
 
 /// The first day of the week holding `d`.
 fn week_start(d: Date, first: WeekStart) -> Result<Date> {
-    let wd = d.naive().weekday();
     let back = match first {
-        WeekStart::Sunday => wd.num_days_from_sunday(),
-        WeekStart::Monday => wd.num_days_from_monday(),
+        WeekStart::Sunday => d.weekday() % 7,
+        WeekStart::Monday => d.weekday() - 1,
     };
     add_days(d, -i64::from(back))
 }
@@ -59,14 +47,14 @@ fn week_start(d: Date, first: WeekStart) -> Result<Date> {
 pub fn compare_window(to: Date, compare: CompareTo) -> Result<(Date, Date)> {
     use CompareTo as C;
     let n = compare.count();
-    let after = add_days(to, 1)?.naive();
+    let after = add_days(to, 1)?;
     let from = match compare {
         C::Weeks4 | C::Weeks8 | C::Weeks12 => return Ok((add_days(to, 1 - 7 * i64::from(n))?, to)),
         C::Months3 | C::Months6 | C::Months12 => sub_months(after, n)?,
         C::Quarters4 | C::Quarters8 | C::Quarters12 => sub_months(after, 3 * n)?,
         C::Years1 | C::Years3 | C::Years5 => sub_months(after, 12 * n)?,
     };
-    Ok((Date::from_naive(from), to))
+    Ok((from, to))
 }
 
 /// The periods a comparison report averages for Custom dates
@@ -82,15 +70,15 @@ pub fn compare_before(today: Date, compare: CompareTo, first: WeekStart) -> Resu
         }
         C::Months3 | C::Months6 | C::Months12 => {
             let start = ymd(today.year(), today.month(), 1)?;
-            (start, Date::from_naive(sub_months(start.naive(), n)?))
+            (start, sub_months(start, n)?)
         }
         C::Quarters4 | C::Quarters8 | C::Quarters12 => {
             let start = quarter_start(today)?;
-            (start, Date::from_naive(sub_months(start.naive(), 3 * n)?))
+            (start, sub_months(start, 3 * n)?)
         }
         C::Years1 | C::Years3 | C::Years5 => {
             let start = ymd(today.year(), 1, 1)?;
-            (start, Date::from_naive(sub_months(start.naive(), 12 * n)?))
+            (start, sub_months(start, 12 * n)?)
         }
     };
     Ok((from, add_days(start, -1)?))
@@ -116,7 +104,7 @@ pub fn resolve(conn: &Connection, range: &DateRange, today: Date) -> Result<Reso
         P::YearToDate => (Some(year_start), today),
         P::ThisMonth => (Some(month_start), month_end(today, 0)?),
         P::LastMonth => {
-            let start = Date::from_naive(sub_months(month_start.naive(), 1)?);
+            let start = sub_months(month_start, 1)?;
             (Some(start), month_end(start, 0)?)
         }
         P::ThisQuarter => {
@@ -124,7 +112,7 @@ pub fn resolve(conn: &Connection, range: &DateRange, today: Date) -> Result<Reso
             (Some(start), month_end(start, 2)?)
         }
         P::LastQuarter => {
-            let start = Date::from_naive(sub_months(quarter_start(today)?.naive(), 3)?);
+            let start = sub_months(quarter_start(today)?, 3)?;
             (Some(start), month_end(start, 2)?)
         }
         P::ThisYear => (Some(year_start), ymd(today.year(), 12, 31)?),
@@ -143,7 +131,7 @@ pub fn resolve(conn: &Connection, range: &DateRange, today: Date) -> Result<Reso
         }
         P::Last30Days => (Some(add_days(today, -29)?), today),
         P::Last12Months => {
-            let start = Date::from_naive(sub_months(add_days(today, 1)?.naive(), 12)?);
+            let start = sub_months(add_days(today, 1)?, 12)?;
             (Some(start), today)
         }
         P::Custom => {
@@ -210,7 +198,7 @@ pub fn period_choices(range: &DateRange, today: Date) -> Result<Vec<PeriodChoice
     let (current, _) = period_of(range.preset, today)?;
     let mut out = Vec::new();
     for i in 0..count {
-        let d = Date::from_naive(sub_months(current.naive(), i * step)?);
+        let d = sub_months(current, i * step)?;
         out.push(choice(d)?);
     }
     if let Some(f) = range.from {
@@ -232,8 +220,8 @@ pub fn periods(from: Date, to: Date, interval: Interval) -> Result<Vec<(Date, Da
     while start <= to {
         let natural_end = match interval {
             Interval::None => to,
-            Interval::Week => add_days(start, 6)?,
-            Interval::TwoWeeks => add_days(start, 13)?,
+            Interval::Week => start.add_days(6).unwrap_or(to),
+            Interval::TwoWeeks => start.add_days(13).unwrap_or(to),
             Interval::HalfMonth => {
                 if start.day() <= 15 {
                     ymd(start.year(), start.month(), 15)?
@@ -251,7 +239,9 @@ pub fn periods(from: Date, to: Date, interval: Interval) -> Result<Vec<(Date, Da
         };
         let end = natural_end.min(to);
         out.push((start, end));
-        start = add_days(end, 1)?;
+        // No day follows the calendar's last.
+        let Some(next) = end.add_days(1) else { break };
+        start = next;
     }
     Ok(out)
 }
@@ -298,6 +288,26 @@ mod tests {
             preset,
             from: None,
             to: None,
+        }
+    }
+
+    /// A range can end on the calendar's last day.
+    #[test]
+    fn periods_reach_the_calendars_end() {
+        let (from, to) = (d("9999-11-29"), d("9999-12-31"));
+        for (interval, count) in [
+            (Interval::None, 1),
+            (Interval::Week, 5),
+            (Interval::TwoWeeks, 3),
+            (Interval::HalfMonth, 3),
+            (Interval::Month, 2),
+            (Interval::Quarter, 1),
+            (Interval::HalfYear, 1),
+            (Interval::Year, 1),
+        ] {
+            let p = periods(from, to, interval).unwrap();
+            assert_eq!(p.len(), count, "{interval:?}");
+            assert_eq!(p.last().unwrap().1, to, "{interval:?}");
         }
     }
 

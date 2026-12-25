@@ -111,19 +111,10 @@ pub fn span_dates(
     from: Option<Date>,
     to: Option<Date>,
 ) -> Result<(Date, Date)> {
-    let back = |months: u32| -> Result<Date> {
-        today
-            .naive()
-            .checked_sub_months(chrono::Months::new(months))
-            .map(Date::from_naive)
-            .ok_or(Error::Overflow("date"))
-    };
+    let back =
+        |months: i64| -> Result<Date> { today.add_months(-months).ok_or(Error::Overflow("date")) };
     let from = match span {
-        ChartSpan::Week => today
-            .naive()
-            .checked_sub_signed(chrono::TimeDelta::days(7))
-            .map(Date::from_naive)
-            .ok_or(Error::Overflow("date"))?,
+        ChartSpan::Week => today.add_days(-7).ok_or(Error::Overflow("date"))?,
         ChartSpan::Month => back(1)?,
         ChartSpan::ThreeMonths => back(3)?,
         ChartSpan::YearToDate => Date::from_ymd(today.year(), 1, 1)?,
@@ -256,10 +247,8 @@ mod tests {
 
     #[test]
     fn thinning_keeps_the_ends_and_the_limit() {
-        let start = d("2020-01-01").naive();
-        let dates: Vec<Date> = (0..1000)
-            .map(|i| Date::from_naive(start + chrono::TimeDelta::days(i)))
-            .collect();
+        let start = d("2020-01-01");
+        let dates: Vec<Date> = (0..1000).map(|i| start.add_days(i).unwrap()).collect();
         let t = thin(dates.clone());
         assert_eq!(t.len(), MAX_POINTS);
         assert_eq!(t[0], dates[0]);

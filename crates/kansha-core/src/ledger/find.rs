@@ -442,11 +442,11 @@ pub fn cleared_name(c: Cleared) -> &'static str {
 
 /// A date as the register shows it (SET-030).
 fn show_date(d: Date, format: DateFormat) -> String {
-    let n = d.naive();
+    let (year, month, day) = (d.year(), d.month(), d.day());
     match format {
-        DateFormat::Mdy => n.format("%m/%d/%Y").to_string(),
-        DateFormat::Dmy => n.format("%d/%m/%Y").to_string(),
-        DateFormat::Ymd => n.format("%Y-%m-%d").to_string(),
+        DateFormat::Mdy => format!("{month:02}/{day:02}/{year:04}"),
+        DateFormat::Dmy => format!("{day:02}/{month:02}/{year:04}"),
+        DateFormat::Ymd => d.to_string(),
     }
 }
 

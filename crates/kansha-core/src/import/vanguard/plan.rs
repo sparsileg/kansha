@@ -410,7 +410,7 @@ pub(super) fn qty_eq(a: Quantity, a_places: u32, b: Quantity, b_places: u32) -> 
 }
 
 pub(super) fn days(a: Date, b: Date) -> i64 {
-    (a.naive() - b.naive()).num_days().abs()
+    a.days_since(b).abs()
 }
 
 fn title_case(s: &str) -> String {
@@ -1141,11 +1141,7 @@ fn account_plan(
     // just before it are still checked against the file (MIG-205). Entries
     // dated after today don't count (#125).
     let newest = register.iter().filter(|r| !r.future).map(|r| r.date).max();
-    a.default_start = newest.map(|d| {
-        d.naive()
-            .checked_sub_days(chrono::Days::new(WINDOW.unsigned_abs()))
-            .map_or(d, Date::from_naive)
-    });
+    a.default_start = newest.map(|d| d.add_days(-WINDOW).unwrap_or(d));
     a.start = match options.start_dates.get(number) {
         Some(d) => *d,
         None => a.default_start,

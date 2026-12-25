@@ -167,6 +167,6 @@ const FUTURE_DAYS: i64 = 30;
 
 /// More than `PAST_DAYS` before today, or more than `FUTURE_DAYS` after.
 fn is_out_of_date(today: Date, date: Date) -> bool {
-    let days = (date.naive() - today.naive()).num_days();
+    let days = date.days_since(today);
     !(-PAST_DAYS..=FUTURE_DAYS).contains(&days)
 }

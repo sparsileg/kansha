@@ -226,15 +226,10 @@ pub(crate) fn divide_proceeds(takes: &[Take], proceeds: Money) -> Result<Vec<Mon
 /// long-term once the sale date is after the acquisition's anniversary
 /// (for a 29 February acquisition, after 28 February next year).
 pub(crate) fn term(acquired: Date, sold: Date) -> Term {
-    let anniversary = acquired
-        .naive()
-        .checked_add_months(chrono::Months::new(12))
-        .map(Date::from_naive);
-    match anniversary {
+    match acquired.add_months(12) {
         Some(a) if sold > a => Term::Long,
-        Some(_) => Term::Short,
-        // Beyond the calendar's range: far in the future, so held long.
-        None => Term::Long,
+        // `None`: no date is after an anniversary past the calendar's end.
+        _ => Term::Short,
     }
 }
 

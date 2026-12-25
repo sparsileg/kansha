@@ -31,7 +31,6 @@
 
 use std::collections::HashMap;
 
-use chrono::{Datelike, Days, Months};
 use rusqlite::Connection;
 use rust_decimal::Decimal;
 
@@ -96,9 +95,7 @@ impl SampleSpec {
     pub fn around(seed: u64, today: Date) -> Result<SampleSpec> {
         let start = Date::from_ymd(today.year() - 3, today.month(), 1)?;
         let end = today
-            .naive()
-            .checked_add_days(Days::new(21))
-            .map(Date::from_naive)
+            .add_days(21)
             .ok_or(Error::Overflow("SampleSpec::around"))?;
         let mut spec = SampleSpec::new(seed, start, today);
         spec.end = end;
@@ -120,12 +117,8 @@ impl SampleSpec {
     /// Last day of the statement month: the date of the first statement
     /// left to reconcile.
     pub fn statement_date(&self) -> Result<Date> {
-        let first = self.statement_month()?.naive();
-        first
-            .checked_add_months(Months::new(1))
-            .and_then(|next| next.pred_opt())
-            .map(Date::from_naive)
-            .ok_or(Error::Overflow("sample statement date"))
+        let first = self.statement_month()?;
+        Ok(first.last_of_month())
     }
 }
 
@@ -528,14 +521,10 @@ impl Gen<'_, '_> {
         let mut month = Date::from_ymd(self.spec.start.year(), self.spec.start.month(), 1)?;
         while month < first {
             let next = month
-                .naive()
-                .checked_add_months(Months::new(1))
+                .add_months(1)
                 .ok_or(Error::Overflow("sample statement date"))?;
-            let end = next
-                .pred_opt()
-                .ok_or(Error::Overflow("sample statement date"))?;
-            month_ends.push(Date::from_naive(end));
-            month = Date::from_naive(next);
+            month_ends.push(month.last_of_month());
+            month = next;
         }
         for &account in &self.accounts {
             if !reconcile::is_reconcilable(&accounts::get(self.tx.conn(), account)?) {
@@ -610,18 +599,16 @@ impl Gen<'_, '_> {
         let mut tithable: i64 = 0;
         let statement_month = self.statement_month()?;
         let after_statement_month = statement_month
-            .naive()
-            .checked_add_months(Months::new(1))
-            .map(Date::from_naive)
+            .add_months(1)
             .ok_or(Error::Overflow("sample statement month"))?;
-        let mut day = spec.start.naive();
-        let end = spec.end.naive();
+        let mut day = spec.start;
+        let end = spec.end;
         while day <= end {
-            let date = Date::from_naive(day);
+            let date = day;
             let years = i64::from(day.year() - start_year);
             let grow = |cents: i64| cents * (1000 + 30 * years) / 1000;
             let dom = day.day();
-            let last_of_month = (day + Days::new(1)).month() != day.month();
+            let last_of_month = day == day.last_of_month();
 
             // Income.
             if dom == 1 || dom == 15 {
@@ -789,7 +776,7 @@ impl Gen<'_, '_> {
                     }
                 }
             }
-            day = day + Days::new(1);
+            day = day.add_days(1).ok_or(Error::Overflow("sample day"))?;
         }
         Ok(())
     }
@@ -1129,8 +1116,7 @@ fn investments(tx: &Tx<'_>, spec: &SampleSpec) -> Result<usize> {
     let roth = accounts::insert(tx, &f)?.id;
 
     let last = spec.end.min(spec.today);
-    let day = |d: chrono::NaiveDate| Date::from_naive(d);
-    let start = spec.start.naive();
+    let start = spec.start;
 
     // Opening cash and opening lots (held for years already).
     let mut cash = InvInput::new(brokerage, InvAction::CashIn, spec.start);
@@ -1142,13 +1128,13 @@ fn investments(tx: &Tx<'_>, spec: &SampleSpec) -> Result<usize> {
         let mut i = g.input(roth, InvAction::SharesAdded, spec.start, sec);
         i.quantity = Some(Quantity::from_raw(shares * 1_000_000));
         i.amount = Some(Money::from_cents(basis));
-        i.acquired = start.checked_sub_months(Months::new(12 * years)).map(day);
+        i.acquired = start.add_months(-12 * years);
         i.memo = "Opening position".into();
         g.post(&i)?;
     }
 
     // First purchases a few days in.
-    let first = day(start + Days::new(5));
+    let first = start.add_days(5).ok_or(Error::Overflow("sample day"))?;
     if first <= last {
         for (sec, shares, commission) in [
             (VTI, 100, 0),
@@ -1167,12 +1153,11 @@ fn investments(tx: &Tx<'_>, spec: &SampleSpec) -> Result<usize> {
     }
 
     let mut split_done = false;
-    let mut month = start
-        .checked_add_months(Months::new(1))
-        .and_then(|m| m.with_day(1))
+    let mut month = Date::from_ymd(start.year(), start.month(), 1)?
+        .add_months(1)
         .ok_or(Error::Overflow("sample month"))?;
-    while day(month) <= last {
-        let on = |d: u32| month.with_day(d).map(day);
+    while month <= last {
+        let on = |d: u32| Date::from_ymd(month.year(), month.month(), d).ok();
         // Monthly purchase of VTI on the 10th.
         if let Some(d) = on(10).filter(|d| *d <= last) {
             let shares = shares_for(500, g.prices[VTI])?;
@@ -1245,25 +1230,20 @@ fn investments(tx: &Tx<'_>, spec: &SampleSpec) -> Result<usize> {
             split_done = true;
         }
         // Month-end: interest on cash, then new prices.
-        let end = month
-            .checked_add_months(Months::new(1))
-            .and_then(|m| m.pred_opt())
-            .ok_or(Error::Overflow("sample month"))?;
-        if day(end) <= last {
-            let balance = persistence::invest::cash_balance(tx.conn(), brokerage, Some(day(end)))?;
+        let end = month.last_of_month();
+        if end <= last {
+            let balance = persistence::invest::cash_balance(tx.conn(), brokerage, Some(end))?;
             let interest = mul_div(balance.cents(), 25, 12_000)?;
             if interest > 0 {
-                let mut i = InvInput::new(brokerage, InvAction::Interest, day(end));
+                let mut i = InvInput::new(brokerage, InvAction::Interest, end);
                 i.amount = Some(Money::from_cents(interest));
                 g.post(&i)?;
             }
-            if day(end) < last {
-                g.step_prices(day(end), None)?;
+            if end < last {
+                g.step_prices(end, None)?;
             }
         }
-        month = month
-            .checked_add_months(Months::new(1))
-            .ok_or(Error::Overflow("sample month"))?;
+        month = month.add_months(1).ok_or(Error::Overflow("sample month"))?;
     }
     // Prices on the last day; the bond fund's stays three weeks old, so
     // the Holdings tab shows a stale price.
@@ -1292,7 +1272,7 @@ pub struct Statement {
 
 /// Days the bank takes to post an item: a check about a week, the bank's
 /// own entries (interest) at once, anything else two days.
-fn posting_lag(item: &Item) -> u64 {
+fn posting_lag(item: &Item) -> i64 {
     if !item.check_num.is_empty() {
         7
     } else if item.payee_name == "Bank" {
@@ -1316,10 +1296,9 @@ pub fn statement(conn: &Connection, account: AccountId, statement_date: Date) ->
         let item = sign.item(item)?;
         let posts_on = item
             .date
-            .naive()
-            .checked_add_days(Days::new(posting_lag(&item)))
+            .add_days(posting_lag(&item))
             .ok_or(Error::Overflow("sample statement"))?;
-        if posts_on <= statement_date.naive() {
+        if posts_on <= statement_date {
             ending = ending
                 .checked_add(item.amount)
                 .ok_or(Error::Overflow("sample statement"))?;
@@ -1535,13 +1514,12 @@ mod tests {
         let id = |name: &str| all.iter().find(|a| a.fields.name == name).unwrap().id;
         let (checking, visa) = (id("Checking"), id("Visa"));
 
-        let mut day = "2023-09-01".parse::<Date>().unwrap().naive();
-        let today = today.parse::<Date>().unwrap().naive();
+        let mut day = "2023-09-01".parse::<Date>().unwrap();
+        let today = today.parse::<Date>().unwrap();
         while day <= today {
-            let balance =
-                ledger::balance(db.conn(), checking, Some(Date::from_naive(day))).unwrap();
+            let balance = ledger::balance(db.conn(), checking, Some(day)).unwrap();
             assert!(!balance.is_negative(), "checking is {balance} on {day}");
-            day = day + Days::new(1);
+            day = day.add_days(1).unwrap();
         }
 
         let charges = |from: &str, to: &str| -> i64 {

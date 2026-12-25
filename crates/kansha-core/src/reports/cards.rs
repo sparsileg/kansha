@@ -355,13 +355,9 @@ pub fn card_data(conn: &Connection, today: Date, upcoming_days: i64) -> Result<C
 pub fn net_worth_trend(conn: &Connection, today: Date, years: i64, fitted: bool) -> Result<Chart> {
     let years = years.clamp(*settings::TREND_YEARS.start(), *settings::TREND_YEARS.end());
     let month_from = Date::from_ymd(today.year(), today.month(), 1)?;
-    let months = u32::try_from(years * 12 - 1).map_err(|_| Error::Overflow("date"))?;
-    let first = Date::from_naive(
-        month_from
-            .naive()
-            .checked_sub_months(chrono::Months::new(months))
-            .ok_or(Error::Overflow("date"))?,
-    );
+    let first = month_from
+        .add_months(1 - years * 12)
+        .ok_or(Error::Overflow("date"))?;
     let mut dates = vec![day_before(first)?];
     dates.extend(
         periods(first, today, super::Interval::Month)?

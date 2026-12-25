@@ -56,7 +56,7 @@ pub fn x_unit(dates: &[Date]) -> XUnit {
     let (Some(first), Some(last)) = (dates.first(), dates.last()) else {
         return XUnit::Month;
     };
-    let span = (last.naive() - first.naive()).num_days();
+    let span = last.days_since(*first);
     let gaps = i64::try_from(dates.len().saturating_sub(1))
         .unwrap_or(i64::MAX)
         .max(1);

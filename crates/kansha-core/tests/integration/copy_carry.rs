@@ -292,7 +292,7 @@ type SaleKey = (
 );
 
 fn sales_after(db: &Db, d: Date) -> Vec<SaleKey> {
-    let next = Date::from_naive(d.naive().succ_opt().unwrap());
+    let next = d.add_days(1).unwrap();
     sales(db.conn(), None, Some(next), None)
         .unwrap()
         .into_iter()
@@ -323,10 +323,7 @@ fn investment_accounts(db: &Db) -> Vec<AccountId> {
 }
 
 fn days(from: Date, to: Date) -> impl Iterator<Item = Date> {
-    from.naive()
-        .iter_days()
-        .take_while(move |d| *d <= to.naive())
-        .map(Date::from_naive)
+    std::iter::successors(Some(from), |d| d.add_days(1)).take_while(move |d| *d <= to)
 }
 
 /// Every account's balance and every investment account's holdings
@@ -821,7 +818,7 @@ fn sample() -> Db {
 /// Month ends from `from` to `to`, and `to`.
 fn month_ends(from: Date, to: Date) -> Vec<Date> {
     let mut out: Vec<Date> = days(from, to)
-        .filter(|d| Date::from_naive(d.naive().succ_opt().unwrap()).day() == 1 || *d == from)
+        .filter(|d| *d == d.last_of_month() || *d == from)
         .collect();
     out.push(to);
     out

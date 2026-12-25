@@ -190,11 +190,10 @@ pub const SUGGEST_MONTHS: std::ops::RangeInclusive<i64> = 0..=120;
 /// The first date a payee must have been used or added on to be offered
 /// in completion (REG-120): `months` before `today`; `None` for 0 (all).
 pub fn suggest_since(months: i64, today: Date) -> Option<Date> {
-    u32::try_from(months)
-        .ok()
-        .filter(|m| *m > 0)
-        .and_then(|m| today.naive().checked_sub_months(chrono::Months::new(m)))
-        .map(Date::from_naive)
+    if months <= 0 {
+        return None;
+    }
+    today.add_months(-months)
 }
 
 fn get<T: std::str::FromStr>(conn: &Connection, key: &str, default: T) -> Result<T> {

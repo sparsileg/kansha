@@ -6,11 +6,10 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::Datelike;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::period::{self, GraphAt, GraphPeriod, Ym, add_months, range_label};
+use super::period::{self, GraphAt, GraphPeriod, Ym, range_label};
 use super::service::usual;
 use super::{Budget, BudgetId};
 use crate::categories::{Category, CategoryId, CategoryKind, SystemCategory};
@@ -371,11 +370,7 @@ pub(crate) fn first_day((y, m): Ym) -> Result<Date> {
 }
 
 pub(crate) fn last_day(ym: Ym) -> Result<Date> {
-    first_day(add_months(ym, 1))?
-        .naive()
-        .pred_opt()
-        .map(Date::from_naive)
-        .ok_or(Error::Overflow("budget dates"))
+    Ok(first_day(ym)?.last_of_month())
 }
 
 /// The budget's lines over `months`: Expenses, then Income, and the
@@ -841,8 +836,8 @@ pub fn card(conn: &Connection, today: Date, options: &CardOptions) -> Result<Opt
                     days: end.day(),
                 },
                 CardPeriod::YearToDate => CardPace::Current {
-                    day: today.naive().ordinal(),
-                    days: end.naive().ordinal(),
+                    day: today.day_of_year(),
+                    days: end.day_of_year(),
                 },
             }
         }

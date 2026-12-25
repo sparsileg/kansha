@@ -1274,7 +1274,7 @@ pub fn projected_balances(
             "an investment account's balance is not projected".into(),
         ));
     }
-    if (to.naive() - from.naive()).num_days() > MAX_PROJECTION_DAYS {
+    if to.days_since(from) > MAX_PROJECTION_DAYS {
         return Err(Error::Invalid(
             "the projection window is limited to ten years".into(),
         ));

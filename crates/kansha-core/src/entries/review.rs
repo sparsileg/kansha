@@ -714,21 +714,16 @@ fn other_side(
         .amount
         .checked_neg()
         .ok_or(Error::Overflow("entries::other_side"))?;
-    let day = entry.date.naive();
-    let window = chrono::Days::new(u64::from(days));
-    let from = day.checked_sub_days(window).unwrap_or(day);
-    let to = day.checked_add_days(window).unwrap_or(day);
+    let day = entry.date;
+    let window = i64::from(days);
+    let from = day.add_days(-window).unwrap_or(day);
+    let to = day.add_days(window).unwrap_or(day);
     let mut found: Option<(u64, TxnId, Cleared)> = None;
-    for c in repo::match_candidates(
-        conn,
-        entry.account,
-        Date::from_naive(from),
-        Date::from_naive(to),
-    )? {
+    for c in repo::match_candidates(conn, entry.account, from, to)? {
         if c.amount != entry.amount {
             continue;
         }
-        let apart = (c.date.naive() - day).num_days().unsigned_abs();
+        let apart = c.date.days_since(day).unsigned_abs();
         if found.is_some_and(|(d, t, _)| (d, t) <= (apart, c.txn)) {
             continue;
         }

@@ -176,16 +176,19 @@ fn price_from_text(text: &str) -> std::result::Result<Price, String> {
     Price::from_str(&d.normalize().to_string()).map_err(|e| e.to_string())
 }
 
+/// The day Unix time counts from.
+fn unix_epoch() -> std::result::Result<Date, String> {
+    Date::from_ymd(1970, 1, 1).map_err(|e| e.to_string())
+}
+
 /// The calendar day of a Unix time at a UTC offset in seconds.
 fn market_day(time: i64, offset: i64) -> std::result::Result<Date, String> {
     let days = time
         .checked_add(offset)
         .map(|t| t.div_euclid(86_400))
         .ok_or("market time out of range")?;
-    let epoch = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).ok_or("bad epoch")?;
-    epoch
-        .checked_add_signed(chrono::TimeDelta::days(days))
-        .map(Date::from_naive)
+    unix_epoch()?
+        .add_days(days)
         .ok_or_else(|| "market time out of range".to_string())
 }
 
@@ -229,10 +232,9 @@ impl Provider {
                 // Midnight UTC a week before to two days after: every
                 // exchange's bar for `day` falls inside.
                 let at = |days: i64| {
-                    day.naive()
-                        .checked_add_signed(chrono::TimeDelta::days(days))
-                        .and_then(|d| d.and_hms_opt(0, 0, 0))
-                        .map_or(0, |t| t.and_utc().timestamp())
+                    day.add_days(days)
+                        .zip(unix_epoch().ok())
+                        .map_or(0, |(d, epoch)| d.days_since(epoch) * 86_400)
                 };
                 format!(
                     "https://query1.finance.yahoo.com/v8/finance/chart/{}?period1={}&period2={}&interval=1d",

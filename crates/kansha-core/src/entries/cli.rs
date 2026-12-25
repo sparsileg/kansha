@@ -19,7 +19,7 @@ use super::names::Names;
 use super::sidecar;
 use crate::book::BookFiles;
 use crate::calc;
-use crate::date::{Clock, Date};
+use crate::date::{Clock, Date, SystemClock};
 use crate::local_config::LocalConfig;
 use crate::money::Money;
 use crate::security::{sync_folder, write_atomic};
@@ -388,7 +388,7 @@ pub fn write_inbox(folder: &Path, text: &str) -> crate::Result<PathBuf> {
     let mut rnd = [0u8; 4];
     getrandom::fill(&mut rnd).map_err(|e| crate::Error::Io(format!("no random numbers: {e}")))?;
     let hex: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
-    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+    let stamp = SystemClock.now().to_string().replace(['-', ':'], "");
     let name = format!("{stamp}-{hex}.txt");
     let tmp = folder.join(format!(".{name}"));
     write_atomic(&tmp, text.as_bytes())?;

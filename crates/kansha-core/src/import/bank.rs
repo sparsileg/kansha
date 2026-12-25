@@ -53,7 +53,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use chrono::Days;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
@@ -1023,7 +1022,7 @@ fn words(name: &str) -> HashSet<String> {
 }
 
 fn days_apart(a: Date, b: Date) -> u64 {
-    (a.naive() - b.naive()).num_days().unsigned_abs()
+    a.days_since(b).unsigned_abs()
 }
 
 fn entry(c: &MatchCandidate) -> MatchEntry {
@@ -1112,17 +1111,18 @@ fn plan(
     let open: Vec<usize> = (0..rows.len())
         .filter(|&r| !matches!(rows[r].1.fate, RowFate::Seen | RowFate::Deleted))
         .collect();
-    let window = Days::new(days);
+    let window = i64::try_from(days).unwrap_or(i64::MAX);
     // A check may be cashed long after it was written.
     let checks = open.iter().any(|&r| !rows[r].1.check_num.is_empty());
-    let back = Days::new(if checks { CHECK_DAYS.max(days) } else { days });
+    let back = if checks { CHECK_DAYS.max(days) } else { days };
+    let back = i64::try_from(back).unwrap_or(i64::MAX);
     let first = open.iter().map(|&r| rows[r].1.date).min();
     let last = open.iter().map(|&r| rows[r].1.date).max();
     let found = match (first, last) {
         (Some(a), Some(b)) => {
-            let from = a.naive().checked_sub_days(back).unwrap_or(a.naive());
-            let to = b.naive().checked_add_days(window).unwrap_or(b.naive());
-            repo::match_candidates(conn, account, Date::from_naive(from), Date::from_naive(to))?
+            let from = a.add_days(-back).unwrap_or(a);
+            let to = b.add_days(window).unwrap_or(b);
+            repo::match_candidates(conn, account, from, to)?
         }
         _ => Vec::new(),
     };

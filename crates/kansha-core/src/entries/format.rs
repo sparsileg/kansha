@@ -287,11 +287,9 @@ pub fn parse_date(text: &str, dates: Dates) -> std::result::Result<Date, String>
         return Ok(today);
     }
     if lower == "yesterday" {
-        let day = today
-            .naive()
-            .pred_opt()
-            .ok_or_else(|| format!("no day before {today}"))?;
-        return Ok(Date::from_naive(day));
+        return today
+            .add_days(-1)
+            .ok_or_else(|| format!("no day before {today}"));
     }
     let shown = format.map_or("YYYY-MM-DD", date_format_text);
     let wrong = || format!("“{text}” is not a date (use {shown}, today, or yesterday)");
