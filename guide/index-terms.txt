@@ -176,7 +176,6 @@ kansha add = kansha add
 Entry files = entry file; entry files; .kentry
 Inbox = inbox
 Unverified = unverified; review entries; approve
-Phone entry = phone; phones; export names for phones
 Names file = names file
 
 # Taxes

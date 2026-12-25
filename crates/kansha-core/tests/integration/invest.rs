@@ -1901,7 +1901,7 @@ fn register_csv_exports_the_range_as_stored() {
             // "Total Stock Market" in one cell; numbers and dates bare.
             // Cash 9,000.00: the cash in and the buy before From.
             "2026-02-01,\"Reinvest div\",\"Total Stock Market\",\"VTI\",104.144,10.52308,,1095.60,9000.00,,\"'=HYPERLINK(\"\"x\"\"), \"\"quoted\"\"\"",
-            "2026-03-15,\"Sell\",\"Total Stock Market\",\"VTI\",2.5,120,4.95,295.05,9295.05,,",
+            "2026-03-15,\"Sell\",\"Total Stock Market\",\"VTI\",-2.5,120,4.95,295.05,9295.05,,",
             "2026-03-31,\"Buy\",\"Total Stock Market\",\"VTI\",1,,,-130.00,9165.05,,",
             "",
         ]
@@ -1924,6 +1924,44 @@ fn register_csv_exports_the_range_as_stored() {
     // Not an investment account: refused.
     let chk = b.account("Checking", AccountType::Checking).unwrap();
     assert!(invest::register_csv(b.conn(), chk, &ytd, date("2026-06-30")).is_err());
+}
+
+/// INV-080: shares leaving the account are negative and those arriving
+/// from another are not, so a column of shares adds up.
+#[test]
+fn register_csv_has_shares_going_out_negative() {
+    use kansha_core::reports::{DatePreset, DateRange};
+    let mut b = book();
+    let (brk, vti) = funded(&mut b);
+    let other = b.account("Other", AccountType::Brokerage).unwrap();
+    b.invest(&buy(brk, vti, "2026-02-01", "10", "1000.00"))
+        .unwrap();
+    let mut removed = InvInput::new(brk, InvAction::SharesRemoved, date("2026-02-15"));
+    removed.security = Some(vti);
+    removed.quantity = Some(q("1"));
+    removed.price = Some(p("110"));
+    b.invest(&removed).unwrap();
+    let mut moved = InvInput::new(brk, InvAction::TransferShares, date("2026-03-01"));
+    moved.security = Some(vti);
+    moved.quantity = Some(q("4"));
+    moved.to_account = Some(other);
+    b.invest(&moved).unwrap();
+
+    let ytd = DateRange {
+        preset: DatePreset::YearToDate,
+        from: None,
+        to: None,
+    };
+    let text = |a| {
+        invest::register_csv(b.conn(), a, &ytd, date("2026-06-30"))
+            .unwrap()
+            .text
+    };
+    let from = text(brk);
+    assert!(from.contains("\"Buy\",\"Total Stock Market\",\"VTI\",10,"));
+    assert!(from.contains("\"Shares removed\",\"Total Stock Market\",\"VTI\",-1,"));
+    assert!(from.contains("\"Transfer out\",\"Total Stock Market\",\"VTI\",-4,"));
+    assert!(text(other).contains("\"Transfer in\",\"Total Stock Market\",\"VTI\",4,"));
 }
 
 /// INV-085 (#56): the holdings file lists each account's open shares

@@ -95,8 +95,9 @@ dates), and click **Export**. Every transaction in the range goes to a
 CSV file in your Downloads folder, oldest first, with the register's
 columns; the status line says where. Shares and prices are written in
 full (104.144, 10.52308), not rounded as the register shows them, so
-a typo of a thousandth of a share stands out. Cash is the running
-balance, as in the register.
+a typo of a thousandth of a share stands out. Shares that leave the
+account are negative, so the **Shares** column adds up; stock splits
+have no number there. Cash is the running balance, as in the register.
 
 ## Enter a Transaction
 

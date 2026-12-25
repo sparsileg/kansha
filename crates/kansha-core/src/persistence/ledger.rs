@@ -719,13 +719,13 @@ pub struct ExportTrade {
     pub to_account: Option<AccountId>,
 }
 
-/// Every posting dated `from` (open when `None`) through `to`, void ones
-/// too, in date, transaction, and line order (RPT-055). A transaction
+/// Every posting dated `from` through `to` (each open when `None`), void
+/// ones too, in date, transaction, and line order (RPT-055). A transaction
 /// with none (a stock split) gives one with neither account nor category.
 pub fn export_postings(
     conn: &Connection,
     from: Option<Date>,
-    to: Date,
+    to: Option<Date>,
 ) -> Result<Vec<ExportPosting>> {
     let mut stmt = conn.prepare_cached(
         "WITH RECURSIVE
@@ -747,7 +747,7 @@ pub fn export_postings(
          LEFT JOIN payee py ON py.id = t.payee_id
          LEFT JOIN cat_path cp ON cp.id = p.category_id
          LEFT JOIN investment_txn i ON i.txn_id = t.id
-         WHERE (:from IS NULL OR t.txn_date >= :from) AND t.txn_date <= :to
+         WHERE (:from IS NULL OR t.txn_date >= :from) AND (:to IS NULL OR t.txn_date <= :to)
          ORDER BY t.txn_date, t.id, p.line_no",
     )?;
     let rows = stmt.query_map(named_params! {":from": from, ":to": to}, |r| {

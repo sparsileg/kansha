@@ -23,7 +23,7 @@
 <Modal help="command-line/entry-files" title="Import entries" {onclose}>
   <div class="imp">
     <p class="note">
-      A file of entries (<code>kansha-entries 1</code>) from a phone or another computer. The entries wait in Review Entries; nothing
+      A file of entries (<code>kansha-entries 1</code>) from a script or another computer. The entries wait in Review Entries; nothing
       reaches a register until you approve it.
     </p>
     <FileDrop

@@ -120,7 +120,7 @@ fn a_split_has_a_row_per_line_and_a_transfer_a_row_per_side() {
         .amount(m("-50.00"))
         .save()
         .unwrap();
-    // After today: not in All dates.
+    // Dated ahead: in All dates too.
     b.entry(chk, date("2026-07-07"))
         .category(food)
         .amount(m("-1.00"))
@@ -145,6 +145,7 @@ fn a_split_has_a_row_per_line_and_a_transfer_a_row_per_side() {
             "2026-01-06,Checking,101,'=cmd(),Food,trip,'-lunch,-12.50",
             "2026-01-07,Checking,,,[Savings],,,-50.00",
             "2026-01-07,Savings,,,[Checking],,,50.00",
+            "2026-07-07,Checking,,,Food,,,-1.00",
         ]
     );
     // One number for every row of a transaction.
@@ -158,7 +159,7 @@ fn a_split_has_a_row_per_line_and_a_transfer_a_row_per_side() {
     assert_eq!(numbers[5], numbers[6]);
     assert_ne!(numbers[4], numbers[5]);
     let sums = totals(&out);
-    assert_eq!(sums["Checking"], m("1737.50"));
+    assert_eq!(sums["Checking"], m("1736.50"));
     assert_eq!(sums["Savings"], m("250.00"));
 }
 
@@ -276,8 +277,8 @@ fn investment_rows_add_up_to_the_cash_and_carry_the_shares() {
                     "2026-02-02,Brokerage,,,Dividends,,,90.00,,Reinvest div",
                     "2026-02-02,Brokerage,,,,,,-90.00,,Reinvest div,Total Stock Market,VTI,1",
                     "2026-02-03,Brokerage,,,,,,0.00,,Split 2:1,Total Stock Market,VTI",
-                    "2026-03-01,Brokerage,,,,,,120.00,,Sell,Total Stock Market,VTI,2,60",
-                    "2026-03-02,Brokerage,,,[Other],,,0.00,,Transfer out,Total Stock Market,VTI,1",
+                    "2026-03-01,Brokerage,,,,,,120.00,,Sell,Total Stock Market,VTI,-2,60",
+                    "2026-03-02,Brokerage,,,[Other],,,0.00,,Transfer out,Total Stock Market,VTI,-1",
                     "2026-03-02,Other,,,[Brokerage],,,0.00,,Transfer in,Total Stock Market,VTI,1",
                 ]
             );
@@ -291,6 +292,68 @@ fn investment_rows_add_up_to_the_cash_and_carry_the_shares() {
         // Shares are given once each time they move, on one row.
         assert_eq!(got.iter().filter(|r| r.contains("VTI,4")).count(), 1);
     }
+}
+
+/// Shares going out are negative, so a column of shares adds up; a
+/// conversion entered by its value shows the price that gives.
+#[test]
+fn shares_going_out_are_negative_and_a_conversion_shows_its_value() {
+    let mut b = Book::new(date(TODAY)).unwrap();
+    let ira = b.account("IRA", AccountType::TraditionalIra).unwrap();
+    let roth = b.account("Roth", AccountType::RothIra).unwrap();
+    let vti = b
+        .security("Total Stock Market", "VTI", SecurityType::Etf)
+        .unwrap();
+    let mut i = inv(ira, InvAction::SharesAdded, "2026-01-05");
+    i.security = Some(vti);
+    i.quantity = Some("10".parse().unwrap());
+    i.amount = Some(m("500.00"));
+    b.invest(&i).unwrap();
+    let mut i = inv(ira, InvAction::SharesRemoved, "2026-01-06");
+    i.security = Some(vti);
+    i.quantity = Some("2".parse().unwrap());
+    b.invest(&i).unwrap();
+    let mut i = inv(ira, InvAction::RothConversion, "2026-02-02");
+    i.security = Some(vti);
+    i.quantity = Some("4".parse().unwrap());
+    i.amount = Some(m("250.00"));
+    i.to_account = Some(roth);
+    b.invest(&i).unwrap();
+
+    let got = rows(&export(&b));
+    let ends = |tail: &str| got.iter().filter(|r| r.ends_with(tail)).count();
+    let vti = "Total Stock Market,VTI";
+    assert_eq!(ends(&format!("Shares added,{vti},10")), 1, "{got:#?}");
+    assert_eq!(ends(&format!("Shares removed,{vti},-2")), 1, "{got:#?}");
+    assert_eq!(
+        ends(&format!("Roth conversion,{vti},-4,62.5")),
+        1,
+        "{got:#?}"
+    );
+    assert_eq!(ends(&format!("Conversion in,{vti},4,62.5")), 1, "{got:#?}");
+}
+
+/// "All dates" has transactions dated ahead too; other ranges end when
+/// they say.
+#[test]
+fn all_dates_includes_transactions_dated_ahead() {
+    let mut b = Book::new(date(TODAY)).unwrap();
+    let chk = b.account("Checking", AccountType::Checking).unwrap();
+    let food = b.category("Food", CategoryKind::Expense).unwrap();
+    b.entry(chk, date("2026-06-30"))
+        .category(food)
+        .amount(m("-1.00"))
+        .save()
+        .unwrap();
+    b.entry(chk, date("2027-02-01"))
+        .category(food)
+        .amount(m("-2.00"))
+        .save()
+        .unwrap();
+    assert_eq!(export(&b).rows, 2);
+    let ytd = range(DatePreset::YearToDate);
+    let out = transactions_csv(b.conn(), &ytd, date(TODAY)).unwrap();
+    assert_eq!(out.rows, 1);
 }
 
 /// Every account of a made-up ten-year book: its rows add up to its

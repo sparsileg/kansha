@@ -145,7 +145,7 @@
 #show heading.where(level: 4): set block(above: 1.3em, below: 0.7em)
 
 // Title page
-#page(margin: (x: 2.5cm, y: 3cm))[
+#page(paper: "us-letter", margin: (x: 2.5cm, y: 3cm))[
   #v(1fr)
   #align(center)[
     #image("/kansha-mark.png", height: 7cm)

@@ -115,7 +115,7 @@ anything odd with its step number.
   ```
   cat > ~/t.txt <<'EOF'
   kansha-entries 1
-  from "Stan's phone"
+  from "My laptop"
   2026-10-12 Costco 182.40 split acct "Checking 083" id 1b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d21
     120.00 Food:Groceries
     62.40 House:Goods memo "paper goods"
@@ -138,7 +138,7 @@ anything odd with its step number.
   ```
   cat > ~/bad.txt <<'EOF'
   kansha-entries 1
-  from "Stan's phone"
+  from "My laptop"
   2026-10-12 Costco 100.00 split acct "Checking 083"
     50.00 Food:Groceries
     40.00 House:Goods
@@ -152,7 +152,7 @@ anything odd with its step number.
 
 - [ ] **13. Review opens by itself.** Open `test`: Review Entries
   opens. Each row: date, payee, amount, account, category or
-  "Split (n)" with lines, memo, sender (`Stan's phone`, `command
+  "Split (n)" with lines, memo, sender (`My laptop`, `command
   line`). Inbox now empty:
   
   ```
@@ -204,14 +204,8 @@ anything odd with its step number.
   EOF
   ```
 
-- [ ] **22. Export Names for Phones….** Default name
-  `test-names-for-phones.txt` in Downloads; same content as
-  `test-names.txt`; `test-names.txt` time updated:
-  
-  ```
-  ls -l /run/media/stan/Astro/Kansha/test-names.txt
-  diff ~/Downloads/test-names-for-phones.txt /run/media/stan/Astro/Kansha/test-names.txt
-  ```
+- **22. Export Names for Phones…** Withdrawn: the export was removed
+  (0.7.192, #60).
 
 - [ ] **23. History.** Right-click the approved Wendys row →
   History…: the top heading reads `<when> · create · ui`, then a

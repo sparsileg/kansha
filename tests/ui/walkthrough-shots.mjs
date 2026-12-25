@@ -26,7 +26,7 @@ export const SLIDES = [
     ['130-Net_worth_over_time', 'net-worth-report'],
     ['140-Every_holding', 'investments-view'],
     ['150-Sell_the_right_shares', 'investment-entry'],
-    ['160-Entries_from_your_phone', 'review-entries'],
+    ['160-Entries_you_approve', 'review-entries'],
     ['170-Backups_you_can_check', 'restore'],
 ];
 // Slides shot in a run of their own: the book must not be open yet.

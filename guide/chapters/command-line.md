@@ -2,9 +2,8 @@
 
 ::: {.note title="At a glance"}
 `kansha add` enters a purchase from a terminal without opening the
-app. Entries also come as files, from a script or typed on a phone.
-None of them touches your accounts until you approve it in Kansha,
-under **File > Review Entries…**.
+app. Entries also come as files, such as from a script. None of them
+touches your accounts until you approve it in Kansha, under **File > Review Entries…**.
 :::
 
 ## What Can Be Entered
@@ -17,8 +16,8 @@ are entered in the app.
 ::: why
 An entry from outside is **unverified**. It waits in a list of its
 own and changes no balance, register, or report until you approve
-it. That way a mistyped command or a file from the wrong phone can't
-change your books behind your back.
+it. That way a mistyped command or a wrong file can't change your
+books behind your back.
 :::
 
 ## kansha add
@@ -96,7 +95,7 @@ A file of entries starts with the line `kansha-entries 1`:
 
 ```
 kansha-entries 1
-from "My phone"
+from "My laptop"
 2026-10-12 Shell 45.20 Auto:Fuel acct "Double Cash"
 2026-10-12 Costco 182.40 split acct Checking
   120.00 Food:Groceries
@@ -111,24 +110,8 @@ and reads it when the book opens.
 A file goes in whole or not at all: if any line is wrong, Kansha
 lists each bad line by its number and takes none of them.
 
-### From a phone
-
-Type entries in any notes app on your phone, in the format above
-(one line per purchase; [The Entry File Format](appendix-kansha-add.md)
-has every rule). Send the note to yourself by email, a chat app, or a
-synced folder, save it on the computer, and use **File > Import >
-Entries…**. A line with a mistake is listed by its number, and
-nothing is taken until it's fixed.
-
-**File > Export > Names for Phones…** writes a `kansha-names 1` file:
-your expense categories and open spending accounts, no payees and no
-amounts. Keep it on the phone to spell names exactly as Kansha has
-them.
-
-A Kansha phone app is planned; it will use these same files.
-
 ::: note
-Entry files and the names file are plain text, not encrypted, until
+Entry files and the names copy are plain text, not encrypted, until
 Kansha reads them. They hold only what you entered and the names of
 categories and accounts.
 :::

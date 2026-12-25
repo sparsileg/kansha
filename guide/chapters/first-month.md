@@ -56,8 +56,7 @@ split line category** in **Settings > Register**. See [The
 Register](register.md).
 :::
 
-Away from the computer? Enter it from a terminal, or type it in a
-note on your phone and send it to yourself, and approve it the next
+Kansha not open? Enter it from a terminal, and approve it the next
 time Kansha is open (see [Entering from the
 Command Line](command-line.md)).
 

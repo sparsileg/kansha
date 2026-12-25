@@ -3,7 +3,8 @@
 //! against the broker's.
 //!
 //! Shares and prices are written as stored (six decimals at most,
-//! trailing zeros trimmed), amounts as plain decimals, dates ISO. The
+//! trailing zeros trimmed), amounts as plain decimals, dates ISO. Shares
+//! leaving the account are negative, as in the full export (RPT-055). The
 //! quoting and formula guard are the reports' (RPT-050).
 
 use rusqlite::Connection;
@@ -72,12 +73,15 @@ pub fn register_csv(
             Some(s) => format!("{} {}:{}", r.action_label, s.new, s.old),
             None => r.action_label.clone(),
         };
+        // Negative when they leave this account, so a column of them adds up.
+        let leaving = r.action.disposes() && !r.incoming;
+        let shares = r.quantity.map(|q| if leaving { -q } else { q });
         let cells = [
             action,
             sec.map_or(String::new(), |s| s.fields.name.clone()),
             sec.and_then(|s| s.fields.ticker.clone())
                 .unwrap_or_default(),
-            r.quantity.map_or(String::new(), |q| q.to_string()),
+            shares.map_or(String::new(), |q| q.to_string()),
             r.price.map_or(String::new(), |p| p.to_string()),
             blank_zero(r.commission),
             blank_zero(r.amount),

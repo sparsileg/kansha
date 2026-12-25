@@ -302,10 +302,10 @@ export const SHOTS = {
     },
     'review-entries': async (p, run) => {
         const { writeFileSync } = await import('node:fs');
-        const file = `${run.dir}/phone-entries.txt`;
+        const file = `${run.dir}/sent-entries.txt`;
         writeFileSync(file, [
             'kansha-entries 1',
-            'from "Phone"',
+            'from "Laptop"',
             '2026-10-23 "Local Coffee" 6.75 Food:Coffee acct Visa',
             '2026-10-23 Kroger 82.14 Food:Groceries acct Checking memo "milk, bread"',
             '2026-10-24 Shell 41.30 Auto:Fuel acct Visa',

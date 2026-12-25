@@ -70,9 +70,6 @@ export function runAction(id: string): void {
       case "file.import_entries":
         dialogState.entriesImport = true;
         break;
-      case "file.export_names":
-        void exportNames();
-        break;
       case "file.export_holdings":
         void exportHoldings();
         break;
@@ -192,17 +189,6 @@ export async function backUpNow(): Promise<void> {
     attentionState.changed();
   } catch (e) {
     statusState.show(`The backup failed: ${e instanceof Error ? e.message : String(e)}`, "alert");
-  }
-}
-
-/** File > Export > Names for Phones… (CLI-080): Rust asks where and writes
- * the file, and the copy beside the book. */
-export async function exportNames(): Promise<void> {
-  try {
-    const path = await call(commands.namesExport());
-    if (path !== null) statusState.show(`Saved the names to ${path}.`);
-  } catch (e) {
-    statusState.show(`The names were not saved: ${e instanceof Error ? e.message : String(e)}`, "alert");
   }
 }
 

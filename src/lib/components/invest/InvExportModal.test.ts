@@ -110,6 +110,7 @@ describe("File > Export > All Transactions (CSV)… (RPT-055)", () => {
     expect(screen.queryByLabelText("Account")).toBeNull();
     expect(screen.getByText(/The file is not encrypted/)).toBeTruthy();
     expect((screen.getByLabelText("Date range") as HTMLSelectElement).value).toBe("all_dates");
+    expect(await screen.findByText(/To\s+the last one, dated ahead or not/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(onclose).toHaveBeenCalled());
     expect(transactionsExportCsv).toHaveBeenCalledWith({ preset: "all_dates", from: null, to: null });

@@ -23,7 +23,7 @@ pub fn names_copy_path(files: &BookFiles) -> PathBuf {
     files.folder().join(format!("{}-names.txt", files.name()))
 }
 
-/// The book's names for phones and the command line (CLI-080): open
+/// The book's names for the command line (CLI-080): open
 /// spending accounts and visible expense categories, the book's date
 /// format; no payees.
 pub fn names_file(conn: &Connection, book: &str) -> Result<NamesFile> {
@@ -42,8 +42,7 @@ pub fn write_names(conn: &Connection, book: &str, path: &Path) -> Result<()> {
     write_atomic(path, text.as_bytes())
 }
 
-/// Write the names copy beside the book (on close and after each
-/// export); returns its path.
+/// Write the names copy beside the book (on close); returns its path.
 pub fn write_names_copy(conn: &Connection, files: &BookFiles) -> Result<PathBuf> {
     let path = names_copy_path(files);
     write_names(conn, &files.name(), &path)?;

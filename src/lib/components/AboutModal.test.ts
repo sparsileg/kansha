@@ -31,7 +31,7 @@ describe("Help > About Kansha", () => {
   it("describes Kansha and gives the address, as plain text", () => {
     render(AboutModal);
     expect(screen.getByText(/personal finance app/)).toBeTruthy();
-    expect(screen.getByText(/Japanese for gratitude\./)).toBeTruthy();
+    expect(screen.getByText("Japanese for gratitude")).toBeTruthy();
     expect(screen.queryByText(/heartfelt thanks/)).toBeNull();
     const email = screen.getByText("feedback@astryx.tools");
     expect(email.closest("a")).toBeNull();

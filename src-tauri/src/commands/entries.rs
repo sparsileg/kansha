@@ -5,7 +5,6 @@ use kansha_core::entries::review::{self, Approved, EntryEdit, PendingList, Pendi
 use std::path::Path;
 
 use kansha_core::entries::inbox::{self, InboxReport};
-use kansha_core::entries::sidecar;
 use kansha_core::import::ArchiveTarget;
 use tauri::State;
 
@@ -51,37 +50,6 @@ pub fn entries_approve(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<A
 #[specta::specta]
 pub fn entries_reject(state: State<'_, AppState>, ids: Vec<i64>) -> CmdResult<()> {
     state.write_with_undo(|tx| review::reject(tx, &ids))
-}
-
-/// File > Export > Names for Phones… (CLI-080): save the book's account
-/// and category names as `kansha-names 1`; the copy beside the book is
-/// written too. Returns the saved file's path, `None` when cancelled.
-#[tauri::command]
-#[specta::specta]
-pub async fn names_export(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> CmdResult<Option<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let files = state.files();
-    let mut d = app
-        .dialog()
-        .file()
-        .set_title("Export names for phones")
-        .set_file_name(format!("{}-names-for-phones.txt", files.name()))
-        .add_filter("Text", &["txt"]);
-    if let Some(dir) = state.downloads.as_ref().filter(|p| p.is_dir()) {
-        d = d.set_directory(dir);
-    }
-    let Some(path) = d.blocking_save_file().and_then(|p| p.into_path().ok()) else {
-        return Ok(None);
-    };
-    state.read(|db, _| {
-        sidecar::write_names(db.conn(), &files.name(), &path)?;
-        sidecar::write_names_copy(db.conn(), &files)?;
-        Ok(())
-    })?;
-    Ok(Some(path.display().to_string()))
 }
 
 /// The import archive for the open book (MIG-170).

@@ -139,6 +139,11 @@ commission.
   add up to its cash.
 - A voided transaction is there at 0.00, with **Void** under
   **Cleared**.
+- Shares that leave an account are negative, so its **Shares** column
+  adds up. Stock splits have no number there: their ratio is under
+  **Action**.
+- **All dates** includes transactions you have dated ahead, so the
+  amounts add up to the balance after those.
 - Notes attached to a transaction are not in the file.
 
 ::: warning

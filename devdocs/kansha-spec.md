@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.191 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.192 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -1151,8 +1151,9 @@ common patterns.
   To, both included, in date order, whatever the register shows. The
   columns are the register's: Date, Action, Security, Ticker, Shares,
   Price, Comm., Amount, Cash, Clr, Memo. Shares and prices at the
-  precision stored (104.144, 10.52308), not as displayed; amounts as
-  plain decimals; dates ISO. Cash is the register's running balance,
+  precision stored (104.144, 10.52308), not as displayed; shares
+  leaving the account negative (0.7.192); amounts as plain decimals;
+  dates ISO. Cash is the register's running balance,
   so the first row's includes everything before From; empty with
   linked cash (INV-300). The file goes to the Downloads folder, never
   over an existing file, with the quoting and formula guard of
@@ -1521,7 +1522,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
 - **MIG-200** [Later][S] OFX/QFX/CSV import of new transactions from
   institutions, with duplicate detection and matching (shares the
   staging area of MIG-040). Matching also covers approved entries
-  from the command line or a phone (CLI-040), so a purchase entered
+  from the command line or a file (CLI-040), so a purchase entered
   on the road is not entered again from the statement. Payee
   renaming rules for downloads are in MIG-207 (formerly PAY-040,
   #110).
@@ -1894,7 +1895,7 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     bank's own name is kept on the entry and shown under the payee.
     Rules set the payee only; the category stays blank and nothing is
     suggested. Matched rows, rows already in review, and entries from
-    the command line or a phone are not renamed; a new or changed rule
+    the command line or a file are not renamed; a new or changed rule
     changes no row already waiting. After a download row's payee is
     changed in Review entries, a rule is offered: the bank's name up to
     its first word with a digit (or starting `#`), the new payee; the
@@ -2123,6 +2124,10 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   Shares, Price, Commission. An account's amounts add up to its balance
   (an investment account's to its cash). A voided transaction is there
   at 0.00 with "Void" under Cleared. Transaction notes are not in it.
+  Shares leaving an account are negative (0.7.192), a split's ratio is
+  under Action, and a conversion in kind entered by its value shows
+  the price that gives. All dates has transactions dated after today
+  too, unlike the reports.
   The dialog says that the file is not encrypted. The file goes to the
   Downloads folder, never over an existing one, with the quoting and
   formula guard of RPT-050, and the app says where it went.
@@ -2940,8 +2945,8 @@ platform has one.
   Import and File Export. File > Import ▸, most used first: Bank or
   Card (OFX/QFX)… (MIG-207), Vanguard or Fidelity…
   (MIG-205, MIG-206), Prices… (PRC-030; was Tools > Import Prices…),
-  QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸ Names for
-  Phones… (CLI-080), Holdings (INV-085), Investment Transactions
+  QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸
+  Holdings (INV-085), Investment Transactions
   (CSV)… (INV-080), then All Transactions (CSV)… (RPT-055). QIF export is not
   planned (0.7.181). Review Entries… (CLI-040)
   stays in File, below them. Navigation bar buttons already chosen keep
@@ -3365,22 +3370,22 @@ platform has one.
 #### 14.3 Command line and file entry (CLI)
 
 Spending transactions can be entered without opening the window: from
-a command line, from a file of entries, or from a phone app's file.
+a command line or from a file of entries (a phone app is [Later],
+CLI-090).
 None of these needs the book's key or reaches the ledger directly:
 every entry waits in a review list until approved in the app.
 Decided 2026-10-12 (D-150 … D-180, Part V).
 
 - **CLI-010** [1.0][S] Kansha accepts spending transactions entered
-  outside the register: one entry from a command line, a file of
-  entries, or a file shared from a phone (CLI-090). Splits are
+  outside the register: one entry from a command line, or a file of
+  entries. Splits are
   allowed; a refund is a negative amount. Transfers and investment
   transactions are not: those stay in the app. The register stays the
   main way to enter transactions.
 
 - **CLI-020** [1.0][S] Entries use a defined format, not free English
   (D-170). A file starts with `kansha-entries 1` (format and version),
-  then an optional `from "<sender>"` line naming who sent it (each
-  phone sets its own name). Each entry is one line:
+  then an optional `from "<sender>"` line naming who sent it. Each entry is one line:
   
   ```
   <date> <payee> <amount> <category | split> acct <account>
@@ -3391,7 +3396,7 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   
   ```
   kansha-entries 1
-  from "Stan's phone"
+  from "My laptop"
   # Ohio trip
   2026-10-12 Shell 45.20 Auto:Fuel acct "Double Cash" memo "Ohio trip"
   2026-10-12 Costco 182.40 split acct Checking
@@ -3405,8 +3410,7 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
     amount. Every split line has its amount.
   - Dates are written out (`2026-10-12`). `kansha add` and `kansha
     run` also take `today`, `yesterday`, and the book's date format;
-    they write dates out before the inbox, so the app and files from
-    phones see only `2026-10-12`.
+    they write dates out before the inbox, so the app sees only `2026-10-12`.
   - Amounts are read as text straight into cents, never through a
     float. A negative amount is a refund.
   - A name with spaces is quoted. `#` starts a comment; blank lines
@@ -3542,23 +3546,24 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   its source (`cli`, `file`), sender, and time received; approval and
   rejection are audited too.
 
-- **CLI-080** [1.0][S] File > Export > Names for Phones… writes a
-  `kansha-names 1` file: the expense categories (with subcategories)
-  and the open spending accounts. No payees. One file for every
-  phone. Kansha also keeps a copy beside the book,
-  `<book>-names.txt`, written each time the book closes and at each
-  export, for the command line's name check (CLI-030).
+- **CLI-080** [1.0][S] Kansha keeps a `kansha-names 1` file beside the
+  book, `<book>-names.txt`: the expense categories (with
+  subcategories) and the open spending accounts. No payees. It is
+  written each time the book closes, for the command line's name check
+  (CLI-030). Exporting it for a phone is part of CLI-090 (File >
+  Export > Names for Phones… was removed in 0.7.192).
 
 - **CLI-090** [Later][S] Phone app: a separate project, not specified
   here. It reads `kansha-names 1`, records entries (memo and splits
   included), and shares `kansha-entries 1` files through the phone's
   share menu (email, Signal, chat apps). Not in 1.0.0 (#60). To cut
-  the friction (0.7.121): an inbox location setting, so the inbox and
-  the names copy can sit in a synced folder the phone also reads and
-  writes; names by QR code at File > Export > Names for Phones…; and
-  encrypted entry files (CLI-060) using the book's public key, given to
-  the phone at pairing. Pairing over the network and polling a mailbox
-  are not planned.
+  the friction (0.7.121): a names export (File > Export > Names for
+  Phones…, built and then removed until the app exists, 0.7.192), with
+  the names as a QR code too; an inbox location setting, so the inbox
+  and the names copy can sit in a synced folder the phone also reads
+  and writes; and encrypted entry files (CLI-060) using a public key
+  given to the phone at pairing. Pairing over the network and polling a
+  mailbox are not planned.
 
 ---
 
@@ -4615,6 +4620,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.192 | 2026-12-25 | RPT-055: in the full export, shares leaving an account are negative, All dates has transactions dated ahead, and a conversion in kind entered by its value shows its price. INV-080: shares leaving the account are negative there too. UI-015, CLI-010, CLI-080, CLI-090: File > Export > Names for Phones… and its command removed until there is a phone app (#60 holds the details); the names copy beside the book stays. Guide: Backups, Investments, Command Line, Entry File Format. |
 | 0.7.191 | 2026-12-25 | UI-048, SECU-070 (#133): Help > User's Guide (PDF) opens the guide at astryx.tools in the web browser, so a correction needs no new install; the PDF is no longer in the installers. The in-app guide stays bundled and works offline. Guide: Introduction. |
 | 0.7.190 | 2026-12-25 | CLI-030: `kansha --version` prints the version number and exits. Guide: Command Line. |
 | 0.7.189 | 2026-12-24 | MIG-207, MIG-200 (#131): checking, savings, and money market OFX/QFX files import as card ones do: money in and out, income categories, check numbers matched and filled in, a transfer in two downloads entered once. MIG-207 (#107): Reconcile after a download starts with an empty date and balance, the download's shown below with Use this balance. New RPT-055 (#130): export all transactions to CSV. New UI-077 (#129): Help > Check for a New Version…; SECU-070 names it. REG-170 (#132): Payee and Category complete in Find/Replace. Migration 0035: `pending_entry.check_num`, `bank_account_id`. API: `check_new_version`, `transactions_export_csv` new; bank preview's `cards` is now `accounts`; `PendingList.income`, `Approved.joined`, `check_num` new. |

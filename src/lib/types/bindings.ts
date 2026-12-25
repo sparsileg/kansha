@@ -649,12 +649,6 @@ export const commands = {
 	 */
 	entriesReject: (ids: number[], options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("entries_reject", { ids }, options)),
 	/**
-	 *  File > Export > Names for Phones… (CLI-080): save the book's account
-	 *  and category names as `kansha-names 1`; the copy beside the book is
-	 *  written too. Returns the saved file's path, `None` when cancelled.
-	 */
-	namesExport: (options?: InvokeOptions) => typedError<string | null, IpcError>(__TAURI_INVOKE("names_export", undefined, options)),
-	/**
 	 *  Read the book's inbox (`<book>-inbox/`): on opening the book, when
 	 *  the window gets focus, and when told files arrived (CLI-040). The
 	 *  first read starts the watch that sends `inbox-changed`.

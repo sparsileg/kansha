@@ -6,7 +6,7 @@ const ok = (n: string) => ({ given: n.toLowerCase(), resolved: n, error: null })
 
 const plain: PendingView = {
   id: 1,
-  sender: "Pat's phone",
+  sender: "Pat's laptop",
   source: "file",
   file_name: "a.txt",
   received_at: "2026-10-12T10:00:00Z",

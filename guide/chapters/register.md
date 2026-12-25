@@ -429,7 +429,7 @@ with that payee, case ignored. The first rule made wins when several
 match. The bank's own name shows under the payee. A rule sets only
 the payee: the category stays blank for you to choose. Rows already
 waiting in Review entries, rows matched to what you typed, and
-entries from your phone are left as they are.
+entries from the command line or a file are left as they are.
 
 The rules are listed in **Tools > Payees** (see [Categories, Payees,
 and Tags](categories.md)).

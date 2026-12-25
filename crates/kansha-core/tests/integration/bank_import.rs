@@ -368,7 +368,7 @@ fn preview(f: &Fx, text: &str, options: &BankOptions) -> kansha_core::import::ba
 #[test]
 fn a_typed_charge_matches_its_row_which_is_cleared_and_not_sent_for_review() {
     let mut f = fx();
-    // Typed on the phone two days before the bank posted it.
+    // Entered from a file two days before the bank posted it.
     let id = typed(&mut f, "2026-10-31", "Corner Grocery", "42.17");
     let p = preview(&f, &card_qfx(""), &BankOptions::default());
     let s = &p.statements[0];

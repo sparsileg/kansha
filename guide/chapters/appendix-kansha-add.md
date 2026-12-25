@@ -1,14 +1,14 @@
 # The Entry File Format {.appendix}
 
 The `kansha-entries 1` format, used by `kansha add`, `kansha run`,
-**File > Import > Entries…**, and files typed on a phone (see
-[Entering from the Command Line](command-line.md)).
+and **File > Import > Entries…** (see [Entering from the Command
+Line](command-line.md)).
 
 ## A File
 
 ```
 kansha-entries 1
-from "My phone"
+from "My laptop"
 # Ohio trip
 2026-10-12 Shell 45.20 Auto:Fuel acct "Double Cash" memo "Ohio trip"
 2026-10-12 Costco 182.40 split acct Checking
@@ -83,8 +83,7 @@ amount.
 
 ## The Names File
 
-**File > Export > Names for Phones…** writes a `kansha-names 1` file:
-the expense categories, with their subcategories, and the open
-spending accounts. It holds no payees and no amounts. Kansha keeps a
-copy beside the book, `<book>-names.txt`, written each time the book
-closes, for `kansha add` to check names against.
+`<book>-names.txt`, beside the book, is a `kansha-names 1` file: the
+expense categories, with their subcategories, and the open spending
+accounts. It holds no payees and no amounts. Kansha writes it each time
+the book closes, for `kansha add` to check names against.

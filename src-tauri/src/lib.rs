@@ -213,7 +213,6 @@ fn specta_builder() -> Builder<tauri::Wry> {
             commands::entries::entries_edit,
             commands::entries::entries_approve,
             commands::entries::entries_reject,
-            commands::entries::names_export,
             commands::entries::entries_inbox_read,
             commands::entries::pick_entries_file,
             commands::entries::entries_import_dropped,

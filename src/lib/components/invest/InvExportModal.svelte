@@ -102,7 +102,8 @@
       </p>
     {:else if resolved}
       <p class="dates">
-        {resolved.from ? `From ${displayDate(resolved.from)}` : "From the first transaction"} &nbsp; To {displayDate(resolved.to)}
+        {resolved.from ? `From ${displayDate(resolved.from)}` : "From the first transaction"} &nbsp; To
+        {all && range.preset === "all_dates" ? "the last one, dated ahead or not" : displayDate(resolved.to)}
       </p>
     {/if}
     <p class="note">Every transaction in the range, oldest first, to the Downloads folder.</p>

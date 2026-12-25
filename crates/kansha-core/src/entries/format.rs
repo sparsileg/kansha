@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! kansha-entries 1
-//! from "Stan's phone"
+//! from "My laptop"
 //! 2026-10-12 Shell 45.20 Auto:Fuel acct "Double Cash" memo "Ohio trip"
 //! 2026-10-12 Costco 182.40 split acct Checking id 1b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d21
 //!   120.00 Food:Groceries
@@ -850,7 +850,7 @@ mod tests {
     }
 
     const SAMPLE: &str = "kansha-entries 1
-from \"Stan's phone\"
+from \"My laptop\"
 2026-10-12 Shell 45.20 Auto:Fuel acct \"Double Cash\" memo \"Ohio trip\"
 2026-10-12 Costco 182.40 split acct Checking id 1B4E28BA-2fa1-4d2a-9c3e-0f6a8b7c5d21
   120.00 Food:Groceries
@@ -861,7 +861,7 @@ from \"Stan's phone\"
     #[test]
     fn reads_the_sample() {
         let f = parse(SAMPLE);
-        assert_eq!(f.from.as_deref(), Some("Stan's phone"));
+        assert_eq!(f.from.as_deref(), Some("My laptop"));
         assert_eq!(f.entries.len(), 3);
         let e = &f.entries[0];
         assert_eq!(
@@ -1052,7 +1052,7 @@ from \"Stan's phone\"
     #[test]
     fn crlf_bom_comments_and_blank_lines() {
         let f = parse(
-            "\u{feff}# phone export\r\nkansha-entries 1\r\n\r\n2026-10-12 Shell 1.00 Auto acct Checking # gas\r\n",
+            "\u{feff}# from a script\r\nkansha-entries 1\r\n\r\n2026-10-12 Shell 1.00 Auto acct Checking # gas\r\n",
         );
         assert_eq!(f.entries.len(), 1);
         assert_eq!(f.entries[0].line, 4);

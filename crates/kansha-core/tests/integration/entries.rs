@@ -57,7 +57,7 @@ const ID2: &str = "2b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d22";
 fn sample() -> String {
     format!(
         "kansha-entries 1
-from \"Pat's phone\"
+from \"Pat's laptop\"
 2026-10-12 Kroger 45.20 groceries acct checking memo \"week\" id {ID1}
 2026-10-12 Target 107.00 split acct \"Double Cash\" id {ID2}
   7.00 Taxes:Sales
@@ -134,7 +134,7 @@ fn an_id_less_file_received_twice_adds_once() {
     let again = receive(&mut f.book, text).unwrap();
     assert_eq!((again.added, again.skipped), (0, 2));
     // The sender and line endings do not make it another file.
-    let resent = format!("kansha-entries 1\r\nfrom \"Phone\"\r\n{}", &text[17..]);
+    let resent = format!("kansha-entries 1\r\nfrom \"Laptop\"\r\n{}", &text[17..]);
     let resent = receive(&mut f.book, &resent).unwrap();
     assert_eq!((resent.added, resent.skipped), (0, 2));
     // A file that differs (one more entry) is new: all of it shows again.
@@ -186,7 +186,7 @@ fn approve_makes_ordinary_transactions_with_the_right_signs() {
     let ids = pending_ids(&f.book);
     let views = review::pending(f.book.conn()).unwrap();
     assert!(views.iter().all(|v| v.ready));
-    assert_eq!(views[0].sender, "Pat's phone");
+    assert_eq!(views[0].sender, "Pat's laptop");
     let (done, _) = approve(&mut f.book, &ids).unwrap();
     assert_eq!(done.txns.len(), 2);
     assert_eq!(done.account, Some(f.chk));
@@ -554,7 +554,7 @@ fn every_step_is_audited() {
         (h[0].action, h[0].origin.as_str()),
         (AuditAction::Create, "system")
     );
-    assert!(h[0].after_json.as_deref().unwrap().contains("Pat's phone"));
+    assert!(h[0].after_json.as_deref().unwrap().contains("Pat's laptop"));
     assert_eq!(
         (h[1].action, h[1].origin.as_str()),
         (AuditAction::Update, "ui")

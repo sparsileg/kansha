@@ -47,7 +47,7 @@ export const MENUS: Menu[] = [
           { id: "file.import_vanguard", label: "Vanguard or Fidelity…" },
           { id: "tools.import_prices", label: "Prices…" },
           { id: "file.import", label: "QIF…" },
-          // Entries from the command line and phones (CLI-030 … CLI-080).
+          // Entries from the command line and files (CLI-030).
           { id: "file.import_entries", label: "Entries…", divider: true },
         ],
       },
@@ -55,7 +55,6 @@ export const MENUS: Menu[] = [
         id: "file.export_menu",
         label: "Export",
         items: [
-          { id: "file.export_names", label: "Names for Phones…" },
           // Written at once to the folder in Settings (INV-085).
           { id: "file.export_holdings", label: "Holdings" },
           // One investment account's register (INV-080).

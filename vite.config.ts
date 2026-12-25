@@ -16,8 +16,9 @@ export default defineConfig(async () => ({
     strictPort: true,
     host: host || false,
     watch: {
-      // Ignore the Rust side: Tauri's own watcher rebuilds it.
-      ignored: ["**/src-tauri/**"],
+      // Ignore the Rust side: Tauri's own watcher rebuilds it. target/ alone
+      // has enough files to use up the system's inotify watches.
+      ignored: ["**/src-tauri/**", "**/target/**"],
     },
   },
   test: {

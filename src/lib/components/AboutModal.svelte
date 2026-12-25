@@ -28,7 +28,7 @@
       <span class="mark" style:--mark="url({mark})" role="img" aria-label="感謝, kansha, in brush calligraphy"></span>
       <div>
         <p class="name">Kansha</p>
-        <p class="meaning"><span lang="ja">感謝</span> <i>kansha</i> — Japanese for gratitude.</p>
+        <p class="meaning">Japanese for gratitude</p>
         <dl>
           <dt>Version</dt>
           <dd>{version}</dd>

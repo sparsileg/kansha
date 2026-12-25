@@ -9,7 +9,8 @@
 //!
 //! An investment account's rows add up to its cash: a purchase takes
 //! cash out, a sale brings its proceeds in, and a reinvestment is income
-//! in and the same amount out. The shares are in their own columns.
+//! in and the same amount out. The shares are in their own columns,
+//! negative when they leave the account.
 //! Quoting and the formula guard are the reports' (RPT-050).
 
 use std::collections::BTreeMap;
@@ -21,7 +22,7 @@ use crate::date::Date;
 use crate::error::{Error, Result};
 use crate::invest::InvAction;
 use crate::ledger::Cleared;
-use crate::money::Money;
+use crate::money::{Money, Price};
 use crate::persistence::ledger::{ExportPosting, ExportTrade, export_postings};
 use crate::persistence::{accounts, securities};
 use crate::reports::csv::line;
@@ -306,6 +307,11 @@ fn write(out: &mut String, names: &Names, head: &ExportPosting, row: &Line<'_>) 
         .and_then(|t| t.security)
         .and_then(|s| names.securities.get(&s));
     let shown = |on: Option<String>| on.unwrap_or_default();
+    // Negative when they leave this account, so a column of them adds up.
+    let shares = row.trade.and_then(|t| {
+        let leaving = t.action.disposes() && t.account == row.account;
+        t.quantity.map(|q| if leaving { -q } else { q })
+    });
     let cells = [
         head.date.to_string(),
         names.account(row.account).to_string(),
@@ -324,7 +330,7 @@ fn write(out: &mut String, names: &Names, head: &ExportPosting, row: &Line<'_>) 
         row.action.clone(),
         shown(sec.map(|s| s.fields.name.clone())),
         shown(sec.and_then(|s| s.fields.ticker.clone())),
-        shown(row.trade.and_then(|t| t.quantity).map(|q| q.to_string())),
+        shown(shares.map(|q| q.to_string())),
         shown(row.trade.and_then(|t| t.price).map(|p| p.to_string())),
         shown(
             row.trade
@@ -336,8 +342,25 @@ fn write(out: &mut String, names: &Names, head: &ExportPosting, row: &Line<'_>) 
     line(out, &head.txn.0.to_string(), &cells);
 }
 
-/// Every transaction in the book dated in `range` (both ends included),
-/// oldest first: closed accounts and void transactions too. The first
+/// The trade with the price its value gives, for a conversion in kind
+/// entered by its value: the value is on no row, being the Roth IRA's cost.
+fn priced(trade: &ExportTrade, postings: &[&ExportPosting]) -> Result<ExportTrade> {
+    let mut t = trade.clone();
+    if t.action == InvAction::RothConversion
+        && t.price.is_none()
+        && let Some(q) = t.quantity
+        && let Some(value) = postings
+            .iter()
+            .find(|p| p.holding && p.account.is_some() && p.account == t.to_account)
+    {
+        t.price = Price::per_share(value.amount, q)?;
+    }
+    Ok(t)
+}
+
+/// Every transaction in the book dated in `range` (both ends included;
+/// "All dates" has those dated ahead too), oldest first: closed accounts
+/// and void transactions too. The first
 /// line names the columns.
 pub fn transactions_csv(
     conn: &Connection,
@@ -345,12 +368,12 @@ pub fn transactions_csv(
     today: Date,
 ) -> Result<TransactionsCsv> {
     let dates = resolve(conn, range, today)?;
-    // "All dates" is worked out from normal transactions; a void one may
-    // be older.
-    let from = if range.preset == DatePreset::AllDates {
-        None
+    // For the reports "All dates" is the first normal transaction through
+    // today; here it is everything, older void ones and later ones too.
+    let (from, to) = if range.preset == DatePreset::AllDates {
+        (None, None)
     } else {
-        dates.from
+        (dates.from, Some(dates.to))
     };
     let names = Names {
         accounts: accounts::list(conn)?
@@ -362,7 +385,7 @@ pub fn transactions_csv(
             .map(|s| (s.id, s))
             .collect(),
     };
-    let postings = export_postings(conn, from, dates.to)?;
+    let postings = export_postings(conn, from, to)?;
     let mut text = String::with_capacity(postings.len() * 96);
     let header: Vec<String> = HEADER[1..].iter().map(|h| (*h).to_string()).collect();
     line(&mut text, HEADER[0], &header);
@@ -373,7 +396,11 @@ pub fn transactions_csv(
             .iter()
             .filter(|p| p.account.is_some() || !p.category.is_empty())
             .collect();
-        let lines = match &head.investment {
+        let trade = match &head.investment {
+            Some(t) => Some(priced(t, &real)?),
+            None => None,
+        };
+        let lines = match &trade {
             Some(t) => invested(&names, t, &real)?,
             None => plain(&names, &real)?,
         };
