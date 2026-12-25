@@ -31,8 +31,8 @@ class ReconcileState {
   inProgress = $state<AccountId[]>([]);
   error = $state<string | null>(null);
   busy = $state(false);
-  /** A card download's balance and date (#107), for the start form of
-   * its account; taken once the form is filled. */
+  /** A download's balance and date (#107), shown on the start form of
+   * its account; taken once shown. */
   offer = $state<ReconcileOffer | null>(null);
   /** Checks being saved, one after another. */
   #checks: Promise<void> = Promise.resolve();

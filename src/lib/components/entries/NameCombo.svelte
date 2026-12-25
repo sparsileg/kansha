@@ -10,18 +10,30 @@
    * category path level fills in ("Car:B" → "Car:BlueForester"). The
    * value is text: a name not listed stays as typed, and review checks
    * it against the book.
+   *
+   * With `free` (Find/Replace, REG-170) nothing is highlighted until the
+   * user moves to it, so text that names nothing stays as typed.
+   * "find" never fills anything in: part of a name is a search. "replace"
+   * fills in as the register does: the first name that starts with the
+   * text, or the category path level.
    */
   let {
     value = $bindable(),
     names,
     label,
     paths = false,
+    free,
+    onenter,
   }: {
     value: string;
     names: string[];
     label: string;
     /** Category paths: fill in the path level being typed. */
     paths?: boolean;
+    /** Text need not be a name; see above. */
+    free?: "find" | "replace";
+    /** Enter with no name highlighted. */
+    onenter?: () => void;
   } = $props();
 
   // matchTargets and completeSegment work on options; "c:" marks the
@@ -31,6 +43,7 @@
   /** What the user typed, without a filled-in completion; the list filters on it. */
   let query = $state("");
   let open = $state(false);
+  /** The highlighted name; -1: none. */
   let active = $state(0);
   let input: HTMLInputElement;
   let pos = $state({ left: 0, top: 0, width: 0, up: false });
@@ -50,12 +63,21 @@
     if (o) value = o.label;
   }
 
+  /** The typed text filled in to a name, or null. */
+  function completion(): { text: string; value: string | null } | null {
+    if (free === "find") return null;
+    if (paths) return completeSegment(options, value);
+    if (free !== "replace" || value.trim() === "" || value !== value.trimStart()) return null;
+    const hit = options.find((o) => o.label.toLowerCase().startsWith(value.toLowerCase()));
+    return hit && hit.label.length > value.length ? { text: hit.label, value: hit.value } : null;
+  }
+
   function oninput(e: Event) {
-    active = 0;
+    active = free ? -1 : 0;
     query = value;
     // Deleting removes a completion; it does not bring it back.
     const deleting = (e as InputEvent).inputType?.startsWith("delete") ?? false;
-    const done = paths && !deleting ? completeSegment(options, value) : null;
+    const done = deleting ? null : completion();
     if (done) {
       value = done.text;
       const at = matches.findIndex((m) => m.value === done.value);
@@ -75,16 +97,21 @@
       e.preventDefault();
       if (!open) {
         query = "";
+        active = 0;
         show();
         return;
       }
       const n = matches.length;
-      if (n > 0) active = (active + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      if (n > 0) active = active < 0 ? (e.key === "ArrowDown" ? 0 : n - 1) : (active + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
       document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: "nearest" });
-    } else if (e.key === "Enter" && open) {
+    } else if (e.key === "Enter" && open && matches[active]) {
       e.preventDefault();
       e.stopPropagation();
       choose(matches[active]);
+    } else if (e.key === "Enter" && free) {
+      e.preventDefault();
+      open = false;
+      onenter?.();
     } else if (e.key === "Escape" && open) {
       e.preventDefault();
       e.stopPropagation();
@@ -102,6 +129,7 @@
   aria-label={label}
   aria-expanded={open}
   aria-controls={listId}
+  aria-activedescendant={open && matches[active] ? `${listId}-${active}` : undefined}
   aria-autocomplete="list"
   autocomplete="off"
   spellcheck="false"

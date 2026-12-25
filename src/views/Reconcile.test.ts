@@ -109,7 +109,7 @@ describe("Reconcile view", () => {
     expect(service.value).toBe("nope");
   });
 
-  it("a card download's balance fills the form once (#107)", async () => {
+  it("a download's balance shows beside an empty form (#107)", async () => {
     listsState.accounts = [
       { id: 1, name: "Checking", status: "open", account_type: "checking" },
       { id: 3, name: "Sapphire", status: "open", account_type: "credit_card" },
@@ -121,11 +121,17 @@ describe("Reconcile view", () => {
     // Another account's form is left alone.
     expect(date().value).toBe("");
     reconcileState.accountId = 3;
-    await vi.waitFor(() => expect(date().value).toBe("01/28/2026"));
-    expect((screen.getByLabelText(/Ending balance/) as HTMLInputElement).value).toBe("1,234.56");
-    expect(screen.getByText(/Filled in from the download/)).toBeTruthy();
+    // The statement's own date and balance are typed; the file's show.
+    expect(await screen.findByText(/The download's balance on 01\/28\/2026 was\s+1,234\.56/)).toBeTruthy();
+    const balance = () => screen.getByLabelText(/Ending balance/) as HTMLInputElement;
+    expect(date().value).toBe("");
+    expect(balance().value).toBe("");
     expect(screen.getByText(/4 rows of the download wait in Review entries/)).toBeTruthy();
     expect(reconcileState.offer).toBeNull();
+    // Without a statement, one button takes both.
+    await fireEvent.click(screen.getByRole("button", { name: "Use this balance" }));
+    expect(date().value).toBe("01/28/2026");
+    expect(balance().value).toBe("1,234.56");
   });
 
   it("the session's statement date gets the year too (#71)", async () => {

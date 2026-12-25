@@ -95,8 +95,9 @@
 
   let form = $state(emptyStartForm());
   let formError = $state<string | null>(null);
-  /** The download's balance the form was filled from (#107, #108). */
-  let fromFile = $state<{ date: string; inReview: number } | null>(null);
+  /** A download's balance and date, shown beside the empty form: the
+   * statement's own are typed (#107). */
+  let fromFile = $state<{ date: string; balance: string; inReview: number } | null>(null);
   $effect(() => {
     // A different account starts a blank form, interest in its own category.
     // Only the account is tracked: the body writes the form it would read.
@@ -110,17 +111,22 @@
     });
   });
   $effect(() => {
-    // A card download's balance (#107) fills the form of its account,
+    // A download's balance (#107) shows on the form of its account,
     // after the reset above; taken once.
     const o = reconcileState.offer;
     if (o === null || o.account !== reconcileState.accountId) return;
     untrack(() => {
-      form.statementDate = displayDate(o.statement_date);
-      form.balance = formatMoney(o.statement_balance);
-      fromFile = { date: o.statement_date, inReview: o.in_review };
+      fromFile = { date: o.statement_date, balance: o.statement_balance, inReview: o.in_review };
       reconcileState.offer = null;
     });
   });
+
+  /** "Use this balance": reconcile to the download, with no statement. */
+  function useFileBalance() {
+    if (!fromFile) return;
+    form.statementDate = displayDate(fromFile.date);
+    form.balance = formatMoney(fromFile.balance);
+  }
 
   async function start(e: SubmitEvent) {
     e.preventDefault();
@@ -361,18 +367,20 @@
         Ending balance
         <input bind:value={form.balance} size="12" class="num" placeholder="0.00" />
       </label>
+      {#if isCard}<p class="dim">Enter the balance you owe as the statement shows it.</p>{/if}
       {#if fromFile}
         <p class="dim from-file">
-          Filled in from the download: the balance on {displayDate(fromFile.date)}. A paper statement's balance differs if charges posted after
-          its closing date; change both to the statement's if you reconcile against it.
+          Type the date and balance from your statement. The download's balance on {displayDate(fromFile.date)} was
+          {formatMoney(fromFile.balance)}.
+          <button type="button" title="Reconcile to the download instead of a statement" onclick={useFileBalance}>Use this balance</button>
         </p>
         {#if fromFile.inReview > 0}
           <p class="err from-file">
-            ⚠ {formatCount(fromFile.inReview)} rows of the download wait in Review entries. The difference cannot reach zero until you approve or
+            ⚠ {formatCount(fromFile.inReview)} rows of the download wait in Review entries. The difference may not reach zero until you approve or
             reject them.
           </p>
         {/if}
-      {:else if isCard}<p class="dim">Enter the balance you owe as the statement shows it.</p>{/if}
+      {/if}
       <fieldset>
         <legend>{names.interest} (optional)</legend>
         <label>Amount <input bind:value={form.interest.amount} size="10" class="num" /></label>

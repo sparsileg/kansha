@@ -22,6 +22,7 @@
   import { registerState } from "../state/register.svelte";
   import { scheduleState } from "../state/schedule.svelte";
   import type { FindField, FindJoin, FindSort, FoundRow } from "../types/bindings";
+  import NameCombo from "./entries/NameCombo.svelte";
   import Modal from "./Modal.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -54,8 +55,18 @@
   ];
   const CLR: Record<string, string> = { unmarked: "", cleared: "c", reconciled: "R" };
 
-  const listFor = (f: FindField) =>
-    f === "category" ? "fr-categories" : f === "payee" ? "fr-payees" : f === "tag" ? "fr-tags" : undefined;
+  const listFor = (f: FindField) => (f === "tag" ? "fr-tags" : undefined);
+
+  // Payee and Category complete as in the register (#132). Find also
+  // offers hidden names, and transfers by account, as old rows have
+  // them; Replace offers what can be set.
+  const paths = (hidden: boolean) =>
+    listsState.categories.filter((c) => hidden || !c.hidden).map((c) => listsState.categoryPath(c.id));
+  const payees = (hidden: boolean) => listsState.payees.filter((p) => hidden || !p.hidden).map((p) => p.name);
+  const findCategories = $derived([...paths(true), ...listsState.accounts.map((a) => `[${a.name}]`)]);
+  const findPayees = $derived(payees(true));
+  const newCategories = $derived(paths(false));
+  const newPayees = $derived(payees(false));
 
   /** Run Find. A new Find checks every row; a re-sort keeps the checks. */
   async function find(keepChecks = false) {
@@ -165,12 +176,6 @@
 </script>
 
 <Modal help="register/find-and-replace" title="Find and replace" fit {onclose}>
-  <datalist id="fr-categories">
-    {#each listsState.categories as c (c.id)}<option value={listsState.categoryPath(c.id)}></option>{/each}
-  </datalist>
-  <datalist id="fr-payees">
-    {#each listsState.payees as p (p.id)}<option value={p.name}></option>{/each}
-  </datalist>
   <datalist id="fr-tags">
     {#each listsState.tags as t (t.id)}<option value={t.name}></option>{/each}
   </datalist>
@@ -191,6 +196,14 @@
             <option value=""></option>
             {#each CLEARED as c (c)}<option value={c}>{c}</option>{/each}
           </select>
+        {:else if row.field === "category" || row.field === "payee"}
+          <NameCombo
+            label="Find value {i + 1}"
+            free="find"
+            names={row.field === "category" ? findCategories : findPayees}
+            bind:value={row.value}
+            onenter={() => void find()}
+          />
         {:else}
           <input
             type="text"
@@ -281,6 +294,17 @@
         <select aria-label="Replace with" bind:value={replaceWith}>
           {#each CLEARED.slice(0, 2) as c (c)}<option value={c}>{c}</option>{/each}
         </select>
+      {:else if replaceField === "category" || replaceField === "payee"}
+        <!-- Its own box per field: a half-open list does not carry over. -->
+        {#key replaceField}
+          <NameCombo
+            label="Replace with"
+            free="replace"
+            paths={replaceField === "category"}
+            names={replaceField === "category" ? newCategories : newPayees}
+            bind:value={replaceWith}
+          />
+        {/key}
       {:else}
         <input
           type="text"
@@ -316,7 +340,8 @@
     align-items: center;
     margin: 0.25rem 0;
   }
-  .query input[type="text"] {
+  .query input[type="text"],
+  .query :global(input.combo) {
     flex: 1;
     min-width: 12rem;
   }

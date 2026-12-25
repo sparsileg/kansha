@@ -219,4 +219,69 @@ describe("Edit > Find/Replace (REG-170)", () => {
     expect(await type("Find value 1", "3/5")).toBe("03/05/2026");
     expect(await type("Replace with", "3/5")).toBe("03/05/2026");
   });
+
+  describe("payees and categories complete as you type (#132)", () => {
+    beforeEach(() => {
+      listsState.payees = [
+        { id: 1, name: "Kroger", hidden: false },
+        { id: 2, name: "Netflix.com", hidden: false },
+        { id: 3, name: "Netflix Gifts", hidden: true },
+      ] as never;
+      listsState.categories = [
+        { id: 1, parent: null, name: "Food", kind: "expense", hidden: false },
+        { id: 2, parent: 1, name: "Groceries", kind: "expense", hidden: false },
+      ] as never;
+      listsState.accounts = [{ id: 7, name: "Savings", status: "open" }] as never;
+    });
+    const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+    const type = (label: string, value: string) =>
+      fireEvent.input(box(label), { target: { value }, inputType: "insertText" });
+    const listed = () => screen.queryAllByRole("option").filter((o) => o.tagName === "LI").map((o) => o.textContent?.trim());
+
+    it("Find lists the names but leaves partial text as typed", async () => {
+      render(FindReplaceModal, { onclose: () => {} });
+      await type("Find value 1", "netf");
+      expect(listed()).toEqual(["Netflix.com", "Netflix Gifts"]);
+      expect(box("Find value 1").value).toBe("netf");
+      await fireEvent.keyDown(box("Find value 1"), { key: "Tab" });
+      await fireEvent.blur(box("Find value 1"));
+      expect(box("Find value 1").value).toBe("netf");
+      // Enter finds with it.
+      await type("Find value 1", "netfl");
+      await fireEvent.keyDown(box("Find value 1"), { key: "Enter" });
+      await screen.findByText("Visa");
+      expect(finds[0].conditions[0].value).toBe("netfl");
+    });
+
+    it("Find takes a name by arrow and Enter, or by mouse", async () => {
+      render(FindReplaceModal, { onclose: () => {} });
+      await type("Find value 1", "netf");
+      await fireEvent.keyDown(box("Find value 1"), { key: "ArrowDown" });
+      await fireEvent.keyDown(box("Find value 1"), { key: "Enter" });
+      expect(box("Find value 1").value).toBe("Netflix.com");
+      expect(finds).toHaveLength(0);
+      await fireEvent.change(screen.getByLabelText("Find field 1"), { target: { value: "category" } });
+      await type("Find value 1", "sav");
+      expect(listed()).toEqual(["[Savings]"]);
+      await fireEvent.mouseDown(screen.getByText("[Savings]"));
+      expect(box("Find value 1").value).toBe("[Savings]");
+    });
+
+    it("Replace with fills the name in; a new one stays as typed", async () => {
+      render(FindReplaceModal, { onclose: () => {} });
+      await type("Replace with", "kro");
+      expect(box("Replace with").value).toBe("Kroger");
+      await type("Replace with", "Kroma Foods");
+      await fireEvent.keyDown(box("Replace with"), { key: "Tab" });
+      expect(box("Replace with").value).toBe("Kroma Foods");
+      // Text inside a name lists it and is still a new name.
+      await type("Replace with", "flix");
+      expect(listed()).toEqual(["Netflix.com"]);
+      await fireEvent.keyDown(box("Replace with"), { key: "Tab" });
+      expect(box("Replace with").value).toBe("flix");
+      await fireEvent.change(screen.getByLabelText("Replace field"), { target: { value: "category" } });
+      await type("Replace with", "Food:G");
+      expect(box("Replace with").value).toBe("Food:Groceries");
+    });
+  });
 });
