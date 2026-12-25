@@ -2,7 +2,8 @@
 
 `/release` in Claude Code does the routine part: software updates,
 guide, version, the complete suite (`just test-all`), commits, issues,
-push, tag, GitHub build, and the `.deb`. It leaves out coverage and
+push, tag, GitHub build, and the `.deb`. Most of it runs in a Claude
+cloud session, with the computer off; `/release finish` does the rest. It leaves out coverage and
 the MSRV check (§3), and what needs Stan: §4, §6, §8, and Publish.
 
 Work through this list before a build is installed over the

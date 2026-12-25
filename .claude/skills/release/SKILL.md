@@ -1,137 +1,49 @@
 ---
 name: release
-description: Release Kansha - update the software it is built from, correct the guide, bump the version, run the complete test suite, commit, close finished issues, push, build on GitHub, and put the .deb in ~/Downloads
-argument-hint: "[version, e.g. 0.109.0; left out: worked out from the changes]"
+description: Release Kansha - start a Claude cloud session that updates the software, corrects the guide, bumps the version, runs the complete test suite, pushes and has GitHub build the installers as a draft, so the computer can be off; "finish" does the last checks on this computer
+argument-hint: "[version, e.g. 0.109.0; left out: worked out from the changes] | finish"
 disable-model-invocation: true
 ---
 
 # Release Kansha
 
-Version asked for (may be empty): $ARGUMENTS
+Asked for (may be empty): $ARGUMENTS
 
-Typing `/release` is the go-ahead for everything below: the complete test
-suite, commits, pushes to `main`, closing finished issues, and pushing the
-version tag. It overrides "Do not commit or push" in `CLAUDE.md` for this
-release only. Don't ask again for those. The GitHub release stays a draft;
-never publish it.
+Two local parts, with the work between them done in a Claude cloud session
+that follows `cloud.md`. Typing `/release` is the go-ahead for all of it,
+including the commits, pushes to `main` and closing of finished issues in
+`cloud.md`. The GitHub release stays a draft; never publish it.
 
-Stop and ask only where a step says so. If you stop, say what is already done
-and what isn't. Run a step's independent commands at the same time, and
-anything that takes minutes in the background.
+## Start (computer on, a few minutes)
 
-## 1. See where things stand
+1. `git fetch --tags`. On `main`, and level with `origin/main`. Uncommitted
+   work isn't seen by the cloud: commit and push it if it's plainly finished
+   (rules in `cloud.md`, step 6, without `[release]`); if it looks half done or
+   you can't tell what it's for, stop and ask. If `main` has diverged, stop and
+   ask. Nothing changed since the last `v*` tag: say so and stop.
+2. `just outdated`. If something "held" is new since Stan last decided, ask
+   once whether to update it now. Put his decisions in the prompt below.
+3. Start one cloud session on `github.com/sparsileg/kansha`, on the Claude
+   environment with full network access (`RemoteTrigger`: create a one-time
+   scheduled task a few minutes ahead, or `run` it). The prompt: follow
+   `.claude/skills/release/cloud.md`; the version asked for; the software
+   Stan holds; that Stan typed `/release`.
+4. Watch it until it has the repo, `scripts/cloud-setup.sh` is running, and it
+   can push (`git push --dry-run origin main`). Then say: "You can turn off
+   your computer now", with the session's link.
 
-- `git fetch --tags`, then: on `main`, and not behind `origin/main`. If it's
-  behind or has diverged, stop and ask.
-- The last release is the newest `v*` tag by version
-  (`git tag --list 'v*' --sort=-v:refname`).
-- Read every commit since that tag, and any uncommitted changes. Uncommitted
-  work goes into the release if it's plainly finished; if it looks half done
-  or you can't tell what it's for, stop and ask.
-- Nothing changed since the last release: say so and stop.
+## Finish (`/release finish`, computer on again)
 
-## 2. Software up to date
-
-- `just outdated`. Take every update marked "in range" (`npm update`,
-  `cargo update`), so that step 5 tests it. `@tauri-apps/api` and the `tauri`
-  crate must have the same major and minor version.
-- The pins on `webview2-com`, `windows-core`, `webkit2gtk` and `gtk` follow the
-  versions Tauri's `wry` uses. After an update each must be in `Cargo.lock`
-  once; if one is there twice, move its pin. Linux tests don't show this: the
-  Windows build fails.
-- Something marked "held" is a pin or a new major version: don't change it
-  unasked. List what is held and ask once whether to update it now or release
-  without it. Don't ask again about one Stan has already decided to hold.
-- Updates that need more than small code changes: stop and ask.
-- `cargo audit` and `npm audit --omit=dev`. An advisory with no fix to take
-  goes in the report.
-
-## 3. Guide, spec and pictures
-
-The tests don't check whether the guide's wording is true, so read:
-
-- For each change since the last release that a user could notice, search every
-  chapter in `guide/chapters/` for statements about it. Compare them with the
-  code, and correct what's wrong or missing. The in-app tour
-  (`src/lib/tour/steps.ts`) gets the same check.
-- If a view in a guide picture looks different now, retake that one:
-  `just ui-guide-shots <id>`, and look at the new picture. Commit only
-  pictures a chapter uses.
-- Each behavior change has its requirement in `devdocs/kansha-spec.md`, a
-  bumped spec version, and an Appendix A entry.
-- A migration that is in a released version is never edited
-  (`git diff <last tag> -- crates/kansha-core/src/persistence/migrations`
-  shows only new files).
-
-## 4. Version
-
-- Use the version asked for. If none was, work it out from all the changes
-  since the last release: y for any new feature or behavior, however small
-  (z goes back to 0); z when there are only fixes and guide updates. x is
-  Stan's decision: if the changes seem to call for it, stop and ask.
-- It must be newer than the last tag, and have no tag or GitHub release yet.
-- `just version <version>`.
-
-## 5. Complete test suite
-
-- `just test-all`, in the background. Logs are in `target/test-all/`. Nothing
-  else heavy at the same time: it times queries.
-- On a failure, find the cause and fix it: the app if the app is wrong, the
-  test only if the test is wrong or a deliberate change made it out of date.
-  An engine bug fix adds a test that fails first. Never loosen, skip or delete
-  a test, or accept a snapshot, to make a failure go away. Stop and ask if the
-  fix needs a decision about how the app should behave.
-- While fixing, rerun only what failed. Then run `just test-all` again from
-  the start: the release needs one complete clean run on the final code.
-- A check that fails once and then passes is a problem to look into, not a
-  pass. Repeat it several times, and fix the cause or report it.
-
-## 6. Commit
-
-- Commit in sensible pieces, following "Workflow" in `CLAUDE.md`: summary of
-  72 characters or less, body wrapped at 72 with requirement IDs, and any
-  API change or Schema change. Software updates get their own commit. The
-  last commit's summary ends with the version, or is `Set <version>`.
-- Stage files by name, and check that nothing private is in them: the repo is
-  public. No account numbers, real amounts, names or home folder paths.
-- `Closes #N` only for issues that step 7 would close; `Refs #N` for others.
-
-## 7. Push and close finished issues
-
-- `git push origin main`.
-- Look at each open issue named in the commits since the last release. Close
-  it only if everything under "Done when" is met: comment with the commit,
-  close it if the push didn't, and set it to Done on the project board (owner
-  `sparsileg`, project 16).
-- Leave open anything partly done, or waiting for Stan to do or check
-  something, and list it in the report.
-
-## 8. Build on GitHub
-
-- Check that `HEAD` is the pushed, tested commit, then
-  `git tag v<version>` and `git push origin v<version>`.
-- Find the `Release` run for that tag and the `CI` run for `main`, and wait
-  for both in the background (`gh run watch <id> --exit-status`). Release
-  has taken 25 to 30 minutes, CI about 9. CI is the only test on Windows.
-- If a job fails, read its log. For a passing fault (network, runner):
-  `gh run rerun <id> --failed`. If the code or workflow needs a fix, make it,
-  test it and push it, then stop and ask before moving the tag or deleting
-  the draft release.
-
-## 9. The .deb
-
-- `just deb <version>`. It checks the version inside the file. Don't install
-  it, and leave older .debs alone.
-
-## 10. Report
-
-Play 10 beeps:
-`for i in $(seq 10); do paplay /usr/share/sounds/freedesktop/stereo/bell.oga; done`
-
-Then say, briefly: the version and why that number; what's in it; software
-updated and software held; what was corrected in the guide; the test results,
-with anything that failed and how it was fixed; API or Schema changes; issues
-closed and left open; the build's result and that the release is a draft until
-Stan publishes it; where the .deb is and the command to install it; whether
-the spec needs syncing to the Claude Project copy; and anything skipped or
-that needs Stan.
+1. Read the cloud session's report, and check it against GitHub: the draft, its
+   files, the tag, and the `CI` run for the tagged commit.
+2. `just perf` on the tagged commit, with nothing heavy beside it. A failure
+   means the release isn't published: say so first.
+3. Set the issues it closed to Done on the project board (owner `sparsileg`,
+   project 16).
+4. `just deb <version>`. It checks the version inside the file. Don't install
+   it, and leave older .debs alone.
+5. Play 10 beeps:
+   `for i in $(seq 10); do paplay /usr/share/sounds/freedesktop/stereo/bell.oga; done`
+6. Report briefly: whether it's ready to publish, the report's main points,
+   software updates left for Stan to decide, the `just perf` result, issues
+   closed and left open, and where the .deb is with the command to install it.
