@@ -15,6 +15,7 @@ pub mod csv;
 pub mod date;
 pub mod entries;
 pub mod error;
+pub mod export;
 pub mod fx;
 pub mod import;
 pub mod insights;
@@ -39,6 +40,7 @@ pub mod spending;
 pub mod testkit;
 mod text_enum;
 pub mod undo;
+pub mod update;
 
 pub use date::{Clock, Date, FixedClock, SystemClock, Timestamp};
 pub use error::{Error, Result};

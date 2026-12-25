@@ -126,8 +126,8 @@ or until Data Cleanup does.
 
 ### Payee rules
 
-Below the list, **Payee rules for card downloads** lists the rules
-that rename a card download's rows as they arrive (see [The
+Below the list, **Payee rules for bank and card downloads** lists the
+rules that rename a download's rows as they arrive (see [The
 Register](register.md)). Each says what the bank's name contains or
 starts with, and the payee to use. **Add rule** makes one; **Edit**
 changes one; **Delete** removes it. Rows a rule already renamed keep

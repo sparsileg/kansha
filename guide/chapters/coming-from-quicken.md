@@ -85,7 +85,10 @@ the cash only.
 For each account, choose what **Import as** does:
 
 - **New account**: Kansha creates it, with the name and type shown.
-  You can change both.
+  You can change both. Check the type: Quicken's file says only that
+  an account is a bank account, so savings accounts come in as
+  **Checking** too. (You can still switch one to **Savings** later, in
+  **Tools > Accounts**.)
 - **Existing account**: the transactions go into an account already
   in the book. When some of the file's transactions have the same
   date and amount as ones already there, the row says so ("⚠ 3 of its
@@ -183,7 +186,7 @@ broker as CSV, then use **True up lots…** in **Tools > Securities**
 ## Undo an Import
 
 **File > Import > QIF… > All imports…** lists every import, QIF,
-Vanguard or Fidelity, and card downloads, newest first, with its file and the number of
+Vanguard or Fidelity, and bank and card downloads, newest first, with its file and the number of
 transactions; **Show all** lists those past the newest ten. **Roll
 back…** deletes the import's transactions, with the accounts,
 categories, payees, tags, and securities it created that nothing else
@@ -220,7 +223,7 @@ order.
 | Quicken | Kansha |
 |:---|:---|
 | Data file | Book |
-| Web Connect, downloaded transactions | Card downloads (File > Import > Bank or Card) |
+| Web Connect, downloaded transactions | Card downloads, and bank downloads (experimental) (File > Import > Bank or Card) |
 | Accept or match downloaded transactions | Matching in the import window; Review entries |
 | Renaming rules | Payee rules (Tools > Payees) |
 | Class | Tag |

@@ -5,7 +5,11 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use kansha_core::Error;
+use kansha_core::update::{self, VersionCheck};
+
 use crate::state::{CmdResult, IpcError};
+use crate::web;
 
 /// The guide JSON among the app's bundled resources.
 pub const GUIDE_JSON_RESOURCE: &str = "help/kansha-guide.json";
@@ -86,6 +90,30 @@ pub fn help_guide(app: tauri::AppHandle) -> CmdResult<Option<Guide>> {
     };
     parse(&bytes)
         .map_err(|e| IpcError::internal(format!("The User's Guide could not be read: {e}")))
+}
+
+/// Help > Check for a New Version (UI-077, #129): ask GitHub for the
+/// latest published release, only when this is clicked. Off the main
+/// thread: the answer can take 15 seconds.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn check_new_version(app: tauri::AppHandle) -> CmdResult<VersionCheck> {
+    let r = web::get(&web::agent(), update::LATEST_URL).map_err(|_| {
+        Error::Invalid(
+            "Kansha could not reach GitHub. Check your internet connection and try again.".into(),
+        )
+    })?;
+    if r.status >= 400 {
+        return Err(Error::Invalid(format!(
+            "GitHub could not answer just now (error {}). Try again later.",
+            r.status
+        ))
+        .into());
+    }
+    Ok(update::check(
+        &r.body,
+        &app.package_info().version.to_string(),
+    )?)
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ const plain: PendingView = {
   memo: "week",
   fitid: null,
   bank_name: null,
+  check_num: "",
   ready: false,
 };
 
@@ -35,12 +36,13 @@ const split: PendingView = {
   ready: true,
 };
 
-let list: PendingList = { entries: [], accounts: [], categories: [] };
+let list: PendingList = { entries: [], accounts: [], categories: [], income: [], money_market: [] };
 let inbox: InboxReport = { received: [], refused: [] };
 let picked: string | null = null;
 let droppedFile: { name: string; bytes: number[] } | null = null;
 let inboxReads = 0;
 const approved: number[][] = [];
+let joined = 0;
 const rejected: number[][] = [];
 const edits: { id: number; edit: EntryEdit }[] = [];
 let offer: RuleOffer | null = null;
@@ -57,7 +59,7 @@ vi.mock("../../api", async (orig) => {
       entriesApprove: (ids: number[]) => {
         approved.push(ids);
         list = { ...list, entries: list.entries.filter((e) => !ids.includes(e.id)) };
-        return Promise.resolve({ status: "ok", data: { txns: ids.map((i) => 100 + i), account: 7 } });
+        return Promise.resolve({ status: "ok", data: { txns: ids.map((i) => 100 + i), account: 7, joined } });
       },
       entriesReject: (ids: number[]) => {
         rejected.push(ids);
@@ -122,8 +124,9 @@ import { openAccount } from "../../shell/nav";
 
 beforeEach(() => {
   cleanup();
-  list = { entries: [plain, split], accounts: ["Checking"], categories: ["Food:Groceries", "Household"] };
+  list = { entries: [plain, split], accounts: ["Checking"], categories: ["Food:Groceries", "Household"], income: ["Salary"], money_market: [] };
   approved.length = 0;
+  joined = 0;
   rejected.length = 0;
   edits.length = 0;
   offer = null;
@@ -520,6 +523,40 @@ describe("ReviewEntries", () => {
     await fireEvent.click(close);
     await tick();
     expect(entriesState.isOpen).toBe(false);
+  });
+
+  it("a bank download's row: money in, its check number, income categories, a joined transfer (#131)", async () => {
+    const pay: PendingView = { ...plain, id: 3, payee: "Payroll", amount: "-1500.00", fitid: "F1", check_num: "", category: ok("Salary"), ready: true };
+    const rent: PendingView = { ...plain, id: 4, payee: "Landlord", fitid: "F2", check_num: "1041", category: ok("Household"), ready: true };
+    list = { ...list, entries: [plain, pay, rent], money_market: ["Reserve"] };
+    joined = 1;
+    render(ReviewEntries);
+    const row = (await screen.findByText("Payroll")).closest("tr")!;
+    expect(row.textContent).toContain("Money in");
+    expect(screen.getByText("Landlord").closest("tr")!.textContent).toContain("Check 1041");
+    expect(screen.getAllByText("Money in").length).toBe(1);
+
+    const offers = async (i: number, label: string, typed: string, name: string) => {
+      await fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[i]);
+      const box = screen.getByLabelText(label);
+      await fireEvent.focus(box);
+      await fireEvent.input(box, { target: { value: typed } });
+      await tick();
+      const found = screen.queryAllByRole("option").some((o) => o.textContent?.includes(name));
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      return found;
+    };
+    for (const [label, typed, name] of [
+      ["Category", "Sal", "Salary"],
+      ["Category", "[Res", "[Reserve]"],
+      ["Account", "Res", "Reserve"],
+    ]) {
+      expect(await offers(0, label, typed, name)).toBe(false);
+      expect(await offers(1, label, typed, name)).toBe(true);
+    }
+
+    await fireEvent.click(within(screen.getByText("Payroll").closest("tr")!).getByRole("button", { name: "Approve" }));
+    await vi.waitFor(() => expect(statusState.message?.text).toMatch(/1 matched a transfer already entered/));
   });
 
   it("asks before rejecting", async () => {

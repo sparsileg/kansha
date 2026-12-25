@@ -13,7 +13,7 @@ describe("menu definitions", () => {
     ]);
     const fileSub = (label: string) => MENUS[0].items.find((i) => i.label === label)?.items?.map((i) => i.label);
     expect(fileSub("Import")).toEqual(["Bank or Card (OFX/QFX)…", "Vanguard or Fidelity…", "Prices…", "QIF…", "Entries…"]);
-    expect(fileSub("Export")).toEqual(["Names for Phones…", "Holdings"]);
+    expect(fileSub("Export")).toEqual(["Names for Phones…", "Holdings", "Investment Transactions (CSV)…", "All Transactions (CSV)…"]);
     expect(MENUS[2].items.map((i) => i.label)).toEqual([
       "Accounts", "Calendar", "Reminders", "Investments", "Insights", "Payees", "Categories", "Tags", "Securities", "Reconcile",
     ]);
@@ -38,7 +38,7 @@ describe("menu definitions", () => {
     expect(sub("Budget")).toEqual(["Budget vs. Actual"]);
     expect(sub("Tax")).toEqual(["Capital Gains", "Tax Schedule", "Tax Summary"]);
     expect(MENUS[4].items.map((i) => i.label)).toEqual(["Create Budget…"]);
-    expect(MENUS[5].items.map((i) => i.label)).toEqual(["Help for this screen (F1)", "User's Guide", "User's Guide (PDF)", "Take a Tour", "About Kansha"]);
+    expect(MENUS[5].items.map((i) => i.label)).toEqual(["Help for this screen (F1)", "User's Guide", "User's Guide (PDF)", "Take a Tour", "Check for a New Version…", "About Kansha"]);
   });
 
   it("Saved Reports lists each folder's reports by name, then Manage", () => {

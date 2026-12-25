@@ -91,7 +91,7 @@ Start from your question and go to the screen that answers it.
 | Add a bank, card, loan, or investment account | [Accounts](accounts.md) |
 | Set up the categories my spending goes into | [Categories, Payees, and Tags](categories.md) |
 | Enter what I spent or earned | [The Register](register.md) |
-| Bring in my credit card's download from its website | [The Register](register.md), Card Downloads |
+| Bring in a download from my bank's or card's website | [The Register](register.md), Bank and Card Downloads |
 | Have Kansha remember bills and paychecks | [Scheduled Transactions](scheduled.md) |
 | See what's coming up and what my balance will be | [Scheduled Transactions](scheduled.md), the Calendar |
 | Check an account against its statement | [Reconciling](reconciling.md) |
@@ -104,16 +104,25 @@ Start from your question and go to the screen that answers it.
 | Get the numbers for my tax return | [Reports](reports.md), Tax reports |
 | Enter a purchase from the terminal or a text file | [Entering from the Command Line](command-line.md) |
 | Keep my data safe, or move it to another computer | [Backups and Restore](backups.md) |
+| Take everything out, for a spreadsheet or another program | [Backups and Restore](backups.md), Take Your Data Out |
 | Change dates, colors, or what opens at startup | [Settings and Themes](settings.md) |
 
 ## Your Data Stays With You
 
 Everything you enter is stored on your own computer, in one file
-called a *book*. No account is needed, and nothing is sent anywhere.
-Kansha never connects to the internet unless you turn on **Allow
-price download** or **Allow currency rate lookup** in Settings. Then
-it sends only the ticker symbols of the securities whose prices it
-fetches, or a currency code and a date, never an amount.
+called a *book*. No account is needed, and nothing in your book is
+sent anywhere. Kansha connects to the internet for three things only,
+each one your choice:
+
+- **Prices**, if you turn on **Allow price download** in Settings. It
+  sends the ticker symbols of the securities whose prices it fetches.
+- **Currency rates**, if you turn on **Allow currency rate lookup** in
+  Settings. It sends a currency code and a date, never an amount.
+- **A new version**, only when you click **Help > Check for a New
+  Version…**. It sends nothing about you or your book.
+
+This guide, and its PDF, are part of Kansha and open without the
+internet.
 
 The book is encrypted. Without your passphrase, the file can't be
 read, by anyone.
@@ -131,6 +140,16 @@ after you change something, and before any big change such as an
 import. A backup on the same disk doesn't survive a failed disk, so
 choose a backup folder somewhere else: a USB drive, a network drive,
 or a cloud-synced folder (see [Backups and Restore](backups.md)).
+
+## New Versions
+
+**Help > Check for a New Version…** asks GitHub, where Kansha is
+published, for the newest version. It says **You have the latest
+version**, or **Version … is available** with a button that opens the
+downloads page in your browser. Kansha never checks by itself and
+never installs anything: download the new version and install it over
+the old one. Your book stays as it is; Kansha backs it up first if the
+new version needs to update it.
 
 ## Moving Around
 

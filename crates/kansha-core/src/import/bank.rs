@@ -1,11 +1,13 @@
-//! Card downloads into the review list (MIG-207, CLI-040): the rows of
-//! an OFX or QFX card statement become pending entries with no category
-//! chosen, to be categorized and approved in File > Review Entries….
-//! Nothing reaches the ledger before approval.
+//! Bank and card downloads into the review list (MIG-207, CLI-040): the
+//! rows of an OFX or QFX statement of a credit card, checking or savings
+//! account become pending entries with no category chosen, to be
+//! categorized and approved in File > Review Entries…. Nothing reaches
+//! the ledger before approval.
 //!
-//! Each statement goes to a credit card account: the one chosen, else
-//! the one chosen for it last time, else the one whose account number
-//! ends in the same four digits. A row received before for that
+//! Each statement goes to an account of its kind, a card's to a credit
+//! card and any other to checking, savings or money market (#131): the one chosen,
+//! else the one chosen for it last time, else the one whose account
+//! number ends in the same four digits. A row received before for that
 //! statement account is skipped once its entry was approved, rejected,
 //! or matched; one still waiting in review is not added again but is
 //! matched anew, and a match takes its entry out of review. A row is
@@ -16,15 +18,23 @@
 //! The import is one batch (MIG-080), archived (MIG-170); rolling it
 //! back removes its entries and the transactions approved from them.
 //!
-//! An entry of amount A posts −A to its account (CLI-040): a card charge
-//! (`TRNAMT` −42.17) is A = 42.17 spent, a payment (`TRNAMT` +250) is
-//! A = −250.
+//! An entry of amount A posts −A to its account (CLI-040): a charge
+//! (`TRNAMT` −42.17) is A = 42.17 spent, a payment to a card or a
+//! deposit (`TRNAMT` +250) is A = −250.
 //!
-//! Matching runs first (#107): a row matches a transaction typed in the
-//! same card account whose posting there equals `TRNAMT` (a split entry
-//! by its total), dated within the match window (10 days unless set;
-//! the last set is kept for the book), reconciled or not,
-//! and not tied to a download's row already. Of several, the closest
+//! A payment from checking to a card, or a move to savings, is one
+//! transfer with a row in each account's download (#131): the second
+//! row matches the transaction the first one brought in. A bank row
+//! holds only its own account's side.
+//!
+//! Matching runs first (#107): a row matches a transaction in the same
+//! account whose posting there equals `TRNAMT` (a split entry by its
+//! total), dated within the match window (10 days unless set; the last
+//! set is kept for the book), reconciled or not, and not tied already to
+//! a row of that account's downloads. A check's number counts (#131):
+//! an entry with that number and amount comes first, up to 180 days
+//! before the row, since a check may be cashed late, and one with
+//! another number does not match. Of several, the closest
 //! date wins, then the earliest entered; each transaction takes one row.
 //! The match marks an unmarked posting cleared, leaves a reconciled one
 //! as it is, and records the row, so it is not
@@ -36,7 +46,7 @@
 //! puts each matched posting's cleared status back as it was, and an
 //! amount changed back unless changed again since.
 //!
-//! The preview also lists the card account's unmarked entries within
+//! The preview also lists the account's unmarked entries within
 //! the rows' dates that no row matches; the result offers Reconcile
 //! with each statement's `LEDGERBAL` as of `DTASOF`.
 
@@ -62,13 +72,14 @@ use crate::persistence::entries::{
 };
 use crate::persistence::{Db, accounts, imports, ledger as ledger_repo, settings};
 
-/// How many days a row's date and a typed entry's may be apart for a
-/// match (#107).
-/// The match window, in days either side, unless one was set.
+/// The match window, in days either side, unless one was set (#107).
 pub const DEFAULT_MATCH_DAYS: u32 = 10;
 /// The widest match window allowed.
 pub const MAX_MATCH_DAYS: u32 = 30;
 const MATCH_DAYS_KEY: &str = "import.ofx.match_days";
+/// How long before its row a check with the same number and amount may
+/// have been written (#131).
+const CHECK_DAYS: u64 = 180;
 
 /// The import's answers: by statement key, the account its rows go to;
 /// `None` leaves the statement out.
@@ -115,28 +126,28 @@ pub enum RowFate {
     /// Received before and approved, its transaction since deleted
     /// (#116): skipped, unless [`RowChoice::Review`] adds it again.
     Deleted,
-    /// Matched to a transaction typed by hand: that one is cleared.
+    /// Matched to a transaction in the register: that one is cleared.
     Matched,
     /// Added to Review entries.
     Review,
 }
 
-/// A transaction typed in the card account that a row matches or may
-/// match.
+/// A transaction in the account that a row matches or may match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 pub struct MatchEntry {
     pub txn: TxnId,
     pub date: Date,
     pub payee: String,
-    /// Its posting to the card account (ledger sign: a charge is
-    /// negative).
+    /// Its posting to the account (ledger sign: a charge is negative).
     pub amount: Money,
     /// Split into more than one category or transfer: its amount is
     /// never changed to the bank's.
     pub split: bool,
-    /// Its posting to the card account is reconciled.
+    /// Its posting to the account is reconciled.
     pub reconciled: bool,
+    /// Its check number; empty when none.
+    pub check_num: String,
 }
 
 /// One row of a statement.
@@ -148,13 +159,16 @@ pub struct BankRowPreview {
     pub fitid: String,
     pub date: Date,
     pub name: String,
-    /// `TRNAMT`: the card account's posting (a charge is negative).
+    /// `TRNAMT`: the account's posting (a charge is negative).
     pub amount: Money,
+    /// The check's number (#131); empty for any other row.
+    pub check_num: String,
     pub fate: RowFate,
     /// The transaction it matches.
     pub txn: Option<MatchEntry>,
     /// Transactions of the same amount within the match window, not
-    /// taken by another row: closest date first.
+    /// taken by another row: the check's own number first, then the
+    /// closest date.
     pub candidates: Vec<MatchEntry>,
     /// More than one transaction could match it: check the one taken.
     pub several: bool,
@@ -204,7 +218,7 @@ pub enum BankMatch {
     Chosen,
     /// Chosen for this statement account before.
     Remembered,
-    /// The only card account whose number ends in the same digits.
+    /// The only account of its kind whose number ends in the same digits.
     Number,
     /// Several end in them: choose one.
     Several,
@@ -212,19 +226,19 @@ pub enum BankMatch {
     None,
     /// Left out in this import.
     Skipped,
-    /// Not a card statement: left out; bank downloads are not
-    /// currently planned (MIG-200).
-    NotCard,
 }
 
-/// A card account the rows may go to.
+/// An account the rows may go to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
-pub struct CardAccount {
+pub struct StatementAccount {
     pub id: AccountId,
     pub name: String,
     /// The account number's last four digits; empty when none is kept.
     pub last4: String,
+    /// A credit card, for card statements; else checking, savings or money
+    /// market.
+    pub card: bool,
 }
 
 /// One statement of the file.
@@ -236,12 +250,14 @@ pub struct BankStatementPreview {
     pub last4: String,
     /// `CREDITCARD`, `CREDITLINE`, `CHECKING`, …
     pub acct_type: String,
+    /// A card's statement: it goes to a credit card account.
+    pub card: bool,
     pub account: Option<AccountId>,
     pub found: BankMatch,
     pub rows: i64,
     /// Rows to add for review.
     pub new: i64,
-    /// Rows matched to transactions typed by hand (#107).
+    /// Rows matched to transactions in the register (#107).
     pub matched: i64,
     /// Rows for review with a near match.
     pub near: i64,
@@ -262,7 +278,7 @@ pub struct BankStatementPreview {
     /// Its rows, but those of amount zero, in the file's order; none
     /// until it has an account.
     pub lines: Vec<BankRowPreview>,
-    /// Transactions in the card account dated within its rows' dates,
+    /// Transactions in the account dated within its rows' dates,
     /// not cleared, that no row matches: not posted yet, or mistyped.
     pub unmatched: Vec<MatchEntry>,
 }
@@ -272,8 +288,8 @@ pub struct BankStatementPreview {
 pub struct BankPreview {
     pub file_name: String,
     pub statements: Vec<BankStatementPreview>,
-    /// Open credit card accounts, to choose from.
-    pub cards: Vec<CardAccount>,
+    /// Open credit card, checking, savings and money market accounts, to choose from.
+    pub accounts: Vec<StatementAccount>,
     pub new: i64,
     pub matched: i64,
     pub near: i64,
@@ -299,7 +315,7 @@ pub struct BankResult {
     pub batch: Option<i64>,
     /// Entries added for review.
     pub added: i64,
-    /// Rows matched to transactions typed by hand, now cleared (#107).
+    /// Rows matched to transactions in the register, now cleared (#107).
     pub matched: i64,
     /// Of those, ones whose amount was changed to the bank's.
     pub updated: i64,
@@ -325,7 +341,7 @@ pub struct ReconcileOffer {
     pub statement_date: Date,
     pub statement_balance: Money,
     /// The statement's rows waiting in Review entries, added now or
-    /// before (#108): the difference cannot reach zero until they are
+    /// before (#108): the difference may not reach zero until they are
     /// approved or rejected.
     pub in_review: i64,
 }
@@ -339,13 +355,18 @@ pub struct BankFile {
     file: OfxFile,
 }
 
+/// The book's match window: the last one set, else the default.
+pub(crate) fn book_match_days(conn: &Connection) -> Result<u32> {
+    Ok(settings::get(conn, MATCH_DAYS_KEY)?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_MATCH_DAYS))
+}
+
 /// The match window: as chosen, else the book's last, else the default.
 fn match_days(conn: &Connection, options: &BankOptions) -> Result<u32> {
     let days = match options.days {
         Some(d) => d,
-        None => settings::get(conn, MATCH_DAYS_KEY)?
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(DEFAULT_MATCH_DAYS),
+        None => book_match_days(conn)?,
     };
     if days > MAX_MATCH_DAYS {
         return Err(Error::Invalid(format!(
@@ -359,9 +380,24 @@ fn remember_key(key: &str) -> String {
     format!("import.ofx.account.{key}")
 }
 
-/// A card statement: `CCSTMTRS`, or a bank statement of a credit line.
-fn is_card(s: &OfxStatement) -> bool {
-    s.card || s.acct_type.eq_ignore_ascii_case("CREDITLINE")
+/// A check number as compared: digits without leading zeros, one to six
+/// of them. Anything else, a word or a bank's long reference, is none.
+fn check_number(s: &str) -> Option<&str> {
+    let s = s.trim();
+    let n = s.trim_start_matches('0');
+    ((1..=6).contains(&n.len()) && s.bytes().all(|b| b.is_ascii_digit())).then_some(n)
+}
+
+/// The number of the check a row is (#131): money out, or called a
+/// check. Banks fill `CHECKNUM` for other rows too, with references.
+fn row_check(t: &OfxTxn) -> Option<&str> {
+    let check = t.trntype.eq_ignore_ascii_case("CHECK") || t.amount < Money::ZERO;
+    check_number(&t.checknum).filter(|_| check)
+}
+
+/// Whether an entry's number is the row's: `None` when either has none.
+fn same_check(row: &str, entry: &MatchCandidate) -> Option<bool> {
+    Some(check_number(row)? == check_number(&entry.check_num)?)
 }
 
 /// What the bank calls a row: its name, else its memo, else its type.
@@ -538,12 +574,12 @@ impl BankFile {
 
     /// What importing with `options` would do. Reads only.
     pub fn preview(&self, conn: &Connection, options: &BankOptions) -> Result<BankPreview> {
-        let cards = card_accounts(conn)?;
+        let accounts = statement_accounts(conn)?;
         let days = match_days(conn, options)?;
         let mut out = BankPreview {
             file_name: self.file_name.clone(),
             statements: Vec::new(),
-            cards: cards.clone(),
+            accounts: accounts.clone(),
             new: 0,
             matched: 0,
             near: 0,
@@ -567,7 +603,7 @@ impl BankFile {
         };
         for s in &self.file.statements {
             let key = s.key();
-            let (account, found) = find_account(conn, &cards, s, options)?;
+            let (account, found) = find_account(conn, &accounts, s, options)?;
             let (rows, repeats) = match account {
                 Some(a) => plan(conn, s, a, days, options.rows.get(&key))?,
                 None => (Vec::new(), Vec::new()),
@@ -600,6 +636,7 @@ impl BankFile {
             out.statements.push(BankStatementPreview {
                 last4: s.last4(),
                 acct_type: s.acct_type.clone(),
+                card: s.is_card(),
                 account,
                 found,
                 rows: i64::try_from(s.txns.len()).unwrap_or(i64::MAX),
@@ -637,7 +674,7 @@ impl BankFile {
         let preview = self.preview(db.conn(), options)?;
         if !preview.ready {
             return Err(Error::Invalid(
-                "choose the card account of each statement first".into(),
+                "choose the account of each statement first".into(),
             ));
         }
         let mut result = BankResult {
@@ -654,7 +691,7 @@ impl BankFile {
             return Ok(result);
         }
         let names: BTreeMap<AccountId, String> = preview
-            .cards
+            .accounts
             .iter()
             .map(|c| (c.id, c.name.clone()))
             .collect();
@@ -696,9 +733,10 @@ impl BankFile {
                 let first = base;
                 base += s.txns.len();
                 let Some(account) = p.account else { continue };
-                let account_name = names.get(&account).cloned().ok_or_else(|| {
-                    Error::Invalid(format!("account {} is not a card", account.0))
-                })?;
+                let account_name = names
+                    .get(&account)
+                    .cloned()
+                    .ok_or_else(|| Error::Invalid(format!("account {} is not open", account.0)))?;
                 if p.found == BankMatch::Chosen {
                     settings::set(tx, &remember_key(&p.key), &account.0.to_string())?;
                 }
@@ -738,6 +776,7 @@ impl BankFile {
                         category_name: Some(String::new()),
                         memo: t.memo.trim().to_string(),
                         splits: Vec::new(),
+                        check_num: l.check_num.clone(),
                         bank_row: Some(BankRow {
                             key: p.key.clone(),
                             fitid: l.fitid.clone(),
@@ -878,16 +917,24 @@ fn unmatched(
         .collect())
 }
 
-/// Open credit card accounts, by name.
-fn card_accounts(conn: &Connection) -> Result<Vec<CardAccount>> {
-    let mut out: Vec<CardAccount> = accounts::list(conn)?
+/// Open credit card, checking, savings and money market accounts, by name.
+fn statement_accounts(conn: &Connection) -> Result<Vec<StatementAccount>> {
+    let mut out: Vec<StatementAccount> = accounts::list(conn)?
         .into_iter()
         .filter(|a| {
-            a.status == AccountStatus::Open && a.fields.account_type == AccountType::CreditCard
+            a.status == AccountStatus::Open
+                && matches!(
+                    a.fields.account_type,
+                    AccountType::CreditCard
+                        | AccountType::Checking
+                        | AccountType::Savings
+                        | AccountType::MoneyMarket
+                )
         })
-        .map(|a| CardAccount {
+        .map(|a| StatementAccount {
             id: a.id,
             last4: ofx::last4(&a.fields.account_number),
+            card: a.fields.account_type == AccountType::CreditCard,
             name: a.fields.name,
         })
         .collect();
@@ -897,22 +944,25 @@ fn card_accounts(conn: &Connection) -> Result<Vec<CardAccount>> {
 
 fn find_account(
     conn: &Connection,
-    cards: &[CardAccount],
+    accounts: &[StatementAccount],
     s: &OfxStatement,
     options: &BankOptions,
 ) -> Result<(Option<AccountId>, BankMatch)> {
-    if !is_card(s) {
-        return Ok((None, BankMatch::NotCard));
-    }
     let key = s.key();
-    let open = |id: AccountId| cards.iter().any(|c| c.id == id);
+    let kind: Vec<&StatementAccount> = accounts.iter().filter(|a| a.card == s.is_card()).collect();
+    let open = |id: AccountId| kind.iter().any(|a| a.id == id);
     if let Some(choice) = options.accounts.get(&key) {
         return Ok(match choice {
             Some(id) if open(*id) => (Some(*id), BankMatch::Chosen),
             Some(id) => {
                 return Err(Error::Invalid(format!(
-                    "account {} is not an open credit card account",
-                    id.0
+                    "account {} is not an open {} account",
+                    id.0,
+                    if s.is_card() {
+                        "credit card"
+                    } else {
+                        "checking, savings or money market"
+                    }
                 )));
             }
             None => (None, BankMatch::Skipped),
@@ -926,7 +976,22 @@ fn find_account(
     }
     let last4 = s.last4();
     if last4.len() == 4 {
-        let fits: Vec<&CardAccount> = cards.iter().filter(|c| c.last4 == last4).collect();
+        let mut fits: Vec<&StatementAccount> =
+            kind.into_iter().filter(|a| a.last4 == last4).collect();
+        // One number for a checking and a savings account: the
+        // statement's type tells them apart.
+        if fits.len() > 1
+            && let Some(t) = bank_type(s)
+        {
+            let of_type = accounts::list(conn)?
+                .into_iter()
+                .filter(|a| a.fields.account_type == t)
+                .map(|a| a.id)
+                .collect::<HashSet<_>>();
+            if fits.iter().any(|a| of_type.contains(&a.id)) {
+                fits.retain(|a| of_type.contains(&a.id));
+            }
+        }
         return Ok(match fits.as_slice() {
             [one] => (Some(one.id), BankMatch::Number),
             [] => (None, BankMatch::None),
@@ -934,6 +999,18 @@ fn find_account(
         });
     }
     Ok((None, BankMatch::None))
+}
+
+/// The account type a bank statement names, of those Kansha tells apart.
+fn bank_type(s: &OfxStatement) -> Option<AccountType> {
+    [
+        ("CHECKING", AccountType::Checking),
+        ("SAVINGS", AccountType::Savings),
+        ("MONEYMRKT", AccountType::MoneyMarket),
+    ]
+    .into_iter()
+    .find(|(n, _)| !s.is_card() && s.acct_type.eq_ignore_ascii_case(n))
+    .map(|(_, t)| t)
 }
 
 /// The words of a name, for a near match: lowercase letters and digits,
@@ -957,6 +1034,7 @@ fn entry(c: &MatchCandidate) -> MatchEntry {
         amount: c.amount,
         split: c.lines > 2,
         reconciled: c.cleared == Cleared::Reconciled,
+        check_num: c.check_num.clone(),
     }
 }
 
@@ -965,8 +1043,9 @@ type PlannedRow = (usize, BankRowPreview);
 
 /// Each row of a statement going to `account` but those of amount zero,
 /// with its index in the statement: received before, matched (#107), or
-/// for review. Choices come first, then the closest pairs of row and
-/// transaction, each taken once. With them, the entries in review that
+/// for review. Choices come first, then checks with their own number
+/// (#131), then the closest pairs of row and transaction, each taken
+/// once. With them, the entries in review that
 /// repeat a row received before.
 fn plan(
     conn: &Connection,
@@ -985,7 +1064,7 @@ fn plan(
         .collect();
     let dates = || own.iter().map(|&i| s.txns[i].date);
     let held = match (dates().min(), dates().max()) {
-        (Some(from), Some(to)) => repo::held_rows(conn, &s.acct_id, from, to)?,
+        (Some(from), Some(to)) => repo::held_rows(conn, &s.acct_key(), from, to)?,
         _ => Vec::new(),
     };
     let (known, repeats) = recognize(s, &own, held);
@@ -1011,6 +1090,7 @@ fn plan(
                 date: t.date,
                 name: t.name.trim().to_string(),
                 amount: t.amount,
+                check_num: row_check(t).unwrap_or_default().to_string(),
                 fate: match (seen, deleted) {
                     (true, Some(_)) => RowFate::Deleted,
                     (true, None) => RowFate::Seen,
@@ -1033,18 +1113,22 @@ fn plan(
         .filter(|&r| !matches!(rows[r].1.fate, RowFate::Seen | RowFate::Deleted))
         .collect();
     let window = Days::new(days);
+    // A check may be cashed long after it was written.
+    let checks = open.iter().any(|&r| !rows[r].1.check_num.is_empty());
+    let back = Days::new(if checks { CHECK_DAYS.max(days) } else { days });
     let first = open.iter().map(|&r| rows[r].1.date).min();
     let last = open.iter().map(|&r| rows[r].1.date).max();
     let found = match (first, last) {
         (Some(a), Some(b)) => {
-            let from = a.naive().checked_sub_days(window).unwrap_or(a.naive());
+            let from = a.naive().checked_sub_days(back).unwrap_or(a.naive());
             let to = b.naive().checked_add_days(window).unwrap_or(b.naive());
             repo::match_candidates(conn, account, Date::from_naive(from), Date::from_naive(to))?
         }
         _ => Vec::new(),
     };
     let by_id: HashMap<TxnId, &MatchCandidate> = found.iter().map(|c| (c.txn, c)).collect();
-    // Per open row: candidates (same amount, in the window) and near
+    // Per open row: candidates (same amount, in the window; a check by
+    // its number, #131) and near
     // matches (same date, a shared word, another amount).
     let mut cands: HashMap<usize, Vec<&MatchCandidate>> = HashMap::new();
     let mut nears: HashMap<usize, Vec<&MatchCandidate>> = HashMap::new();
@@ -1053,13 +1137,32 @@ fn plan(
         let name = words(&row.name);
         let mut c: Vec<&MatchCandidate> = found
             .iter()
-            .filter(|c| c.amount == row.amount && days_apart(c.date, row.date) <= days)
+            .filter(|c| {
+                let apart = days_apart(c.date, row.date);
+                c.amount == row.amount
+                    && match same_check(&row.check_num, c) {
+                        Some(true) => {
+                            apart <= days || (c.date < row.date && apart <= CHECK_DAYS.max(days))
+                        }
+                        Some(false) => false,
+                        None => apart <= days,
+                    }
+            })
             .collect();
-        c.sort_by_key(|c| (days_apart(c.date, row.date), c.txn));
+        c.sort_by_key(|c| {
+            (
+                same_check(&row.check_num, c) != Some(true),
+                days_apart(c.date, row.date),
+                c.txn,
+            )
+        });
         let n = found
             .iter()
             .filter(|c| {
-                c.date == row.date && c.amount != row.amount && !name.is_disjoint(&words(&c.payee))
+                c.date == row.date
+                    && c.amount != row.amount
+                    && same_check(&row.check_num, c)
+                        .unwrap_or_else(|| !name.is_disjoint(&words(&c.payee)))
             })
             .collect();
         cands.insert(r, c);
@@ -1114,18 +1217,19 @@ fn plan(
             )));
         }
     }
-    let mut pairs: Vec<(u64, TxnId, usize)> = open
+    let mut pairs: Vec<(bool, u64, TxnId, usize)> = open
         .iter()
         .filter(|r| !decided.contains(r))
         .flat_map(|&r| {
-            let date = rows[r].1.date;
-            cands[&r]
-                .iter()
-                .map(move |c| (days_apart(c.date, date), c.txn, r))
+            let row = &rows[r].1;
+            cands[&r].iter().map(move |c| {
+                let other = same_check(&row.check_num, c) != Some(true);
+                (other, days_apart(c.date, row.date), c.txn, r)
+            })
         })
         .collect();
     pairs.sort();
-    for (_, id, r) in pairs {
+    for (_, _, id, r) in pairs {
         if decided.contains(&r) || taken.contains_key(&id) {
             continue;
         }
@@ -1136,7 +1240,13 @@ fn plan(
     for &r in &open {
         let free = |c: &&&MatchCandidate| taken.get(&c.txn).is_none_or(|&o| o == r);
         let row = &mut rows[r].1;
-        row.several = cands[&r].len() > 1;
+        // A check found by its number is sure.
+        let sure = by_row.get(&r).is_some_and(|id| {
+            by_id
+                .get(id)
+                .is_some_and(|c| same_check(&row.check_num, c) == Some(true))
+        });
+        row.several = cands[&r].len() > 1 && !sure;
         row.candidates = cands[&r].iter().filter(free).map(|c| entry(c)).collect();
         row.near = nears[&r].iter().filter(free).map(|c| entry(c)).collect();
         if let Some(id) = by_row.get(&r)

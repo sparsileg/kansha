@@ -15,12 +15,14 @@ use crate::accounts::AccountId;
 use crate::categories::TagId;
 use crate::date::Date;
 use crate::error::{Error, Result};
+use crate::invest::{InvAction, SplitRatio};
 use crate::ledger::{
     AccountBalance, Cleared, Counterpart, FindPosting, Posting, PostingId, PostingInput,
     RegisterQuery, RegisterRow, RegisterSort, SearchHit, SearchLine, Target, Txn, TxnId, TxnInput,
     TxnSource,
 };
-use crate::money::Money;
+use crate::money::{Money, Price, Quantity};
+use crate::securities::SecurityId;
 
 // ---------------------------------------------------------------------------
 // Reads
@@ -676,6 +678,115 @@ pub fn find_postings(conn: &Connection) -> Result<Vec<FindPosting>> {
             check_num: r.get("check_num")?,
             txn_memo: r.get("txn_memo")?,
             payee: r.get("payee_name")?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// One posting, with its transaction's header and investment detail, for
+/// the export of every transaction (RPT-055).
+#[derive(Debug, Clone)]
+pub struct ExportPosting {
+    pub txn: TxnId,
+    pub date: Date,
+    pub void: bool,
+    pub check_num: String,
+    pub payee: String,
+    pub txn_memo: String,
+    pub account: Option<AccountId>,
+    /// The category's full path; empty for an account.
+    pub category: String,
+    /// A holding at cost basis, not cash.
+    pub holding: bool,
+    pub amount: Money,
+    pub memo: String,
+    pub cleared: Cleared,
+    /// Tag names, in alphabetical order.
+    pub tags: Vec<String>,
+    pub investment: Option<ExportTrade>,
+}
+
+/// The investment half of an [`ExportPosting`].
+#[derive(Debug, Clone)]
+pub struct ExportTrade {
+    pub account: AccountId,
+    pub action: InvAction,
+    pub security: Option<SecurityId>,
+    pub quantity: Option<Quantity>,
+    pub price: Option<Price>,
+    pub commission: Money,
+    pub split: Option<SplitRatio>,
+    pub to_account: Option<AccountId>,
+}
+
+/// Every posting dated `from` (open when `None`) through `to`, void ones
+/// too, in date, transaction, and line order (RPT-055). A transaction
+/// with none (a stock split) gives one with neither account nor category.
+pub fn export_postings(
+    conn: &Connection,
+    from: Option<Date>,
+    to: Date,
+) -> Result<Vec<ExportPosting>> {
+    let mut stmt = conn.prepare_cached(
+        "WITH RECURSIVE
+            cat_path (id, path) AS (
+                SELECT id, name FROM category WHERE parent_id IS NULL
+                UNION ALL
+                SELECT c.id, cp.path || ':' || c.name FROM category c JOIN cat_path cp ON c.parent_id = cp.id
+            )
+         SELECT t.id AS txn_id, t.txn_date, t.status, t.check_num, ifnull(py.name, '') AS payee,
+                t.memo AS txn_memo, p.account_id, ifnull(cp.path, '') AS path, p.security_id,
+                ifnull(p.amount, 0) AS amount, ifnull(p.memo, '') AS memo,
+                ifnull(p.cleared, 'unmarked') AS cleared,
+                (SELECT group_concat(g.name, char(31)) FROM posting_tag pt
+                 JOIN tag g ON g.id = pt.tag_id WHERE pt.posting_id = p.id) AS tags,
+                i.account_id AS inv_account, i.action, i.security_id AS inv_security,
+                i.quantity, i.price, i.commission, i.split_new, i.split_old, i.to_account_id
+         FROM txn t
+         LEFT JOIN posting p ON p.txn_id = t.id
+         LEFT JOIN payee py ON py.id = t.payee_id
+         LEFT JOIN cat_path cp ON cp.id = p.category_id
+         LEFT JOIN investment_txn i ON i.txn_id = t.id
+         WHERE (:from IS NULL OR t.txn_date >= :from) AND t.txn_date <= :to
+         ORDER BY t.txn_date, t.id, p.line_no",
+    )?;
+    let rows = stmt.query_map(named_params! {":from": from, ":to": to}, |r| {
+        let mut tags: Vec<String> = r
+            .get::<_, Option<String>>("tags")?
+            .map(|t| t.split('\u{1f}').map(str::to_string).collect())
+            .unwrap_or_default();
+        tags.sort();
+        let investment = match r.get::<_, Option<AccountId>>("inv_account")? {
+            Some(account) => Some(ExportTrade {
+                account,
+                action: r.get("action")?,
+                security: r.get("inv_security")?,
+                quantity: r.get("quantity")?,
+                price: r.get("price")?,
+                commission: r.get("commission")?,
+                split: match (r.get("split_new")?, r.get("split_old")?) {
+                    (Some(new), Some(old)) => Some(SplitRatio { new, old }),
+                    _ => None,
+                },
+                to_account: r.get("to_account_id")?,
+            }),
+            None => None,
+        };
+        Ok(ExportPosting {
+            txn: r.get("txn_id")?,
+            date: r.get("txn_date")?,
+            void: r.get::<_, String>("status")? == "void",
+            check_num: r.get("check_num")?,
+            payee: r.get("payee")?,
+            txn_memo: r.get("txn_memo")?,
+            account: r.get("account_id")?,
+            category: r.get("path")?,
+            holding: r.get::<_, Option<SecurityId>>("security_id")?.is_some(),
+            amount: r.get("amount")?,
+            memo: r.get("memo")?,
+            cleared: r.get("cleared")?,
+            tags,
+            investment,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)

@@ -43,9 +43,11 @@ Under **New statement**:
 Kansha enters the interest and the charge as transactions, so you
 don't have to.
 
-For a credit card, a card download can start it for you: after the
-import, **Reconcile …** opens with the date and balance from the file
-filled in (see [Card Downloads](register.md#card-downloads)).
+If you import a download first, most of the ticking is done for you:
+the transactions it matched are already ticked. **Reconcile …** after
+the import opens this form; type the statement's date and balance, or
+click **Use this balance** to reconcile to the download's own (see
+[Bank and Card Downloads](register.md#bank-and-card-downloads)).
 
 ## Tick What the Statement Shows
 

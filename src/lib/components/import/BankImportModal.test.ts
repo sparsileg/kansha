@@ -5,10 +5,10 @@ import type { BankOptions, BankPreview } from "../../types/bindings";
 const calls = vi.hoisted(() => ({ list: [] as string[], options: [] as BankOptions[] }));
 
 const KEY = "83920175|XXXX5652";
-const TYPED = { txn: 31, date: "2026-11-01", payee: "City Parking", amount: "-5.00", split: false, reconciled: false };
+const TYPED = { txn: 31, date: "2026-11-01", payee: "City Parking", check_num: "", amount: "-5.00", split: false, reconciled: false };
 // Same day, a slip in the amount (#107).
-const NEAR = { txn: 32, date: "2026-11-02", payee: "Parking Garage", amount: "-5.50", split: false, reconciled: false };
-const MISSING = { txn: 40, date: "2026-11-10", payee: "Gas Station", amount: "-30.00", split: false, reconciled: false };
+const NEAR = { txn: 32, date: "2026-11-02", payee: "Parking Garage", check_num: "", amount: "-5.50", split: false, reconciled: false };
+const MISSING = { txn: 40, date: "2026-11-10", payee: "Gas Station", check_num: "", amount: "-30.00", split: false, reconciled: false };
 
 // One credit line statement: no card account ends in 5652 until one is chosen.
 function preview(o?: BankOptions): BankPreview {
@@ -22,6 +22,7 @@ function preview(o?: BankOptions): BankPreview {
         key: KEY,
         last4: "5652",
         acct_type: "CREDITLINE",
+        card: true,
         account,
         found: account === null ? "none" : "chosen",
         rows: 25,
@@ -43,6 +44,7 @@ function preview(o?: BankOptions): BankPreview {
                   fitid: "F1",
                   date: "2026-11-02",
                   name: "PARKING",
+                  check_num: "",
                   amount: "-5.00",
                   fate: o?.rows?.[KEY]?.["F1"] === "review" ? "review" : "matched",
                   txn: o?.rows?.[KEY]?.["F1"] === "review" ? null : update ? NEAR : TYPED,
@@ -59,6 +61,7 @@ function preview(o?: BankOptions): BankPreview {
                   fitid: "F9",
                   date: "2026-11-03",
                   name: "BOOKSTORE",
+                  check_num: "",
                   amount: "-12.00",
                   fate: o?.rows?.[KEY]?.["F9"] === "review" ? "review" : "deleted",
                   txn: null,
@@ -75,9 +78,10 @@ function preview(o?: BankOptions): BankPreview {
         unmatched: account === null ? [] : [MISSING],
       },
     ],
-    cards: [
-      { id: 4, name: "Double Cash", last4: "1234" },
-      { id: 5, name: "Sapphire", last4: "5063" },
+    accounts: [
+      { id: 3, name: "Everyday Checking", last4: "7788", card: false },
+      { id: 4, name: "Double Cash", last4: "1234", card: true },
+      { id: 5, name: "Sapphire", last4: "5063", card: true },
     ],
     new: o?.rows?.[KEY]?.["F1"] === "review" ? 24 : 23,
     matched: o?.rows?.[KEY]?.["F1"] === "review" ? 0 : 1,
@@ -154,13 +158,18 @@ describe("Import a card download (MIG-207)", () => {
   it("waits for a card account to be chosen, then adds the new rows to Review entries", async () => {
     const onclose = vi.fn();
     render(BankImportModal, { onclose });
+    expect(screen.getByText(/Importing bank downloads is experimental/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
     await screen.findByText("Card.OFX");
-    expect(screen.getByText(/No card account ends the same/)).toBeTruthy();
+    expect(screen.getByText(/No account ends the same/)).toBeTruthy();
+    // Said on the first page only: a card download is not the experimental kind.
+    expect(screen.queryByText(/experimental/)).toBeNull();
     const add = () => screen.getByRole("button", { name: /^Import:/ }) as HTMLButtonElement;
     expect(add().disabled).toBe(true);
 
     const pick = screen.getByLabelText("Import account ending 5652 into") as HTMLSelectElement;
+    // A card's statement goes to a card (#131).
+    expect(Array.from(pick.options).map((x) => x.value)).toEqual(["", "4", "5"]);
     await fireEvent.change(pick, { target: { value: "5" } });
     await vi.waitFor(() => expect(add().disabled).toBe(false));
     expect(add().textContent).toMatch(/1 matched, 23 to Review entries/);

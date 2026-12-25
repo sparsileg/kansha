@@ -34,6 +34,8 @@ const NAV_LABEL: Record<string, string> = {
   "file.import_entries": "Import entries",
   "file.export_names": "Export names for phones",
   "file.export_holdings": "Export holdings",
+  "file.export_investment": "Export investment transactions",
+  "file.export_all": "Export all transactions",
   "edit.navbar": "Navigation bar",
   "reports.saved": "Saved reports",
   "reports.capital_gains": "Capital Gains",
@@ -50,6 +52,7 @@ const NAV_LABEL: Record<string, string> = {
   "reports.tax_schedule": "Tax Schedule",
   "reports.tax_summary": "Tax Summary",
   "help.guide": "User's Guide",
+  "help.new_version": "Check for a new version",
   "help.about": "About",
 };
 

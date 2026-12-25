@@ -46,11 +46,21 @@ pub struct Before {
     rows: Option<TxnRows>,
     scheduled: bool,
     /// The audit mark before the change; `None` when taken after it
-    /// ([`created_txns`]).
+    /// ([`Before::created`]).
     mark: Option<i64>,
 }
 
 impl Before {
+    /// For a transaction the change created (approving reviewed entries,
+    /// CLI-040), taken after it: undoing removes it.
+    pub fn created() -> Before {
+        Before {
+            rows: None,
+            scheduled: false,
+            mark: None,
+        }
+    }
+
     /// A schedule occurrence links to the transaction.
     pub fn is_scheduled(&self) -> bool {
         self.scheduled
@@ -210,28 +220,10 @@ pub fn after_many(
     }))
 }
 
-/// [`after`] for transactions the change created (approving reviewed
-/// entries, CLI-040): undoing removes them.
-pub fn created_txns(conn: &Connection, txns: &[TxnId], label: &str) -> Result<Option<Undo>> {
-    let befores = txns
-        .iter()
-        .map(|id| {
-            (
-                *id,
-                Before {
-                    rows: None,
-                    scheduled: false,
-                    mark: None,
-                },
-            )
-        })
-        .collect();
-    after_many(conn, befores, label)
-}
-
-/// Reviewed entries were rejected (#116): undoing puts them back as
-/// waiting. `None` for none.
-pub fn rejected(conn: &Connection, entries: &[i64], label: &str) -> Result<Option<Undo>> {
+/// Reviewed entries were decided and no transaction changed: rejected
+/// (#116), or approved as ones already there (#131). Undoing puts them
+/// back as waiting. `None` for none.
+pub fn entries_only(conn: &Connection, entries: &[i64], label: &str) -> Result<Option<Undo>> {
     if entries.is_empty() {
         return Ok(None);
     }

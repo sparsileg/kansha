@@ -4,8 +4,10 @@
   // is marked with ⚠ and its reason, not by colour alone. An entry is
   // edited here, split lines too; a split can also be approved and opened
   // in the register to edit.
-  // Rows come grouped by account (Rust sorts them); a card download's
-  // rows arrive with no category, to fill in here (MIG-207). It is a
+  // Rows come grouped by account (Rust sorts them); a bank or card
+  // download's rows arrive with no category, to fill in here (MIG-207).
+  // Their amounts are spending; money in is below zero, and an income
+  // category fits it (#131). It is a
   // window (a panel), so it waits in the dock while a register is used.
   // When a download row's payee is changed, a renaming rule is offered
   // for later downloads (#110); it is saved only when accepted.
@@ -62,6 +64,12 @@
     void entriesState.close();
   }
 
+  /** What an entry's category may be: for a download's row, income and money market accounts too. */
+  function choices(v: PendingView): string[] {
+    const l = entriesState.list;
+    return v.fitid === null ? l.categories : [...l.categories, ...l.money_market.map((a) => `[${a}]`), ...l.income];
+  }
+
   function fail(e: unknown) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -72,12 +80,14 @@
 
   async function approve(ids: number[]): Promise<void> {
     try {
-      await call(commands.entriesApprove(ids));
+      const done = await call(commands.entriesApprove(ids));
       error = null;
       // An open register shows the new transactions at once.
       await Promise.all([entriesState.load(), registerState.refresh()]);
       const n = ids.length;
-      statusState.show(`Approved ${n} entr${n === 1 ? "y" : "ies"}. Edit > Undo takes ${n === 1 ? "it" : "them"} back.`);
+      // The other side of a transfer already in the register (#131).
+      const joined = done.joined > 0 ? ` ${done.joined} matched a transfer already entered, not added again.` : "";
+      statusState.show(`Approved ${n} entr${n === 1 ? "y" : "ies"}.${joined} Edit > Undo takes ${n === 1 ? "it" : "them"} back.`);
       await focusNext();
     } catch (e) {
       fail(e);
@@ -198,7 +208,7 @@
     if (offer === null) return;
     try {
       await call(commands.payeeRuleSave(offer.rule, offer.kind, offer.pattern, offer.payee));
-      statusState.show("Rule saved: later card downloads use it.");
+      statusState.show("Rule saved: later downloads use it.");
       offer = null;
       error = null;
       await focusNext();
@@ -270,13 +280,13 @@
               <td class="num">
                 <input aria-label="Amount" class="num" bind:value={form.amount} size="9" />
               </td>
-              <td><NameCombo label="Account" names={entriesState.list.accounts} bind:value={form.account} /></td>
+              <td><NameCombo label="Account" names={v.fitid === null ? entriesState.list.accounts : [...entriesState.list.accounts, ...entriesState.list.money_market]} bind:value={form.account} /></td>
               <td>
                 {#if form.splits.length > 0}
                   Split ({form.splits.length})
                 {:else}
                   <div class="line">
-                    <NameCombo label="Category" names={entriesState.list.categories} paths bind:value={form.category} />
+                    <NameCombo label="Category" names={choices(v)} paths bind:value={form.category} />
                     <button type="button" title="Give each part of the amount its own category" onclick={() => void startSplit()}>Split</button>
                   </div>
                 {/if}
@@ -291,7 +301,7 @@
             {#if form.splits.length > 0}
               <tr class="edit">
                 <td colspan="8">
-                  <SplitLines bind:this={splitLines} bind:lines={form.splits} total={form.amount} names={entriesState.list.categories} onerror={fail} />
+                  <SplitLines bind:this={splitLines} bind:lines={form.splits} total={form.amount} names={choices(v)} onerror={fail} />
                 </td>
               </tr>
             {/if}
@@ -300,8 +310,9 @@
               <td>{displayDate(v.date)}</td>
               <td>
                 {v.payee}{#if v.bank_name !== null && v.bank_name !== v.payee}<span class="why">Bank: {v.bank_name}</span>{/if}
+                {#if v.check_num}<span class="why">Check {v.check_num}</span>{/if}
               </td>
-              <td class="num">{formatMoney(v.amount)}</td>
+              <td class="num">{formatMoney(v.amount)}{#if v.fitid !== null && v.amount.startsWith("-")}<span class="why">Money in</span>{/if}</td>
               <td>{@render name(v.account)}</td>
               <td>
                 {#if v.category !== null}

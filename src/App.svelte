@@ -20,6 +20,7 @@
   import EntriesImportModal from "./lib/components/entries/EntriesImportModal.svelte";
   import HistoryModal from "./lib/components/HistoryModal.svelte";
   import AboutModal from "./lib/components/AboutModal.svelte";
+  import NewVersionModal from "./lib/components/NewVersionModal.svelte";
   import PriceImportModal from "./lib/components/invest/PriceImportModal.svelte";
   import ImportModal from "./lib/components/import/ImportModal.svelte";
   import VanguardImportModal from "./lib/components/import/VanguardImportModal.svelte";
@@ -55,6 +56,7 @@
   import StartScreen from "./views/StartScreen.svelte";
   import { fullWindow } from "./lib/shell/windowsize";
   import { isPanel, type PanelKind } from "./lib/shell/panels";
+  import InvExportModal from "./lib/components/invest/InvExportModal.svelte";
   import { MENUS, budgetItems, savedReportItems, type Menu, type MenuItem } from "./lib/shell/menus";
   import { recentItems } from "./lib/shell/books";
   import NewBookModal from "./lib/components/books/NewBookModal.svelte";
@@ -229,10 +231,13 @@
   {#if dialogState.integrity}<IntegrityModal />{/if}
   {#if dialogState.settings}<SettingsModal />{/if}
   {#if dialogState.about}<AboutModal />{/if}
+  {#if dialogState.newVersion}<NewVersionModal onclose={() => (dialogState.newVersion = false)} />{/if}
   {#if dialogState.priceImport}<PriceImportModal onclose={() => (dialogState.priceImport = false)} />{/if}
   {#if dialogState.qifImport}<ImportModal onclose={() => (dialogState.qifImport = false)} />{/if}
   {#if dialogState.bankImport}<BankImportModal onclose={() => (dialogState.bankImport = false)} />{/if}
   {#if dialogState.vanguardImport}<VanguardImportModal onclose={() => (dialogState.vanguardImport = false)} />{/if}
+  {#if dialogState.investmentExport}<InvExportModal onclose={() => (dialogState.investmentExport = false)} />{/if}
+  {#if dialogState.allExport}<InvExportModal all onclose={() => (dialogState.allExport = false)} />{/if}
   {#if dialogState.navbar}<NavBarModal />{/if}
   {#if dialogState.due}<DueDialog />{/if}
   {#if dialogState.loan !== undefined}{#key dialogState.loan}<LoanModal account={dialogState.loan} />{/key}{/if}

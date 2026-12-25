@@ -76,6 +76,12 @@ export function runAction(id: string): void {
       case "file.export_holdings":
         void exportHoldings();
         break;
+      case "file.export_investment":
+        dialogState.investmentExport = true;
+        break;
+      case "file.export_all":
+        dialogState.allExport = true;
+        break;
       case "file.review_entries":
         entriesState.open();
         break;
@@ -97,6 +103,9 @@ export function runAction(id: string): void {
         break;
       case "help.tour":
         tourState.start();
+        break;
+      case "help.new_version":
+        dialogState.newVersion = true;
         break;
       case "help.about":
         dialogState.about = true;

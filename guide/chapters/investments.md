@@ -87,10 +87,11 @@ deposit or a sale entered after the buy it paid for.
 
 ### Export to check against your broker
 
-To compare the register with your broker's activity download, click
-☰ at the top right of the register and choose **Export
-CSV…**. Pick a **Date range** (Year to date at first, or Custom
-dates) and click **Export**. Every transaction in the range goes to a
+To compare the register with your broker's activity download, choose
+**File > Export > Investment Transactions (CSV)…**. Pick the
+**Account** (the one whose register you were viewing is already
+chosen) and a **Date range** (Year to date at first, or Custom
+dates), and click **Export**. Every transaction in the range goes to a
 CSV file in your Downloads folder, oldest first, with the register's
 columns; the status line says where. Shares and prices are written in
 full (104.144, 10.52308), not rounded as the register shows them, so
@@ -522,7 +523,7 @@ Kansha values each holding at the latest price it has.
 - **Download prices**, on the Investments screen, fetches today's
   prices for every security that has a ticker and isn't hidden. It
   needs **Allow price download (internet)** ticked in **Settings >
-  Investments**; until then Kansha never goes online.
+  Investments**; until then Kansha never asks for prices.
 - **File > Import > Prices…** reads a file of prices: one line per
   security, `ticker, price`, with an optional date as `MM/DD/YYYY`.
   Drop the file on the dialog or click **Choose file…**, which opens

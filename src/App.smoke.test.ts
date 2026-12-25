@@ -78,6 +78,7 @@ vi.mock("./lib/api", async (orig) => {
   return {
     ...real,
     commands: {
+      reportRange: () => ok({ from: "2026-01-01", to: "2026-06-30" }),
       appVersion: () => Promise.resolve("x"),
       schemaVersion: () => Promise.resolve(21),
       bookStatus: () =>
@@ -186,13 +187,14 @@ vi.mock("./lib/api", async (orig) => {
 });
 
 import App from "./App.svelte";
+import { runAction } from "./lib/shell/actions";
 import { registerState } from "./lib/state/register.svelte";
 import { dialogState } from "./lib/state/dialogs.svelte";
 import { settingsState } from "./lib/state/settings.svelte";
 import { viewState } from "./lib/state/view.svelte";
 import { windowState } from "./lib/state/windows.svelte";
 import { tourState } from "./lib/state/tour.svelte";
-import { STEPS } from "./lib/tour/steps";
+import { showing, STEPS } from "./lib/tour/steps";
 
 const account = () => screen.findByRole("button", { name: /Savings/ });
 
@@ -521,6 +523,25 @@ describe("App shell", () => {
   });
 });
 
+describe("an account's gear (UI-075)", () => {
+  it("opens Edit account at once", async () => {
+    dialogState.account = undefined;
+    render(App);
+    await fireEvent.click(await account());
+    await fireEvent.click(await screen.findByRole("button", { name: "Edit account details" }));
+    expect((dialogState.account as { name: string } | null | undefined)?.name).toBe("Savings");
+    dialogState.closeAccount();
+  });
+
+  it("File > Export opens the investment transactions export (INV-080)", async () => {
+    render(App);
+    await account();
+    runAction("file.export_investment");
+    expect(await screen.findByRole("dialog", { name: "Export investment transactions" })).toBeTruthy();
+    dialogState.investmentExport = false;
+  });
+});
+
 describe("Help > Take a Tour (UI-076)", () => {
   const box = (title: string) => screen.findByRole("dialog", { name: title });
   const press = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
@@ -556,6 +577,23 @@ describe("Help > Take a Tour (UI-076)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it.each(["left", "right"] as const)("points at the Accounts bar while the panel is closed, on the %s", async (side) => {
+    settingsState.setAccountPanelSide(side);
+    settingsState.setAccountPanelOpen(false);
+    render(App);
+    await screen.findByTitle("Choose an account");
+    await begin();
+    await press("Take the tour");
+    await box("The account list");
+    expect(showing(STEPS[1]).target).toBe("accounts-bar");
+    expect(document.querySelectorAll('[data-tour="accounts-bar"]').length).toBe(1);
+    expect(screen.getByText(/collapsed at the top of the side of the window/)).toBeTruthy();
+    // Opened, the panel itself is what it points at.
+    settingsState.setAccountPanelOpen(true);
+    await screen.findByText(/or collapsed into a menu at the top of that side/);
+    expect(showing(STEPS[1]).target).toBe("accounts");
+  });
+
   it("Esc and Skip end it at every step, on the starting screen", async () => {
     book.invest = true;
     render(App);
@@ -585,6 +623,7 @@ describe("Help > Take a Tour (UI-076)", () => {
     for (const s of STEPS.slice(1)) {
       await box(s.title);
       expect(screen.getByText(s.without ?? s.text)).toBeTruthy();
+      expect(document.querySelector("[data-tour=accounts-bar]")).toBeNull();
       await press(tourState.isLast ? "Done" : "Next");
     }
     await screen.findByRole("heading", { name: "No accounts yet" });

@@ -140,6 +140,28 @@ pub fn report_export_csv(
     Ok(path.display().to_string())
 }
 
+/// File > Export > All Transactions (RPT-055): every transaction in
+/// `range` as CSV to the Downloads folder; returns the file's path. An
+/// existing file is never overwritten.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn transactions_export_csv(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    range: DateRange,
+) -> CmdResult<String> {
+    let (csv, today) = state.read(|db, today| {
+        Ok((
+            kansha_core::export::transactions_csv(db.conn(), &range, today)?,
+            today,
+        ))
+    })?;
+    let path = download_path(&app, "Kansha transactions", &today.to_string(), "csv")?;
+    std::fs::write(&path, csv.text)
+        .map_err(|e| internal(format!("could not write {}: {e}", path.display())))?;
+    Ok(path.display().to_string())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn saved_report_list(state: State<'_, AppState>) -> CmdResult<Vec<SavedReport>> {

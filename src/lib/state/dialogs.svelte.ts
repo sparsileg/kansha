@@ -14,6 +14,8 @@ class DialogState {
   settings = $state(false);
   /** Help > About Kansha. */
   about = $state(false);
+  /** Help > Check for a New Version… (UI-077). */
+  newVersion = $state(false);
   /** File > New… (a named book). */
   newBook = $state(false);
   /** Edit > Find/Replace… (REG-170). */
@@ -40,6 +42,10 @@ class DialogState {
   bankImport = $state(false);
   /** File > Import > Entries… (CLI-030). */
   entriesImport = $state(false);
+  /** File > Export > Investment Transactions (CSV)… (INV-080). */
+  investmentExport = $state(false);
+  /** File > Export > All Transactions (CSV)… (RPT-055). */
+  allExport = $state(false);
   /** The Navigation Bar dialog (which buttons, in what order). */
   navbar = $state(false);
   /** Due, overdue, and auto-entered items (REC-130, REC-070). */

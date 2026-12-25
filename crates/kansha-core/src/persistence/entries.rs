@@ -62,6 +62,8 @@ pub struct NewPending {
     pub category_name: Option<String>,
     pub memo: String,
     pub splits: Vec<PendingSplit>,
+    /// The check number the bank gave (#131); empty when none.
+    pub check_num: String,
     /// A download's row: its account key and the bank's id (MIG-207).
     pub bank_row: Option<BankRow>,
 }
@@ -112,20 +114,26 @@ pub struct PendingEntry {
     pub txn_id: Option<TxnId>,
     pub decided_at: Option<Timestamp>,
     pub splits: Vec<PendingSplit>,
+    /// The check number the bank gave (#131); empty when none.
+    pub check_num: String,
     pub bank_row: Option<BankRow>,
-    /// A download's row matched to a register entry typed by hand
-    /// (#107): the card account whose posting the match marked cleared,
-    /// and that posting's cleared status before.
+    /// The account whose register a download's row stands in since it
+    /// was matched or approved (#131).
+    pub bank_account: Option<AccountId>,
+    /// A download's row matched to a transaction already in the register
+    /// (#107): the account whose posting the match marked cleared, and
+    /// that posting's cleared status before.
     pub matched: Option<(AccountId, Cleared)>,
     /// A match that changed the entry's amount to the bank's (#107):
-    /// its posting to the card account before (ledger sign).
+    /// its posting to the account before (ledger sign).
     pub match_amount_was: Option<Money>,
 }
 
 const SELECT: &str = "SELECT e.id, e.file_id, f.file_name, f.sender, f.source, f.received_at,
         e.line_no, e.uid, e.txn_date, e.payee, e.amount, e.account_name, e.category_name,
         e.memo, e.status, e.txn_id, e.decided_at, e.ofx_key, e.fitid,
-        e.match_account_id, e.match_cleared, e.match_amount_was, e.bank_name
+        e.match_account_id, e.match_cleared, e.match_amount_was, e.bank_name,
+        e.check_num, e.bank_account_id
      FROM pending_entry e JOIN entry_file f ON f.id = e.file_id";
 
 fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingEntry> {
@@ -161,6 +169,8 @@ fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PendingEntry> {
             _ => None,
         },
         match_amount_was: r.get(21)?,
+        check_num: r.get(23)?,
+        bank_account: r.get(24)?,
     })
 }
 
@@ -323,12 +333,14 @@ pub struct MatchCandidate {
     pub cleared: Cleared,
     /// Postings of the whole transaction: more than two is a split.
     pub lines: i64,
+    pub check_num: String,
 }
 
 /// Transactions in `account` dated `from` through `to` that a download's
-/// row may match (#107): not void, the account's posting not reconciled,
-/// and not tied to a download's row already (matched, or approved from
-/// review). Date, then entry order.
+/// row may match (#107): not void, and not tied already (matched, or
+/// approved from review) to a row of this account's downloads. A transfer
+/// tied to a row of its other account only may still take one of this
+/// account's (#131). Date, then entry order.
 pub fn match_candidates(
     conn: &Connection,
     account: AccountId,
@@ -339,14 +351,15 @@ pub fn match_candidates(
         "SELECT t.id, t.txn_date, coalesce(py.name, ''), sum(p.amount),
              CASE WHEN max(p.cleared = 'reconciled') THEN 'reconciled'
                   WHEN max(p.cleared = 'cleared') THEN 'cleared' ELSE 'unmarked' END,
-             (SELECT count(*) FROM posting q WHERE q.txn_id = t.id)
+             (SELECT count(*) FROM posting q WHERE q.txn_id = t.id), t.check_num
          FROM posting p
          JOIN txn t ON t.id = p.txn_id
          LEFT JOIN payee py ON py.id = t.payee_id
          WHERE p.account_id = ?1 AND p.security_id IS NULL
            AND t.txn_date BETWEEN ?2 AND ?3 AND t.status = 'normal'
            AND NOT EXISTS (SELECT 1 FROM pending_entry e
-                           WHERE e.txn_id = t.id AND e.fitid IS NOT NULL)
+                           WHERE e.txn_id = t.id AND e.fitid IS NOT NULL
+                             AND (e.bank_account_id IS NULL OR e.bank_account_id = ?1))
          GROUP BY t.id
          ORDER BY t.txn_date, t.id",
     )?;
@@ -358,6 +371,7 @@ pub fn match_candidates(
             amount: r.get(3)?,
             cleared: r.get(4)?,
             lines: r.get(5)?,
+            check_num: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -380,9 +394,10 @@ pub fn insert_match(
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
              category_name, memo, ofx_key, fitid, status, txn_id, decided_at,
-             match_account_id, match_cleared, match_amount_was, bank_name, bank_date, bank_amount)
+             match_account_id, match_cleared, match_amount_was, bank_name, bank_date, bank_amount,
+             check_num, bank_account_id)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'approved', ?12, ?13, ?14, ?15,
-                 ?16, ?17, iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6))",
+                 ?16, ?17, iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6), ?18, ?14)",
         params![
             file_id,
             e.line_no,
@@ -400,7 +415,8 @@ pub fn insert_match(
             account,
             before,
             amount_was,
-            e.bank_row.as_ref().and_then(|b| b.name.as_ref())
+            e.bank_row.as_ref().and_then(|b| b.name.as_ref()),
+            e.check_num
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -488,9 +504,10 @@ pub fn insert(tx: &Tx<'_>, file_id: i64, e: &NewPending) -> Result<PendingEntry>
     let conn = tx.conn();
     conn.execute(
         "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount, account_name,
-             category_name, memo, ofx_key, fitid, bank_name, bank_date, bank_amount)
+             category_name, memo, ofx_key, fitid, bank_name, bank_date, bank_amount,
+             check_num)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                 iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6))",
+                 iif(?10 IS NULL, NULL, ?4), iif(?10 IS NULL, NULL, -?6), ?13)",
         params![
             file_id,
             e.line_no,
@@ -503,7 +520,8 @@ pub fn insert(tx: &Tx<'_>, file_id: i64, e: &NewPending) -> Result<PendingEntry>
             e.memo,
             e.bank_row.as_ref().map(|b| &b.key),
             e.bank_row.as_ref().map(|b| &b.fitid),
-            e.bank_row.as_ref().and_then(|b| b.name.as_ref())
+            e.bank_row.as_ref().and_then(|b| b.name.as_ref()),
+            e.check_num
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -579,21 +597,77 @@ pub fn update(tx: &Tx<'_>, id: i64, f: &PendingFields) -> Result<PendingEntry> {
     Ok(after)
 }
 
-/// Set an entry's status (and transaction), audited. Back to pending
-/// clears both.
-pub fn set_status(
+/// Set an entry's status without a transaction, audited: rejected, or
+/// back to pending, which clears what approving had set.
+pub fn set_status(tx: &Tx<'_>, id: i64, status: PendingStatus) -> Result<PendingEntry> {
+    let decided = (status != PendingStatus::Pending).then(|| tx.now());
+    audited(tx, id, |conn| {
+        conn.execute(
+            "UPDATE pending_entry SET status = ?2, txn_id = NULL, decided_at = ?3,
+                 bank_account_id = NULL, match_account_id = NULL, match_cleared = NULL,
+                 match_amount_was = NULL
+             WHERE id = ?1",
+            params![id, status, decided],
+        )
+    })
+}
+
+/// Approve an entry as transaction `txn`, audited; `account` is where a
+/// download's row then stands. With `matched`, the transaction was in
+/// the register already (#131): its posting's cleared status before.
+pub fn set_approved(
     tx: &Tx<'_>,
     id: i64,
-    status: PendingStatus,
-    txn: Option<TxnId>,
+    txn: TxnId,
+    account: AccountId,
+    matched: Option<Cleared>,
+) -> Result<PendingEntry> {
+    audited(tx, id, |conn| {
+        conn.execute(
+            "UPDATE pending_entry SET status = 'approved', txn_id = ?2, decided_at = ?3,
+                 bank_account_id = iif(fitid IS NULL, NULL, ?4),
+                 match_account_id = iif(?5 IS NULL, NULL, ?4), match_cleared = ?5
+             WHERE id = ?1",
+            params![id, txn, tx.now(), account, matched],
+        )
+    })
+}
+
+/// Entries of other imports matched to `txn` (#131): the other side of a
+/// transfer an import approved.
+pub fn matched_elsewhere(conn: &Connection, txn: TxnId, batch: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT e.id FROM pending_entry e JOIN entry_file f ON f.id = e.file_id
+         WHERE e.txn_id = ?1 AND e.match_cleared IS NOT NULL AND f.import_batch_id <> ?2
+         ORDER BY e.id",
+    )?;
+    let rows = stmt.query_map(params![txn, batch], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Make a matched entry the one its transaction came from, audited: the
+/// import that made the transfer is rolled back, and this one's download
+/// still holds it (#131). Rolling this one back then deletes it.
+pub fn take_over(tx: &Tx<'_>, id: i64) -> Result<PendingEntry> {
+    audited(tx, id, |conn| {
+        conn.execute(
+            "UPDATE pending_entry SET match_account_id = NULL, match_cleared = NULL,
+                 match_amount_was = NULL
+             WHERE id = ?1",
+            [id],
+        )
+    })
+}
+
+/// Change one entry, with its audit entry.
+fn audited(
+    tx: &Tx<'_>,
+    id: i64,
+    change: impl FnOnce(&Connection) -> rusqlite::Result<usize>,
 ) -> Result<PendingEntry> {
     let conn = tx.conn();
     let before = get(conn, id)?;
-    let decided = (status != PendingStatus::Pending).then(|| tx.now());
-    conn.execute(
-        "UPDATE pending_entry SET status = ?2, txn_id = ?3, decided_at = ?4 WHERE id = ?1",
-        params![id, status, txn, decided],
-    )?;
+    change(conn)?;
     let after = get(conn, id)?;
     audit::record(
         tx,

@@ -175,7 +175,7 @@ fn review_checks_names_against_the_book() {
         v[0].category.as_ref().unwrap().error.as_deref(),
         Some("no category “Grocries”; did you mean Food:Groceries?")
     );
-    // Income categories are not offered.
+    // Income categories are only for a download's rows (#131).
     assert!(v[1].category.as_ref().unwrap().resolved.is_none());
 }
 

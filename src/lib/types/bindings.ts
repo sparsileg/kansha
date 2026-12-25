@@ -20,6 +20,12 @@ export const commands = {
 	 */
 	helpGuide: (options?: InvokeOptions) => typedError<Guide | null, IpcError>(__TAURI_INVOKE("help_guide", undefined, options)),
 	/**
+	 *  Help > Check for a New Version (UI-077, #129): ask GitHub for the
+	 *  latest published release, only when this is clicked. Off the main
+	 *  thread: the answer can take 15 seconds.
+	 */
+	checkNewVersion: (options?: InvokeOptions) => typedError<VersionCheck, IpcError>(__TAURI_INVOKE("check_new_version", undefined, options)),
+	/**
 	 *  Today's date from the app clock (financial dates never come from the
 	 *  browser).
 	 */
@@ -746,6 +752,12 @@ export const commands = {
 	 *  the file's path. An existing file is never overwritten.
 	 */
 	reportExportCsv: (settings: ReportSettings, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("report_export_csv", { settings }, options)),
+	/**
+	 *  File > Export > All Transactions (RPT-055): every transaction in
+	 *  `range` as CSV to the Downloads folder; returns the file's path. An
+	 *  existing file is never overwritten.
+	 */
+	transactionsExportCsv: (range: DateRange, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("transactions_export_csv", { range }, options)),
 	savedReportList: (options?: InvokeOptions) => typedError<SavedReport[], IpcError>(__TAURI_INVOKE("saved_report_list", undefined, options)),
 	savedReportCreate: (name: string, settings: ReportSettings, options?: InvokeOptions) => typedError<SavedReport, IpcError>(__TAURI_INVOKE("saved_report_create", { name, settings }, options)),
 	savedReportUpdate: (id: SavedReportId, name: string, settings: ReportSettings, options?: InvokeOptions) => typedError<SavedReport, IpcError>(__TAURI_INVOKE("saved_report_update", { id, name, settings }, options)),
@@ -1070,6 +1082,8 @@ export type Appearance = {
 export type Approved = {
 	/**  The new transactions, in the order of the entries given. */
 	txns: TxnId[],
+	/**  Rows that joined a transfer already in the register (#131). */
+	joined: number,
 	/**  The account of the first one, to open it in its register. */
 	account: AccountId | null,
 };
@@ -1216,19 +1230,14 @@ export type BankMatch =
 "chosen" | 
 /**  Chosen for this statement account before. */
 "remembered" | 
-/**  The only card account whose number ends in the same digits. */
+/**  The only account of its kind whose number ends in the same digits. */
 "number" | 
 /**  Several end in them: choose one. */
 "several" | 
 /**  None does: choose one. */
 "none" | 
 /**  Left out in this import. */
-"skipped" | 
-/**
- *  Not a card statement: left out; bank downloads are not
- *  currently planned (MIG-200).
- */
-"not_card";
+"skipped";
 
 /**
  *  The import's answers: by statement key, the account its rows go to;
@@ -1251,8 +1260,8 @@ export type BankOptions = {
 export type BankPreview = {
 	file_name: string,
 	statements: BankStatementPreview[],
-	/**  Open credit card accounts, to choose from. */
-	cards: CardAccount[],
+	/**  Open credit card, checking, savings and money market accounts, to choose from. */
+	accounts: StatementAccount[],
 	new: number,
 	matched: number,
 	near: number,
@@ -1276,7 +1285,7 @@ export type BankResult = {
 	batch: number | null,
 	/**  Entries added for review. */
 	added: number,
-	/**  Rows matched to transactions typed by hand, now cleared (#107). */
+	/**  Rows matched to transactions in the register, now cleared (#107). */
 	matched: number,
 	/**  Of those, ones whose amount was changed to the bank's. */
 	updated: number,
@@ -1302,14 +1311,17 @@ export type BankRowPreview = {
 	fitid: string,
 	date: string,
 	name: string,
-	/**  `TRNAMT`: the card account's posting (a charge is negative). */
+	/**  `TRNAMT`: the account's posting (a charge is negative). */
 	amount: string,
+	/**  The check's number (#131); empty for any other row. */
+	check_num: string,
 	fate: RowFate,
 	/**  The transaction it matches. */
 	txn: MatchEntry | null,
 	/**
 	 *  Transactions of the same amount within the match window, not
-	 *  taken by another row: closest date first.
+	 *  taken by another row: the check's own number first, then the
+	 *  closest date.
 	 */
 	candidates: MatchEntry[],
 	/**  More than one transaction could match it: check the one taken. */
@@ -1342,12 +1354,14 @@ export type BankStatementPreview = {
 	last4: string,
 	/**  `CREDITCARD`, `CREDITLINE`, `CHECKING`, … */
 	acct_type: string,
+	/**  A card's statement: it goes to a credit card account. */
+	card: boolean,
 	account: AccountId | null,
 	found: BankMatch,
 	rows: number,
 	/**  Rows to add for review. */
 	new: number,
-	/**  Rows matched to transactions typed by hand (#107). */
+	/**  Rows matched to transactions in the register (#107). */
 	matched: number,
 	/**  Rows for review with a near match. */
 	near: number,
@@ -1373,7 +1387,7 @@ export type BankStatementPreview = {
 	 */
 	lines: BankRowPreview[],
 	/**
-	 *  Transactions in the card account dated within its rows' dates,
+	 *  Transactions in the account dated within its rows' dates,
 	 *  not cleared, that no row matches: not posted yet, or mistyped.
 	 */
 	unmatched: MatchEntry[],
@@ -1512,14 +1526,6 @@ export type CalendarTxn = {
 	payee: PayeeId | null,
 	/**  The account's amount (sign as in its register). */
 	amount: string,
-};
-
-/**  A card account the rows may go to. */
-export type CardAccount = {
-	id: AccountId,
-	name: string,
-	/**  The account number's last four digits; empty when none is kept. */
-	last4: string,
 };
 
 /**  The figures the Insights cards show. */
@@ -3033,26 +3039,22 @@ export type Manifest = {
 	kind: BackupKind,
 };
 
-/**
- *  A transaction typed in the card account that a row matches or may
- *  match.
- */
+/**  A transaction in the account that a row matches or may match. */
 export type MatchEntry = {
 	txn: TxnId,
 	date: string,
 	payee: string,
-	/**
-	 *  Its posting to the card account (ledger sign: a charge is
-	 *  negative).
-	 */
+	/**  Its posting to the account (ledger sign: a charge is negative). */
 	amount: string,
 	/**
 	 *  Split into more than one category or transfer: its amount is
 	 *  never changed to the bank's.
 	 */
 	split: boolean,
-	/**  Its posting to the card account is reconciled. */
+	/**  Its posting to the account is reconciled. */
 	reconciled: boolean,
+	/**  Its check number; empty when none. */
+	check_num: string,
 };
 
 /**
@@ -3252,6 +3254,10 @@ export type PendingList = {
 	 *  accounts as transfers (`[Checking]`).
 	 */
 	categories: string[],
+	/**  Visible income categories, also for a download's rows (#131). */
+	income: string[],
+	/**  Open money market accounts, also for a download's rows (#131). */
+	money_market: string[],
 };
 
 /**  A pending entry for review, its names checked against the book. */
@@ -3263,7 +3269,7 @@ export type PendingView = {
 	received_at: string,
 	date: string,
 	payee: string,
-	/**  What was spent; negative for a refund. */
+	/**  What was spent; negative for a refund or a deposit. */
 	amount: string,
 	account: NameCheck,
 	/**
@@ -3273,6 +3279,8 @@ export type PendingView = {
 	category: NameCheck | null,
 	splits: SplitView[],
 	memo: string,
+	/**  The check number the bank gave (#131); empty when none. */
+	check_num: string,
 	/**  Every name resolved: it can be approved as it is. */
 	ready: boolean,
 	/**  The bank's id of a download's row (MIG-207). */
@@ -3517,7 +3525,7 @@ export type ReconcileOffer = {
 	statement_balance: string,
 	/**
 	 *  The statement's rows waiting in Review entries, added now or
-	 *  before (#108): the difference cannot reach zero until they are
+	 *  before (#108): the difference may not reach zero until they are
 	 *  approved or rejected.
 	 */
 	in_review: number,
@@ -3985,7 +3993,7 @@ export type RowFate =
  *  (#116): skipped, unless [`RowChoice::Review`] adds it again.
  */
 "deleted" | 
-/**  Matched to a transaction typed by hand: that one is cleared. */
+/**  Matched to a transaction in the register: that one is cleared. */
 "matched" | 
 /**  Added to Review entries. */
 "review";
@@ -4536,6 +4544,19 @@ export type StartInput = {
 	service_charge: StatementItem | null,
 };
 
+/**  An account the rows may go to. */
+export type StatementAccount = {
+	id: AccountId,
+	name: string,
+	/**  The account number's last four digits; empty when none is kept. */
+	last4: string,
+	/**
+	 *  A credit card, for card statements; else checking, savings or money
+	 *  market.
+	 */
+	card: boolean,
+};
+
 /**
  *  Interest earned or a service charge from the statement, entered as a
  *  transaction when the session starts (RCN-020).
@@ -4770,6 +4791,16 @@ export type VanguardOptions = {
 export type VerifyResult = {
 	manifest: Manifest,
 	integrity: IntegrityReport,
+};
+
+/**  What Help > Check for a New Version found. */
+export type VersionCheck = {
+	/**  This version. */
+	current: string,
+	/**  The version to download; `None` when this one is the latest. */
+	newer: string | null,
+	/**  Where to download it. */
+	downloads: string,
 };
 
 /**

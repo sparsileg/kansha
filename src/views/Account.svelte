@@ -1,9 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import ContextMenu from "../lib/components/ContextMenu.svelte";
-  import MenuButton from "../lib/components/MenuButton.svelte";
+  import GearButton from "../lib/components/GearButton.svelte";
   import RegisterGrid from "../lib/components/RegisterGrid.svelte";
-  import InvExportModal from "../lib/components/invest/InvExportModal.svelte";
   import InvestmentAccount from "../lib/components/invest/InvestmentAccount.svelte";
   import { dialogState } from "../lib/state/dialogs.svelte";
   import { listsState } from "../lib/state/lists.svelte";
@@ -20,15 +18,6 @@
   onMount(() => {
     if (registerState.stale) void registerState.reload();
   });
-
-  let menu = $state<{ x: number; y: number } | null>(null);
-  /** Export CSV… open (INV-080); investment accounts only. */
-  let exporting = $state(false);
-
-  function openMenu(e: MouseEvent) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    menu = menu ? null : { x: r.right, y: r.bottom };
-  }
 </script>
 
 {#if account}
@@ -41,25 +30,10 @@
       {#if reconciling(account.id)}
         <button type="button" onclick={() => void backToReconcile()}>Back to Reconcile</button>
       {/if}
-      <span class="menu-at"><MenuButton label="Account options" onclick={openMenu} /></span>
+      <span class="gear-at"><GearButton label="Edit account details" onclick={() => dialogState.editAccount(account)} /></span>
     </header>
-    {#if menu}
-      <ContextMenu
-        x={menu.x}
-        y={menu.y}
-        onclose={() => (menu = null)}
-        items={[
-          { label: "Edit account details…", action: () => dialogState.editAccount(account) },
-          ...(account.account_type === "loan"
-            ? [{ label: "Loan details…", action: () => (dialogState.loan = account.id) }]
-            : []),
-          ...(account.investment ? [{ label: "Export CSV…", action: () => (exporting = true) }] : []),
-        ]}
-      />
-    {/if}
     {#if account.investment}
       {#key account.id}<InvestmentAccount {account} />{/key}
-      {#if exporting}<InvExportModal {account} onclose={() => (exporting = false)} />{/if}
     {:else}
       {#if registerState.error}<p class="err">{registerState.error}</p>{/if}
       {#key account.id}
@@ -84,8 +58,8 @@
     gap: 0.5rem 1.5rem;
     align-items: center;
   }
-  /* The ☰ is at the view's right edge. */
-  .menu-at {
+  /* The gear is at the view's right edge. */
+  .gear-at {
     margin-left: auto;
   }
   h1 {

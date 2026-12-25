@@ -272,13 +272,17 @@ conditions and changes them all at once:
 1. Choose a field (Amount, Category, Check #, Cleared status, Date,
    Memo, Payee, or Tag), a comparison (Contains, Exactly, Starts
    with, Ends with, Greater, Less, and so on), and the value.
+   Payee and Category list the names that match as you type. Choose
+   one, or leave part of a name for **Contains** to find.
 2. **Add row** for more conditions, joined by **And** or **Or**.
    **Show matches within splits** lists matching split lines.
 3. Tick the matches to change, or use **Select all**.
 4. Choose the **Replace** field, type what goes in **With:**, and
    click **Replace all**. The Replace field starts as Payee and
    changes to match whenever you change a Find field, so it's
-   usually already right; changing it doesn't touch the Find rows.
+   usually already right; changing it doesn't touch the Find rows. A
+   payee or category fills in as you type, as in the register; a new
+   name works too.
 
 ::: tip
 Kansha backs up the book before **Replace all**, and one Undo
@@ -299,22 +303,38 @@ would undo work you've checked against a statement.
 A closed account's transactions can't be changed until the account
 is reopened (see [Accounts](accounts.md)).
 
-## Card Downloads
+## Bank and Card Downloads
 
-Your card's website can download its activity as an OFX or QFX file
-(often called "Quicken" or "Money" format). **File > Import > Bank or
-Card (OFX/QFX)…** matches its rows against the purchases you typed
-in and adds the rest to **Review entries**, not straight to the
-register. Choose the file, or drop it on the window.
+The website of your bank or credit card can download an account's
+activity as an OFX or QFX file (often called "Quicken" or "Money"
+format). **File > Import > Bank or Card (OFX/QFX)…** matches its rows
+against the transactions you typed in and adds the rest to **Review
+entries**, not straight to the register. Choose the file, or drop it
+on the window.
 
-Each statement in the file goes to the credit card account whose
-account number ends in the same four digits (set in the account's
-details). If none or several do, choose one; Kansha remembers the
-choice for next time. **Leave out** skips a statement.
+Each statement in the file goes to the checking, savings, money
+market, or credit card account whose account number ends in the same
+four digits (set in the account's details). If none or several do,
+choose one; Kansha remembers the choice for next time. **Leave out**
+skips a statement.
+Downloads from Vanguard and Fidelity have their own import (see
+[Investments](investments.md)).
+
+::: warning
+**Importing bank downloads is experimental.** Checking, savings, and
+money market files are not very well tested yet: so far only with
+made-up files, not one from a real bank, and banks write them a little
+differently. Back up first (see
+[Backups](backups.md)), and check each import against your bank's
+website. **All imports…** can roll one back. If
+your bank's file doesn't work, please write to
+`feedback@astryx.tools` and say which bank it is. Don't send the
+file: it holds your account number and transactions.
+:::
 
 ### Matching What You Typed
 
-A row matches a transaction you typed in the same card account when
+A row matches a transaction you typed in the same account when
 the amounts are the same (a split purchase matches by its total), the
 dates are close enough (10 days apart at most, unless you change
 it), and the transaction has not been
@@ -323,6 +343,10 @@ reaches back past what you entered and reconciled sends only the new
 rows to Review entries. The match marks your transaction cleared (a
 reconciled one stays reconciled) and changes nothing else: your payee, category and splits
 stay. The row does not go to Review entries.
+
+A check is matched by its number first: a check you wrote months ago
+is still found when it is cashed. A check with another number is never
+taken for it, even for the same amount.
 
 Banks post some charges late (hotels, car rentals, holidays). Change
 **Match entries up to … days** in the import window, from 0 to 30,
@@ -344,34 +368,51 @@ keeps its amount: fix it in the register. Any row can be sent to
 Review entries instead.
 
 Below the rows, **Not in the download** lists the transactions in the
-card account, dated within the file's dates and not cleared, that no
+account, dated within the file's dates and not cleared, that no
 row matches. The bank has not posted them yet, or the amount or date
 was mistyped. Check them against the bank's site.
 
 ### Reconcile from the Download
 
-After the import, Kansha offers **Reconcile …** for each card whose
-file gives a balance. Reconcile opens with the statement date and
-ending balance filled in from the file; the transactions just matched
-are already checked, being cleared. If a reconciliation for that card
-is already in progress, it opens as it was. If some of the file's rows
-still wait in Review entries, the offer and Reconcile say how many:
-the difference cannot reach zero until you approve or reject them.
+After the import, Kansha offers **Reconcile …** for each account whose
+file gives a balance. Type the statement date and ending balance from
+your statement, as always. The transactions the download matched are
+already checked, being cleared; those after the statement date are not
+listed.
 
-The file's balance is the balance on the day you downloaded it. A
-paper statement closes earlier: if charges posted after its closing
-date, change the date and balance to the statement's.
-A file with nothing new still offers Reconcile, so you can download
-just to reconcile.
+Below the two boxes is the download's own balance and its date. It is
+the balance on the day you downloaded the file, so it seldom equals a
+statement's. With no statement at hand, click **Use this balance** to
+reconcile to the download instead.
+
+If a reconciliation for that account is already in progress, it opens
+as it was. If some of the file's rows still wait in Review entries, the
+offer and Reconcile say how many: the difference may not reach zero
+until you approve or reject them. A file with nothing new still offers
+Reconcile, so you can download just to reconcile.
 
 ### Rows for Review
 
 Rows arrive with no category, marked **⚠ No category yet**. In
 Review entries, **Edit** each one and choose its category, or click
-**Split** to give parts of it different categories. A payment
-to the card is a transfer: type the paying account in brackets, such
-as `[Checking]`. **Approve** enters it in the card's register,
-already cleared.
+**Split** to give parts of it different categories. **Approve** enters
+it in the account's register, already cleared.
+
+Amounts are what you spent. Money coming in, such as a paycheck or a
+refund, is below zero and marked **Money in**; it can take an income
+category. A check shows its number, which goes into the register too.
+
+### Transfers and Card Payments
+
+A payment from checking to your credit card is a transfer: type the
+other account in brackets as its category, such as `[Checking]`. It
+is in both accounts' downloads, but Kansha enters it once:
+
+- Once the transfer is in the register, the other account's download
+  matches it and marks its side cleared.
+- If both rows are already in Review entries, give each the other
+  account and approve them. The second one joins the transfer the
+  first one entered, and the status bar says so.
 
 ### Payee Rules
 
@@ -398,7 +439,7 @@ and Tags](categories.md)).
 Kansha knows a row by its date, amount and the bank's name for it, so
 a download that overlaps the last one adds only the new rows. It
 counts them: of two equal charges on one day, one received before,
-the other is new. OFX and QFX files of one card can be mixed. **Start
+the other is new. OFX and QFX files of one account can be mixed. **Start
 each download about a week before the last one ended**: some banks
 leave out part of the first day. A row still waiting in Review entries is
 not added twice. If you have typed it in the register since, the next
@@ -423,7 +464,3 @@ matched as it was. An amount it changed to the bank's goes back too,
 unless you changed it again since. Of two downloads of the same card,
 roll back the newer first.
 
-::: {.note title="Card downloads only"}
-Checking and savings downloads are not currently planned. A file that
-holds a bank statement shows it, and leaves it out.
-:::

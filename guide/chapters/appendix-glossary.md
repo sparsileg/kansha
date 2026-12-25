@@ -23,9 +23,9 @@ backups. Lost, it can't be recovered.
 Opening Balance or Uncategorized. Only its tax settings and Hidden
 can change.
 
-**Card download.** An OFX or QFX file from a card's website. Its
-rows match what you typed, or wait in Review entries. See [The
-Register](register.md#card-downloads).
+**Bank or card download.** An OFX or QFX file from the website of a
+bank or credit card. Its rows match what you typed, or wait in Review
+entries. See [The Register](register.md#bank-and-card-downloads).
 
 **Category.** What money was for or from: Groceries, Salary. Income
 or Expense, and nested with `:`.
@@ -77,7 +77,7 @@ transaction, its starting balance.
 
 **Payee.** Who money went to or came from.
 
-**Payee rule.** Renames a card download's payee, such as `AMZN MKTP`
+**Payee rule.** Renames a download's payee, such as `AMZN MKTP`
 to `Amazon`, before its row waits in Review entries. See
 [Categories, Payees, and Tags](categories.md#payee-rules).
 

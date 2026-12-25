@@ -174,7 +174,7 @@ or the rejected entry comes back, and the entry is back in the list.
 Each entry has an ID, so a file sent twice adds nothing the second
 time.
 
-Entries are grouped by account. Rows from a card download show the
-file's name under From and arrive with no category (see [Card
-Downloads](register.md#card-downloads)). The Category box also takes
-a transfer, such as `[Checking]`.
+Entries are grouped by account. Rows from a bank or card download show
+the file's name under From and arrive with no category (see [Bank and
+Card Downloads](register.md#bank-and-card-downloads)). The Category
+box also takes a transfer, such as `[Checking]`.

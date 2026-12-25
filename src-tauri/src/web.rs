@@ -1,6 +1,7 @@
-//! The two requests Kansha ever makes, prices (PRC-040) and exchange
-//! rates (REG-036): blocking HTTPS, 15 seconds each at most. Only this
-//! shell touches the network (SECU-070); the core parses the replies.
+//! The three requests Kansha ever makes, prices (PRC-040), exchange
+//! rates (REG-036), and the latest version when asked for (UI-077):
+//! blocking HTTPS, 15 seconds each at most. Only this shell touches the
+//! network (SECU-070); the core parses the replies.
 
 use std::time::Duration;
 

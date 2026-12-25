@@ -10,7 +10,12 @@
 //! An entry of amount A posts −A to its account and +A to its category
 //! (each split line its share): spending lowers a bank account and
 //! raises a credit card's balance owed (spec §18 signs). A refund is the
-//! same with A negative.
+//! same with A negative, and so is a deposit in a bank's download, whose
+//! categories include income ones (#131).
+//!
+//! A bank download's row approved as a transfer whose other side brought
+//! the transaction in already (the other account's download, or typed)
+//! joins that transaction instead of adding a second one (#131).
 
 use std::collections::HashMap;
 
@@ -20,10 +25,10 @@ use serde::{Deserialize, Serialize};
 use super::format::{self, Dates, EntryFile, LineError, Spend};
 use super::names::Names;
 use crate::accounts::{AccountId, AccountStatus, AccountType};
-use crate::categories::{CategoryId, CategoryKind};
+use crate::categories::{CategoryId, CategoryKind, SystemCategory};
 use crate::date::{Date, Timestamp};
 use crate::error::{Error, Result};
-use crate::ledger::{self, Entry, EntryLine, Target, TxnId};
+use crate::ledger::{self, Cleared, Entry, EntryLine, Target, TxnId};
 use crate::money::Money;
 use crate::persistence::entries::{
     self as repo, EntrySource, NewEntryFile, NewPending, PendingEntry, PendingFields, PendingSplit,
@@ -41,10 +46,16 @@ pub const SPENDING_TYPES: [AccountType; 4] = [
 ];
 
 /// The names entries may use in this book, with their IDs: open
-/// spending accounts and visible expense categories (CLI-020).
+/// spending accounts and visible expense categories (CLI-020). Review
+/// also takes, for a download's rows, income categories (a deposit) and
+/// money market accounts (#131).
 #[derive(Debug, Clone, Default)]
 pub struct BookNames {
     pub names: Names,
+    /// Visible income categories, Interest and Dividends among them.
+    income: Vec<String>,
+    /// Open money market accounts.
+    money_market: Vec<String>,
     accounts: HashMap<String, AccountId>,
     categories: HashMap<String, CategoryId>,
 }
@@ -54,21 +65,80 @@ impl BookNames {
         self.accounts.get(name).copied()
     }
 
+    /// An account's name as the book spells it; for a download's row
+    /// (`bank`), a money market account too.
+    fn resolve_account(
+        &self,
+        name: &str,
+        bank: bool,
+    ) -> std::result::Result<String, super::NameError> {
+        if !bank || self.money_market.is_empty() {
+            return self.names.resolve_account(name);
+        }
+        let mut all = self.names.accounts.clone();
+        all.extend(self.money_market.iter().cloned());
+        Names {
+            accounts: all,
+            categories: Vec::new(),
+        }
+        .resolve_account(name)
+    }
+
     fn category_id(&self, path: &str) -> Option<CategoryId> {
         self.categories.get(path).copied()
+    }
+
+    /// A category's full path, as [`Names::resolve_category`] finds it.
+    /// For a download's row (`bank`), an income category by its own full
+    /// path first, and by its last part when no spending one fits.
+    fn resolve_category(
+        &self,
+        name: &str,
+        bank: bool,
+    ) -> std::result::Result<String, super::NameError> {
+        if !bank {
+            return self.names.resolve_category(name);
+        }
+        let want = name.trim().to_lowercase();
+        if let Some(c) = self.income.iter().find(|c| c.to_lowercase() == want) {
+            return Ok(c.clone());
+        }
+        self.names.resolve_category(name).or_else(|e| {
+            if e.ambiguous {
+                return Err(e);
+            }
+            let income = Names {
+                accounts: Vec::new(),
+                categories: self.income.clone(),
+            };
+            match income.resolve_category(name) {
+                Ok(c) => Ok(c),
+                Err(i) if i.ambiguous || e.matches.is_empty() => Err(i),
+                Err(_) => Err(e),
+            }
+        })
     }
 }
 
 /// Read the book's names.
 pub fn book_names(conn: &Connection) -> Result<BookNames> {
     let mut out = BookNames::default();
-    for a in accounts::list(conn)? {
-        if a.status == AccountStatus::Open
-            && SPENDING_TYPES.contains(&a.fields.account_type)
+    let (spending, other): (Vec<_>, Vec<_>) = accounts::list(conn)?
+        .into_iter()
+        .filter(|a| a.status == AccountStatus::Open)
+        .partition(|a| SPENDING_TYPES.contains(&a.fields.account_type));
+    for a in spending {
+        if !out.accounts.contains_key(&a.fields.name) {
+            out.names.accounts.push(a.fields.name.clone());
+            out.accounts.insert(a.fields.name, a.id);
+        }
+    }
+    for a in other {
+        if a.fields.account_type == AccountType::MoneyMarket
             && !out.accounts.contains_key(&a.fields.name)
         {
-            out.names.accounts.push(a.fields.name.clone());
-            out.accounts.insert(a.fields.name.clone(), a.id);
+            out.money_market.push(a.fields.name.clone());
+            out.accounts.insert(a.fields.name, a.id);
         }
     }
     let mut paths: HashMap<CategoryId, (String, bool)> = HashMap::new();
@@ -80,6 +150,14 @@ pub fn book_names(conn: &Connection) -> Result<BookNames> {
         let hidden = hidden || c.fields.hidden;
         if c.fields.kind == CategoryKind::Expense && c.system.is_none() && !hidden {
             out.names.categories.push(path.clone());
+            out.categories.insert(path.clone(), c.id);
+        }
+        let earned = matches!(
+            c.system,
+            None | Some(SystemCategory::Interest | SystemCategory::Dividends)
+        );
+        if c.fields.kind == CategoryKind::Income && earned && !hidden {
+            out.income.push(path.clone());
             out.categories.insert(path.clone(), c.id);
         }
         paths.insert(c.id, (path, hidden));
@@ -182,6 +260,7 @@ pub fn receive(
             category_name,
             memo: e.memo.clone(),
             splits,
+            check_num: String::new(),
             bank_row: None,
         });
     }
@@ -226,12 +305,12 @@ pub struct NameCheck {
 }
 
 impl NameCheck {
-    fn account(names: &Names, given: &str) -> NameCheck {
-        Self::from(given, names.resolve_account(given))
+    fn account(book: &BookNames, given: &str, bank: bool) -> NameCheck {
+        Self::from(given, book.resolve_account(given, bank))
     }
 
     /// A category, a transfer (`[Account]`), or nothing chosen yet.
-    fn category(names: &Names, given: &str) -> NameCheck {
+    fn category(book: &BookNames, given: &str, bank: bool) -> NameCheck {
         if given.trim().is_empty() {
             return NameCheck {
                 given: String::new(),
@@ -240,8 +319,11 @@ impl NameCheck {
             };
         }
         match transfer_name(given) {
-            Some(a) => Self::from(given, names.resolve_account(a).map(|a| format!("[{a}]"))),
-            None => Self::from(given, names.resolve_category(given)),
+            Some(a) => Self::from(
+                given,
+                book.resolve_account(a, bank).map(|a| format!("[{a}]")),
+            ),
+            None => Self::from(given, book.resolve_category(given, bank)),
         }
     }
 
@@ -290,7 +372,7 @@ pub struct PendingView {
     pub received_at: Timestamp,
     pub date: Date,
     pub payee: String,
-    /// What was spent; negative for a refund.
+    /// What was spent; negative for a refund or a deposit.
     pub amount: Money,
     pub account: NameCheck,
     /// `None` for a split. A download's row comes with none chosen
@@ -298,6 +380,8 @@ pub struct PendingView {
     pub category: Option<NameCheck>,
     pub splits: Vec<SplitView>,
     pub memo: String,
+    /// The check number the bank gave (#131); empty when none.
+    pub check_num: String,
     /// Every name resolved: it can be approved as it is.
     pub ready: bool,
     /// The bank's id of a download's row (MIG-207).
@@ -308,18 +392,19 @@ pub struct PendingView {
     pub bank_name: Option<String>,
 }
 
-fn view(names: &Names, e: &PendingEntry) -> PendingView {
-    let account = NameCheck::account(names, &e.account_name);
+fn view(book: &BookNames, e: &PendingEntry) -> PendingView {
+    let bank = e.bank_row.is_some();
+    let account = NameCheck::account(book, &e.account_name, bank);
     let category = e
         .category_name
         .as_deref()
-        .map(|c| NameCheck::category(names, c));
+        .map(|c| NameCheck::category(book, c, bank));
     let splits: Vec<SplitView> = e
         .splits
         .iter()
         .map(|s| SplitView {
             amount: s.amount,
-            category: NameCheck::category(names, &s.category_name),
+            category: NameCheck::category(book, &s.category_name, bank),
             memo: s.memo.clone(),
         })
         .collect();
@@ -339,6 +424,7 @@ fn view(names: &Names, e: &PendingEntry) -> PendingView {
         category,
         splits,
         memo: e.memo.clone(),
+        check_num: e.check_num.clone(),
         ready,
         fitid: e.bank_row.as_ref().map(|b| b.fitid.clone()),
         bank_name: e.bank_row.as_ref().and_then(|b| b.name.clone()),
@@ -362,10 +448,10 @@ fn by_account(views: &mut [PendingView]) {
 
 /// Entries waiting for review, by account, oldest first in each.
 pub fn pending(conn: &Connection) -> Result<Vec<PendingView>> {
-    let names = book_names(conn)?.names;
+    let book = book_names(conn)?;
     let mut out: Vec<PendingView> = repo::pending(conn)?
         .iter()
-        .map(|e| view(&names, e))
+        .map(|e| view(&book, e))
         .collect();
     by_account(&mut out);
     Ok(out)
@@ -381,22 +467,34 @@ pub struct PendingList {
     /// Visible expense categories, full paths, then the open spending
     /// accounts as transfers (`[Checking]`).
     pub categories: Vec<String>,
+    /// Visible income categories, also for a download's rows (#131).
+    pub income: Vec<String>,
+    /// Open money market accounts, also for a download's rows (#131).
+    pub money_market: Vec<String>,
 }
 
 /// [`pending`] with the book's names.
 pub fn pending_list(conn: &Connection) -> Result<PendingList> {
-    let names = book_names(conn)?.names;
+    let book = book_names(conn)?;
     let mut entries: Vec<PendingView> = repo::pending(conn)?
         .iter()
-        .map(|e| view(&names, e))
+        .map(|e| view(&book, e))
         .collect();
     by_account(&mut entries);
+    let BookNames {
+        names,
+        income,
+        money_market,
+        ..
+    } = book;
     let mut categories = names.categories;
     categories.extend(names.accounts.iter().map(|a| format!("[{a}]")));
     Ok(PendingList {
         entries,
         accounts: names.accounts,
         categories,
+        income,
+        money_market,
     })
 }
 
@@ -518,15 +616,15 @@ pub fn edit(tx: &Tx<'_>, id: i64, edit: &EntryEdit) -> Result<PendingView> {
         splits,
     };
     let after = repo::update(tx, id, &fields)?;
-    Ok(view(&book_names(tx.conn())?.names, &after))
+    Ok(view(&book_names(tx.conn())?, &after))
 }
 
 /// The register entry a pending entry becomes, its names resolved.
 fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
     let unresolved = |what: String| Error::Invalid(format!("{what}; fix it before approving"));
+    let bank = e.bank_row.is_some();
     let account_name = book
-        .names
-        .resolve_account(&e.account_name)
+        .resolve_account(&e.account_name, bank)
         .map_err(|x| unresolved(x.to_string()))?;
     let account = book
         .account_id(&account_name)
@@ -542,9 +640,10 @@ fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
     let neg = |m: Money| m.checked_neg().ok_or(Error::Overflow("entries::to_entry"));
     let mut entry = Entry::new(account, e.date, neg(e.amount)?);
     entry.memo = e.memo.clone();
+    entry.check_num = e.check_num.clone();
     // The bank posted a download's row (MIG-207).
-    if e.bank_row.is_some() {
-        entry.cleared = ledger::Cleared::Cleared;
+    if bank {
+        entry.cleared = Cleared::Cleared;
     }
     for (name, amount, memo) in parts {
         if name.trim().is_empty() {
@@ -553,8 +652,7 @@ fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
         let target = match transfer_name(name) {
             Some(other) => {
                 let other = book
-                    .names
-                    .resolve_account(other)
+                    .resolve_account(other, bank)
                     .map_err(|x| unresolved(x.to_string()))?;
                 let id = book
                     .account_id(&other)
@@ -566,8 +664,7 @@ fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
             }
             None => {
                 let path = book
-                    .names
-                    .resolve_category(name)
+                    .resolve_category(name, bank)
                     .map_err(|x| unresolved(x.to_string()))?;
                 Target::Category(
                     book.category_id(&path)
@@ -588,25 +685,98 @@ fn to_entry(book: &BookNames, e: &PendingEntry) -> Result<Entry> {
 pub struct Approved {
     /// The new transactions, in the order of the entries given.
     pub txns: Vec<TxnId>,
+    /// Rows that joined a transfer already in the register (#131).
+    pub joined: u32,
     /// The account of the first one, to open it in its register.
     pub account: Option<AccountId>,
 }
 
+/// The transfer already in the register that a bank row approved as a
+/// transfer is the other side of (#131): the same amount in both
+/// accounts, within `days`, and no row of this account's downloads yet.
+/// The closest date wins, then the earliest entered.
+fn other_side(
+    conn: &Connection,
+    e: &PendingEntry,
+    entry: &Entry,
+    days: u32,
+) -> Result<Option<(TxnId, Cleared)>> {
+    let [line] = entry.lines.as_slice() else {
+        return Ok(None);
+    };
+    let Target::Account(other) = line.target else {
+        return Ok(None);
+    };
+    if e.bank_row.is_none() {
+        return Ok(None);
+    }
+    let there = entry
+        .amount
+        .checked_neg()
+        .ok_or(Error::Overflow("entries::other_side"))?;
+    let day = entry.date.naive();
+    let window = chrono::Days::new(u64::from(days));
+    let from = day.checked_sub_days(window).unwrap_or(day);
+    let to = day.checked_add_days(window).unwrap_or(day);
+    let mut found: Option<(u64, TxnId, Cleared)> = None;
+    for c in repo::match_candidates(
+        conn,
+        entry.account,
+        Date::from_naive(from),
+        Date::from_naive(to),
+    )? {
+        if c.amount != entry.amount {
+            continue;
+        }
+        let apart = (c.date.naive() - day).num_days().unsigned_abs();
+        if found.is_some_and(|(d, t, _)| (d, t) <= (apart, c.txn)) {
+            continue;
+        }
+        let txn = crate::persistence::ledger::get(conn, c.txn)?;
+        if txn.posting_for(other).is_some_and(|p| p.amount == there) {
+            found = Some((apart, c.txn, c.cleared));
+        }
+    }
+    Ok(found.map(|(_, t, c)| (t, c)))
+}
+
 /// Approve entries: each becomes an ordinary transaction (source
-/// manual), its payee created if new. All or none. Returns the undo
-/// for all of them (UI-060).
+/// manual), its payee created if new, or joins the transfer it is the
+/// other side of (#131), marking its side cleared. All or none. Returns
+/// the undo for all of them (UI-060).
 pub fn approve(tx: &Tx<'_>, ids: &[i64]) -> Result<(Approved, Option<Undo>)> {
     if ids.is_empty() {
         return Err(Error::Invalid("no entries to approve".into()));
     }
     let book = book_names(tx.conn())?;
+    let days = crate::import::bank::book_match_days(tx.conn())?;
     let mut txns = Vec::with_capacity(ids.len());
+    let mut joined = 0u32;
+    let mut befores: Vec<(TxnId, undo::Before)> = Vec::with_capacity(ids.len());
     let mut created = Vec::new();
     let mut account = None;
     for &id in ids {
         let e = repo::get(tx.conn(), id)?;
         pending_only(&e)?;
         let mut entry = to_entry(&book, &e)?;
+        account.get_or_insert(entry.account);
+        if let Some((txn, was)) = other_side(tx.conn(), &e, &entry, days)? {
+            if !befores.iter().any(|(t, _)| *t == txn) {
+                befores.push((txn, undo::before(tx.conn(), Some(txn))?));
+            }
+            // As a match (#107): a reconciled side stays so, and is kept
+            // as cleared, which rollback never applies over it.
+            let kept = match was {
+                Cleared::Reconciled => Cleared::Cleared,
+                c => c,
+            };
+            if was == Cleared::Unmarked {
+                crate::persistence::ledger::set_cleared(tx, txn, entry.account, Cleared::Cleared)?;
+            }
+            repo::set_approved(tx, id, txn, entry.account, Some(kept))?;
+            joined += 1;
+            continue;
+        }
         let payee = match payees::find_by_name(tx.conn(), &e.payee)? {
             Some(p) => p,
             None => {
@@ -616,9 +786,9 @@ pub fn approve(tx: &Tx<'_>, ids: &[i64]) -> Result<(Approved, Option<Undo>)> {
             }
         };
         entry.payee = Some(payee.id);
-        account.get_or_insert(entry.account);
         let txn = ledger::create_entry(tx, &entry)?;
-        repo::set_status(tx, id, PendingStatus::Approved, Some(txn.id))?;
+        repo::set_approved(tx, id, txn.id, entry.account, None)?;
+        befores.push((txn.id, undo::Before::created()));
         txns.push(txn.id);
     }
     let label = if ids.len() == 1 {
@@ -626,9 +796,21 @@ pub fn approve(tx: &Tx<'_>, ids: &[i64]) -> Result<(Approved, Option<Undo>)> {
     } else {
         "Approve entries"
     };
-    let u = undo::created_txns(tx.conn(), &txns, label)?
-        .map(|u| u.with_created(created).with_pending(ids.to_vec()));
-    Ok((Approved { txns, account }, u))
+    let u = match undo::after_many(tx.conn(), befores, label)? {
+        Some(u) => Some(u.with_created(created).with_pending(ids.to_vec())),
+        // Every one joined a transfer cleared already: only the entries
+        // changed.
+        None if txns.is_empty() => undo::entries_only(tx.conn(), ids, label)?,
+        None => None,
+    };
+    Ok((
+        Approved {
+            txns,
+            joined,
+            account,
+        },
+        u,
+    ))
 }
 
 /// Set entries aside: they stay recorded, so their ids are not taken
@@ -637,17 +819,17 @@ pub fn reject(tx: &Tx<'_>, ids: &[i64]) -> Result<((), Option<Undo>)> {
     for &id in ids {
         let e = repo::get(tx.conn(), id)?;
         pending_only(&e)?;
-        repo::set_status(tx, id, PendingStatus::Rejected, None)?;
+        repo::set_status(tx, id, PendingStatus::Rejected)?;
     }
     // Undo puts them back as waiting (#116, UI-060).
-    Ok(((), crate::undo::rejected(tx.conn(), ids, "Reject")?))
+    Ok(((), undo::entries_only(tx.conn(), ids, "Reject")?))
 }
 
 /// Put approved entries back as pending (undo of [`approve`], after its
 /// transactions were removed), or rejected ones (undo of [`reject`]).
 pub(crate) fn unapprove(tx: &Tx<'_>, ids: &[i64]) -> Result<()> {
     for &id in ids {
-        repo::set_status(tx, id, PendingStatus::Pending, None)?;
+        repo::set_status(tx, id, PendingStatus::Pending)?;
     }
     Ok(())
 }

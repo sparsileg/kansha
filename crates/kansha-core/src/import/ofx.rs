@@ -43,9 +43,26 @@ pub struct OfxStatement {
 }
 
 impl OfxStatement {
-    /// The key an account is remembered by: bank and account id.
+    /// A credit card's statement: `CCSTMTRS`, or a bank statement of a
+    /// credit line.
+    pub fn is_card(&self) -> bool {
+        self.card || self.acct_type.eq_ignore_ascii_case("CREDITLINE")
+    }
+
+    /// The account as rows are kept by: a card's id; a bank account's id
+    /// and type (#131), since some credit unions give a member's
+    /// checking and savings one id.
+    pub fn acct_key(&self) -> String {
+        if self.is_card() {
+            self.acct_id.clone()
+        } else {
+            format!("{}|{}", self.acct_id, self.acct_type.to_ascii_uppercase())
+        }
+    }
+
+    /// The key an account is remembered by: bank and account.
     pub fn key(&self) -> String {
-        format!("{}|{}", self.bank, self.acct_id)
+        format!("{}|{}", self.bank, self.acct_key())
     }
 
     /// The account id's last four digits; empty when it has none.

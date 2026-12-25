@@ -222,8 +222,8 @@ export function presetGroups(kind: ReportKind, current: DatePreset): [DatePreset
 }
 
 /** The reports' date ranges (RPT-040), in groups; `periods` adds
- * Monthly, Quarterly, Yearly. Also Export CSV… on the investment
- * register (INV-080). */
+ * Monthly, Quarterly, Yearly. Also the investment transactions
+ * export (INV-080). */
 export function rangeGroups(current: DatePreset, periods = false): [DatePreset, string][][] {
   const groups = [
     labelled(["all_dates"]),

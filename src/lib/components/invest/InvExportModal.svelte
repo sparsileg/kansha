@@ -1,23 +1,34 @@
 <script lang="ts">
-  // Export CSV… on an investment register (INV-080, #65): pick a date
-  // range (the reports' choices, Year to date first), then Rust writes
-  // every transaction in it to the Downloads folder and the status line
-  // says where.
+  // File > Export > Investment Transactions (CSV)… (INV-080, #65): pick an
+  // investment account (the register's, if it is one) and a date range
+  // (the reports' choices, Year to date first), then Rust writes every
+  // transaction in it to the Downloads folder and the status line says
+  // where. With `all`, File > Export > All Transactions (CSV)… (RPT-055,
+  // #130): every account of the book, All dates first.
+  import { untrack } from "svelte";
   import Modal from "../Modal.svelte";
   import DatePicker from "./DatePicker.svelte";
   import { call, commands } from "../../api";
   import { displayDate } from "../../format/date";
   import { rangeGroups } from "../../reports/meta";
+  import { groupAccounts } from "../../state/groups";
   import { listsState } from "../../state/lists.svelte";
+  import { registerState } from "../../state/register.svelte";
   import { statusState } from "../../state/status.svelte";
-  import type { Account, DatePreset, DateRange, ResolvedRange } from "../../types/bindings";
+  import type { DatePreset, DateRange, ResolvedRange } from "../../types/bindings";
 
-  let { account, onclose }: { account: Account; onclose: () => void } = $props();
+  let { onclose, all = false }: { onclose: () => void; all?: boolean } = $props();
 
-  let range = $state<DateRange>({ preset: "year_to_date", from: null, to: null });
+  // As the account list has them, closed ones after the open.
+  const listed = $derived(groupAccounts(listsState.accounts, true).flatMap((g) => g.accounts).filter((a) => a.investment));
+  const accounts = $derived([...listed.filter((a) => a.status === "open"), ...listed.filter((a) => a.status !== "open")]);
+  let chosen = $state(untrack(() => (accounts.find((a) => a.id === registerState.accountId) ?? accounts[0])?.id));
+
+  let range = $state<DateRange>({ preset: untrack(() => all) ? "all_dates" : "year_to_date", from: null, to: null });
   let resolved = $state<ResolvedRange | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  const ready = $derived(all || chosen !== undefined);
   const today = $derived(listsState.today);
 
   // The preset's dates, shown beside it.
@@ -40,11 +51,14 @@
 
   async function exportCsv(e: SubmitEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !ready) return;
     busy = true;
     error = null;
     try {
-      const path = await call(commands.invExportCsv(account.id, $state.snapshot(range)));
+      const dates = $state.snapshot(range);
+      const path = await call(
+        all || chosen === undefined ? commands.transactionsExportCsv(dates) : commands.invExportCsv(chosen, dates),
+      );
       statusState.show(`Saved to ${path}`);
       onclose();
     } catch (err) {
@@ -55,8 +69,24 @@
   }
 </script>
 
-<Modal help="investments/export-to-check-against-your-broker" title="Export CSV — {account.name}" {onclose}>
+<Modal
+  help={all ? "backups/take-your-data-out" : "investments/export-to-check-against-your-broker"}
+  title={all ? "Export all transactions" : "Export investment transactions"}
+  {onclose}
+>
   <form onsubmit={exportCsv}>
+    {#if all}
+      <p>Every account's transactions in one file, closed accounts and void transactions too.</p>
+    {:else if accounts.length === 0}
+      <p class="note">This book has no investment accounts.</p>
+    {:else}
+      <label>
+        Account
+        <select bind:value={chosen}>
+          {#each accounts as a (a.id)}<option value={a.id}>{a.name}{a.status === "closed" ? " (closed)" : ""}</option>{/each}
+        </select>
+      </label>
+    {/if}
     <label>
       Date range
       <select value={range.preset} onchange={(e) => setPreset(e.currentTarget.value)}>
@@ -76,11 +106,14 @@
       </p>
     {/if}
     <p class="note">Every transaction in the range, oldest first, to the Downloads folder.</p>
+    {#if all}
+      <p>The file is not encrypted: anyone who opens it can read it. Delete it when you are done with it.</p>
+    {/if}
     {#if error}<p class="err" role="alert">{error}</p>{/if}
     <div class="buttons">
       <span class="grow"></span>
       <button type="button" onclick={onclose}>Cancel</button>
-      <button type="submit" disabled={busy}>Export</button>
+      <button type="submit" disabled={busy || !ready}>{busy ? "Exporting…" : "Export"}</button>
     </div>
   </form>
 </Modal>
@@ -90,6 +123,9 @@
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
+  }
+  form > p {
+    margin: 0;
   }
   .dates {
     display: flex;

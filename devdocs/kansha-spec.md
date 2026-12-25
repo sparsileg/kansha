@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.187 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.189 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2026-12-24                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -76,8 +76,9 @@ Once Stan accepts a recommendation, its tag changes from [R] to [S].
 
 **Non-goals for 1.0.0** [S]
 
-- Direct download/import from financial institutions (OFX/QFX/Direct
-  Connect). Modular design must allow adding later.
+- Direct download from financial institutions (Direct Connect).
+  Files the user downloads can be imported (MIG-205 … MIG-208).
+  Modular design must allow adding later.
 - Financial and tax planning (projections, Roth conversion modeling,
   etc.).
 - Multi-user support, cloud sync, mobile apps.
@@ -114,7 +115,10 @@ Once Stan accepts a recommendation, its tag changes from [R] to [S].
 
 - **ACCT-010** [1.0][S] Support these account types: Checking,
   Savings, Credit Card, Cash, Money Market, Brokerage (taxable),
-  Traditional IRA, Roth IRA, HSA, Other Asset, Other Liability.
+  Traditional IRA, Roth IRA, HSA, Other Asset, Other Liability. The
+  type is fixed when the account is made, except that Edit… may switch
+  an account between Checking and Savings, keeping everything else
+  (0.7.188): a Quicken bank account comes in as Checking.
 
 - **ACCT-020** [1.0][S] Add account types 401(k)/403(b) and
   Loan/Mortgage (liability). A loan account may hold loan terms that
@@ -227,7 +231,7 @@ splits into principal and interest and drive the payment reminder
   card account), and the interest category (any expense category;
   none is built in). Saving a new Loan/Mortgage account in New
   Account opens the loan screen; a loan's register has a Loan
-  details… button, also on its ☰ menu, that opens it again.
+  details… button that opens it again.
   Twice per month asks for its two days, as REC-020 does.
 - **LOAN-020** [1.0][S] Rate per payment. With annual rate r,
   compounding m times a year (daily 365, monthly 12, semi-annually 2)
@@ -647,7 +651,10 @@ splits into principal and interest and drive the payment reminder
     Ends with, Greater, Greater or equal, Less, Less or equal; all
     apply to every field. Add row adds a row below, with a remove (×)
     button; after the second row one Or/And choice joins all rows. A
-    blank value leaves its row out. Text ignores case; Greater and
+    blank value leaves its row out. Payee and Category offer the names
+    that match as text is typed (0.7.189, #132), hidden ones and
+    accounts as `[Account]` too; the text is never filled in or
+    changed unless a name is chosen, so part of a name still works. Text ignores case; Greater and
     Less on text are alphabetical. Amount is signed (a payment is
     negative) and Date is a date for Exactly, Greater, and Less; for
     Contains, Starts with, and Ends with both are the text the
@@ -675,6 +682,8 @@ splits into principal and interest and drive the payment reminder
     line; splits and transfers are skipped. Cleared status sets
     Unmarked or Cleared, never Reconciled. Memo on a split line row
     is the line's memo. A blank With clears Memo, Check #, or Payee.
+    With completes a payee or category as the register does (0.7.189,
+    #132); a new name can still be typed.
   - Replace all asks once for the batch when the date changes or any
     checked transaction is reconciled (TXN-050). It takes a bulk
     backup first (BAK-020), saves every change in one write, one
@@ -1131,10 +1140,13 @@ common patterns.
   counts it by the source account's transfer tax line (CAT-050).
   Shares moved in kind are warned about but not counted.
 
-- **INV-080** [1.0][S] **Export CSV…** (built, 0.7.126, #65) on an
-  investment account's ☰ menu writes the register's transactions
-  in a date range to a CSV file, to check them against the broker's.
-  The dialog asks for the date range, with the reports' choices
+- **INV-080** [1.0][S] **Investment transactions export** (built,
+  0.7.126, #65): File > Export > Investment Transactions (CSV)…
+  (0.7.188; was on the account's ☰ menu) writes an investment
+  register's transactions in a date range to a CSV file, to check them
+  against the broker's. The dialog asks for the account (investment
+  accounts only, closed ones last; the register's at first, if it is
+  one) and the date range, with the reports' choices
   (RPT-040), Year to date first. Every transaction from From through
   To, both included, in date order, whatever the register shows. The
   columns are the register's: Date, Action, Security, Ticker, Shares,
@@ -1144,8 +1156,8 @@ common patterns.
   so the first row's includes everything before From; empty with
   linked cash (INV-300). The file goes to the Downloads folder, never
   over an existing file, with the quoting and formula guard of
-  RPT-050, and the app says where it went. Cash and bank registers
-  have none.
+  RPT-050, and the app says where it went. Every account together is
+  RPT-055.
 - **INV-085** [1.0][S] **Holdings file** (built, 0.7.160, #56) for a
   spreadsheet to link to, so its shares and prices follow the book:
   `kansha-holdings.csv`, a header line then one line per investment
@@ -1511,14 +1523,13 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   staging area of MIG-040). Matching also covers approved entries
   from the command line or a phone (CLI-040), so a purchase entered
   on the road is not entered again from the statement. Payee
-  renaming rules for card downloads are in MIG-207 (formerly PAY-040,
+  renaming rules for downloads are in MIG-207 (formerly PAY-040,
   #110).
   Not in 1.0.0 (#57, closed), except Vanguard's transaction CSV
-  (MIG-205), Fidelity's account history CSV (MIG-206), and card
-  downloads into the review list, matched first against card entries
-  typed by hand (MIG-207, #107), and investment OFX/QFX (MIG-208,
-  #109). Bank downloads (checking, savings; OFX, QFX or CSV) are
-  not currently planned.
+  (MIG-205), Fidelity's account history CSV (MIG-206), card, checking
+  and savings OFX/QFX into the review list, matched first against
+  entries typed by hand (MIG-207, #107, #131), and investment OFX/QFX
+  (MIG-208, #109). Bank downloads in CSV come after 1.0.
 - **MIG-205** [1.0][S] **Vanguard transaction download** (#97, a
   first piece of MIG-200): File > Import Vanguard… takes Vanguard's
   transaction CSV (`OfxDownload.csv`; CSV despite the name) and adds
@@ -1753,26 +1764,34 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   - *Register matching.* Tax withheld matches a register Tax withheld
     by amount; Shares received matches Shares added or an incoming
     share transfer by shares.
-- **MIG-207** [1.0][S] **Card downloads into review** (#108, a piece
-  of MIG-200): File > Import > Bank or Card (OFX/QFX)… takes one OFX
-  or QFX file (SGML 1.x or XML 2.x) and adds its card rows to the
-  review list (CLI-040) as pending entries, not to the ledger.
-  - *Statements.* A card statement (`CCSTMTRS`), or a bank statement
-    (`STMTRS`) whose `ACCTTYPE` is `CREDITLINE`. Other bank statements
-    (checking, savings) are shown and left out: bank downloads are not
-    currently planned (MIG-200).
+- **MIG-207** [1.0][S] **Bank and card downloads into review** (#108,
+  #131, a piece of MIG-200): File > Import > Bank or Card (OFX/QFX)…
+  takes one OFX or QFX file (SGML 1.x or XML 2.x) and adds its rows to
+  the review list (CLI-040) as pending entries, not to the ledger.
+  - *Statements.* A card statement (`CCSTMTRS`, or a bank statement
+    `STMTRS` whose `ACCTTYPE` is `CREDITLINE`) goes to a credit card
+    account; any other bank statement to a checking, savings, or
+    money market account (0.7.189, #131), which review offers for a
+    download's rows only. These are tested with made-up files only: no
+    real sample was available. The import window and the guide call
+    them experimental and not very well tested yet.
   - *Account.* In order: the account chosen in this import; the one
     chosen before for this statement account (setting
     `import.ofx.account.<bank>|<ACCTID>`, bank = `FID`, `INTU.BID`,
-    `BANKID` or `ORG`); the only open credit card account whose
+    `BANKID` or `ORG`; a bank statement's key also ends in
+    `|<ACCTTYPE>`); the only open account of the statement's kind whose
     account number ends in the same last four digits as `ACCTID`
-    (banks mask the rest). Several or none: the user chooses, or
+    (banks mask the rest). When a checking and a savings account end
+    the same, `ACCTTYPE` decides. Several or none: the user chooses, or
     leaves the statement out. A choice is remembered.
   - *Rows.* Each `STMTTRN` becomes a pending entry: date `DTPOSTED`
     (date part only), payee `NAME` (else `MEMO`, else `TRNTYPE`),
     amount the negated `TRNAMT` (a charge is positive, a payment or
-    credit negative, as CLI-040), memo `MEMO`, no category yet. Zero
-    amounts are skipped; an unreadable row is listed and left out.
+    credit negative, as CLI-040; so a deposit is negative, and Review
+    entries says Money in), memo `MEMO`, no category yet. The check
+    number is `CHECKNUM` on a row of money out or `TRNTYPE` `CHECK`,
+    leading zeros dropped, when it is one to six digits; anything else
+    there is a bank's reference and is left out. Zero amounts are skipped; an unreadable row is listed and left out.
     The entry's From is the file name.
   - *Duplicates.* A row is known by its statement account id,
     `DTPOSTED`, `TRNAMT` and name (else memo, else type; case and
@@ -1801,11 +1820,11 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     any one download gave, and never one dated the file's first day,
     which a bank may give in part.
   - *Matching* (#107), before review. A new row matches a
-    transaction in the statement's card account whose posting there
+    transaction in the statement's account whose posting there
     equals `TRNAMT` (a split matches by its total), dated within the
     match window of `DTPOSTED`, not void, reconciled or not (a download
-    may reach back past what was entered and reconciled), and not tied to a download's row already (matched, or approved
-    from review). Of several, the closest date wins, then the
+    may reach back past what was entered and reconciled), and not tied to a row of the same account's downloads already
+    (matched, or approved from review). Of several, the closest date wins, then the
     earliest entered; each transaction takes one row, closest pairs
     first. The match window is 10 days unless set: the preview takes
     0 to 30 days, checks every row again at once, and the window used
@@ -1827,22 +1846,41 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     amount before kept on the entry. Refused for a split entry (more
     than one other line) or a reconciled one: change it in the
     register.
+  - *Check numbers* (0.7.189, #131). A row whose check number an entry
+    of the same amount has matches that entry first, up to 180 days
+    back, whatever the match window. An entry with another check number
+    is never its match nor a near match. A match does not fill a check
+    number in on an entry typed without one; an approved new row
+    carries its own.
+  - *Transfers in two downloads* (0.7.189, #131). A transfer between
+    two accounts, such as a card payment, is in both accounts'
+    downloads. Each account's side takes one row, so the second
+    download's row matches the transfer the first one entered. When
+    both rows are in review, approving the first as `[Account]` enters
+    the transfer; approving the second as a transfer back joins it: no
+    second transaction, its side cleared, and Review entries says so.
+    Joined: a transfer of the same amount between the same two accounts,
+    within the book's match window, whose side in the row's account no
+    download row holds. One Undo of an approval takes back what it
+    joined too.
   - *Not in the download* (#107). The preview lists, per statement,
-    transactions in its card account dated within its rows' first and
+    transactions in its account dated within its rows' first and
     last dates, unmarked, that no row matches: not posted yet, or
     mistyped.
   - *Reconcile from the file* (#107). The result offers, per
     statement with an account and a `LEDGERBAL`, to open Reconcile
-    (RCN) for that account with the start form filled: statement date
-    `DTASOF`, ending balance `BALAMT` as the statement prints it (a
-    card's balance owed positive). Offered also when nothing was new.
-    A session already in progress is shown as it is. The form says
-    the balance is the one when downloaded, which differs from a paper
-    statement's when charges posted after its closing date; matched
-    entries are already checked, being cleared. The offer and the form
-    say how many of the statement's rows wait in Review entries (#108):
-    the difference cannot reach zero until they are approved or
-    rejected.
+    (RCN) for that account. The start form's statement date and ending
+    balance are empty, to type from the statement (0.7.189; was filled
+    from the file). Below them it gives the download's balance
+    (`BALAMT`, as the statement prints it: a card's balance owed
+    positive) and its date (`DTASOF`), and **Use this balance** fills
+    both in, to reconcile to the download with no statement. Offered
+    also when nothing was new. A session already in progress is shown
+    as it is. Matched entries are already checked, being cleared; those
+    dated after the statement date are not listed. The offer and the
+    form say how many of the statement's rows wait in Review entries
+    (#108): the difference may not reach zero until they are approved
+    or rejected.
   - *Import.* One import batch (format `ofx` or `qfx`), after a
     backup, the file archived (MIG-170). Nothing new: nothing is
     written. The preview shows per statement its account, how it was
@@ -1867,8 +1905,10 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     Payees lists the rules: add, change, delete. A rule's text and
     kind are unique (case ignored); a payee with a rule counts as used,
     and a merge (PAY-030) moves its rules.
-  - *Approval.* As CLI-040, once a category is chosen; the card
-    posting is cleared.
+  - *Approval.* As CLI-040, once a category is chosen; the posting in
+    the statement's account is cleared. A download row's category may
+    also be an income category (0.7.189): one by its full path is taken
+    first, then a spending one, then an income one by its last part.
   - *Rollback* (MIG-080, per account): the batch's entries are
     deleted, pending or not, and the transactions approved from them
     too, with the categories and splits chosen in Review entries; each matched posting gets its cleared status from before
@@ -1876,6 +1916,9 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
     An amount changed to the bank's is put back, unless the
     transaction was changed again or reconciled since.
     Refused once a transaction approved from the batch is reconciled.
+    A transfer another import's row also holds is not deleted: it stays
+    as that import's, and this batch's side goes back to uncleared
+    (0.7.189).
 - **MIG-208** [1.0][S] **Investment downloads in QFX/OFX** (#109, a
   piece of MIG-200): File > Import > Vanguard or Fidelity… also takes
   investment OFX or QFX files (SGML 1.x or XML 2.x; an `INVSTMTRS`
@@ -2067,6 +2110,22 @@ requirement says not built. P-02 is closed (0.7.29); P-04 is settled
   not yet repeat the heading row (0.7.5). Negative amounts show in
   the theme's negative color (red-brown on the report's white page),
   minus sign kept, on screen and on paper (0.7.5).
+
+- **RPT-055** [1.0][S] **Export all transactions** (0.7.189, #130).
+  File > Export > All Transactions (CSV)… writes every account's
+  transactions, closed accounts included, in a date range (the reports'
+  choices, All dates first) to one CSV file, so the user's data can
+  always be taken elsewhere. One row per account and category line: a
+  split has a row for each line, a transfer a row in each account. The
+  columns: Transaction (a number the rows of one transaction share),
+  Date, Account, Check number, Payee, Category or transfer account,
+  Tags, Memo, Amount, Cleared (R, c or blank), Action, Security, Ticker,
+  Shares, Price, Commission. An account's amounts add up to its balance
+  (an investment account's to its cash). A voided transaction is there
+  at 0.00 with "Void" under Cleared. Transaction notes are not in it.
+  The dialog says that the file is not encrypted. The file goes to the
+  Downloads folder, never over an existing one, with the quoting and
+  formula guard of RPT-050, and the app says where it went.
 
 #### 12.2 Reports in 1.0
 
@@ -2840,9 +2899,12 @@ platform has one.
 - **SECU-070** [1.0][S] No network access except explicitly enabled
   features: price download (PRC-040), off until "Allow price download"
   is turned on in Settings, and currency rate lookup (REG-036), off
-  until "Allow currency rate lookup" is. Requests go from Rust, never
-  from the webview, and carry only the ticker, or the currency and
-  date. No telemetry.
+  until "Allow currency rate lookup" is. The one other request is Help >
+  Check for a New Version… (UI-077), made only when that is chosen,
+  never by itself. Requests go from Rust, never from the webview, and
+  carry only the ticker, or the currency and date; the version check
+  carries nothing about the user or the book. No telemetry. The User's
+  Guide PDF is part of the app, not downloaded.
 - **SECU-080** [1.0][S] First-run setup, one screen in order: (1)
   create a new database (named, in a folder, UI-080) or restore from a
   backup (BAK-070); (2) choose
@@ -2877,10 +2939,10 @@ platform has one.
   Card (OFX/QFX)… (MIG-207), Vanguard or Fidelity…
   (MIG-205, MIG-206), Prices… (PRC-030; was Tools > Import Prices…),
   QIF… (MIG-040), then Entries… (CLI-030). File > Export ▸ Names for
-  Phones… (CLI-080), then Holdings (INV-085). QIF export is not
+  Phones… (CLI-080), Holdings (INV-085), Investment Transactions
+  (CSV)… (INV-080), then All Transactions (CSV)… (RPT-055). QIF export is not
   planned (0.7.181). Review Entries… (CLI-040)
-  stays in File, below them. A register's own exports (INV-080) stay
-  on its ☰ menu. Navigation bar buttons already chosen keep
+  stays in File, below them. Navigation bar buttons already chosen keep
   working (UI-020). Their file pickers open on the Downloads folder
   (where downloads and saved attachments land), not the system's
   recent files; Import prices uses the system picker too. Each
@@ -3083,6 +3145,8 @@ platform has one.
 
 - **UI-075** [1.0][S] **Menu and gear icons** (0.7.187). A ☰ opens a
   menu of actions; a gear opens settings directly; a + makes a new one.
+  Every account's gear opens Edit account; a loan's terms have their
+  own Loan details… button (0.7.188).
 
 - **UI-076** [1.0][S] **Tour** (0.7.187, #62). Help > Take a Tour shows
   ten steps, each a title, a sentence or two, and a link to its User's
@@ -3092,14 +3156,26 @@ platform has one.
   it is about (an outline, the rest dimmed) with the box beside it; the
   app behind cannot be used, and the tour changes no data. It goes to
   each screen itself; the register is the account list's first, ahead
-  of investment accounts. A step whose subject is not on the screen (an
-  empty book, the Accounts panel closed) says what would be there, in a
-  centered box. Back, Next, Skip; Esc skips. However it ends, the
+  of investment accounts. The account list step frames the Accounts
+  panel, or the Accounts bar while the panel is closed, and says how to
+  open and close it (0.7.188). A step whose subject is not on the
+  screen (an empty book) says what would be there, in a centered box.
+  The box and the outline have colors of their own in each theme
+  (0.7.188). Back, Next, Skip; Esc skips. However it ends, the
   screen, the history, and the open windows are as when it began; a
   guide link then opens the guide. Welcome lists which of these the
   book has no open account of, and offers to add them first, never
   requiring it: cash; checking; savings (or money market); credit card;
   investment (any type).
+
+- **UI-077** [1.0][S] **Check for a new version** (0.7.189, #129).
+  Help > Check for a New Version… asks GitHub for the project's latest
+  published release (drafts and prereleases are not) and says either
+  "You have the latest version" or "Version X is available", with a
+  button that opens the downloads page in the browser. Versions compare
+  by number (0.110 is newer than 0.95). No connection, or an answer that
+  cannot be read, gives a plain message. It downloads and installs
+  nothing, and never runs by itself.
 
 - **UI-080** [1.0][S] **Books** (0.5). A book is a database file and
   its key file side by side, `<name>.db` and `<name>.key`, in any
@@ -3438,7 +3514,7 @@ Decided 2026-10-12 (D-150 … D-180, Part V).
   - A file read from the inbox is kept in the import archive
     (encrypted, as MIG-170) and removed from the inbox.
   - The list is grouped by account, each group under its account's
-    name. A card download's entries (MIG-207) arrive with no
+    name. A bank or card download's entries (MIG-207) arrive with no
     category: marked ⚠ No category yet, not approved until one is
     chosen. The category box also takes a transfer as `[Account]`
     (a spending account, not the entry's own).
@@ -4154,7 +4230,8 @@ Modeling choices that affect other sections:
   tag, and security it created that nothing uses now, and marks the
   batch `rolled_back`. No schema change.
 - **Audit log** is append-only, enforced by triggers.
-- **Account type** is fixed at creation.
+- **Account type** is fixed at creation, except between Checking and
+  Savings (ACCT-010).
 
 ### 19. Numeric Precision and Rounding [R]
 
@@ -4388,7 +4465,10 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   (Stan, 2026-12-19). Exception: the File > Import and Export
   submenus (UI-015) go in before 1.0.0 (Stan, 2026-12-21).
   Exception: card downloads into review (MIG-207, #108) go in before
-  1.0.0 (Stan, 2026-12-21). Fixes to how
+  1.0.0 (Stan, 2026-12-21). Exception: checking and savings downloads
+  (MIG-207, #131), the full export (RPT-055), the version check
+  (UI-077) and completion in Find/Replace (REG-170) go in before 1.0.0
+  (Stan, 2026-12-24). Fixes to how
   releases are built and downloaded also go in at once (Stan,
   2026-11-04).
 - Database schema has its own version number; migrations run
@@ -4413,7 +4493,9 @@ dates = ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
   has both.
 - The release workflow builds the User's Guide (UI-048), PDF and
   JSON, so its cover shows the release's version; neither is
-  committed (#83).
+  committed (#83). It attaches the PDF to the release as
+  `kansha-guide.pdf` (0.7.188); astryx.tools serves its guide from the
+  latest published release.
 
 ---
 
@@ -4525,6 +4607,8 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.189 | 2026-12-24 | MIG-207, MIG-200 (#131): checking, savings, and money market OFX/QFX files import as card ones do: money in and out, income categories, check numbers matched and filled in, a transfer in two downloads entered once. MIG-207 (#107): Reconcile after a download starts with an empty date and balance, the download's shown below with Use this balance. New RPT-055 (#130): export all transactions to CSV. New UI-077 (#129): Help > Check for a New Version…; SECU-070 names it. REG-170 (#132): Payee and Category complete in Find/Replace. Migration 0035: `pending_entry.check_num`, `bank_account_id`. API: `check_new_version`, `transactions_export_csv` new; bank preview's `cards` is now `accounts`; `PendingList.income`, `Approved.joined`, `check_num` new. |
+| 0.7.188 | 2026-12-24 | ACCT-010: an existing account can be switched between Checking and Savings; other types stay fixed. UI-076: the tour points at the Accounts bar while the panel is closed, has colors of its own in each theme, and is reworded. UI-075: an account's ☰ menu is a gear that opens Edit account at once. INV-080: its Export CSV… moves to File > Export > Investment Transactions (CSV)…, with a choice of account. §21: the release carries the User's Guide PDF, which the website serves. No schema or API change. |
 | 0.7.187 | 2026-12-24 | New UI-075: ☰ opens a menu, a gear opens settings, + makes a new one. The budget window, account and Investments gears become ☰ (BUD-040, INV-080, POS-040), as does the ▾ on a month's Budget heading (BUD-070). BUD-070: Annual View months collapse with ◂ and open with ▸, or all with Collapse months and Expand months. INS-010, INS-030: ☰ on the insight tab shown, its items naming the insight; + makes a new insight. CARD-060, CARD-090: a card's gear opens its Customize; Delete card… moves into a spending card's. RPT-140, RPT-145, RPT-150: Tax Summary, Tax Schedule and Capital Gains start at Year to date, not Last year. SET-050, INV-085: Settings shows the backup and holdings file folders beside their labels. RPT-040: a report from the menu starts at the period last chosen for it. New UI-076 (#62): Help > Take a Tour, ten steps through the main areas. API: new `report_start`, `report_remember_period`. No schema change. |
 | 0.7.186 | 2026-12-24 | MIG-208: the Vanguard or Fidelity import window says which Vanguard download to use: QFX, or CSV when the dates include a Roth conversion. No schema or API change. |
 | 0.7.185 | 2026-12-24 | RPT-010: a graph axis that reaches a million is labeled in millions whatever its step; a fitted one (CARD-050) read $9500K. No schema or API change. |

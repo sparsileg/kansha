@@ -4,8 +4,8 @@
 An account is anywhere money is kept or owed: a checking account, a
 credit card, a brokerage account, a house. Add one with **New
 account** in **Tools > Accounts**. Its starting balance is the first
-transaction in its register. The type is chosen once and can't be
-changed later.
+transaction in its register. The type is chosen once; later,
+only Checking and Savings can be switched.
 :::
 
 ## Account Types
@@ -38,8 +38,11 @@ ordinary register (see [The Register](register.md)).
 The type decides which register an account has, how its columns are
 named, and how it's treated in reports and for taxes. Changing it
 later would change the meaning of every transaction already in it,
-so Kansha fixes it when the account is made. If you chose wrong, make
-a new account of the right type and move the transactions.
+so Kansha fixes it when the account is made. Checking and Savings work
+alike, so an account can be switched between those two: click
+**Edit…** beside it in **Tools > Accounts** and choose the other
+**Type**. For any other type chosen wrong, make a new account of the
+right type and move the transactions.
 :::
 
 ## Add an Account
@@ -146,8 +149,8 @@ the bottom. Click an account to open its register.
 ## Change, Close, or Delete
 
 To change an account's details, open **Tools > Accounts** and click
-**Edit…** beside it. From a register, ☰ (**Account options**)
-has **Edit account details…**.
+**Edit…** beside it. From a register, the gear at its top right
+(**Edit account details**) opens the same dialog.
 
 At the bottom of the account dialog:
 

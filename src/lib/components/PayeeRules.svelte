@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Tools > Payees: renaming rules for card download rows (#110). The
+  // Tools > Payees: renaming rules for bank and card download rows (#110). The
   // first rule, oldest first, whose text the bank's name contains (or
   // starts with), case ignored, gives the row's payee as it arrives for
   // review. Rows already waiting are not changed; the category stays
@@ -78,9 +78,9 @@
 </script>
 
 <section class="rules" aria-label="Payee rules">
-  <h3>Payee rules for card downloads</h3>
+  <h3>Payee rules for bank and card downloads</h3>
   <p class="note">
-    A card download's row gets the payee of the first rule that matches the bank's name, case ignored. The category
+    A download's row gets the payee of the first rule that matches the bank's name, case ignored. The category
     stays blank. Rows already in review are not changed.
   </p>
   {#if rules.length === 0}

@@ -1,4 +1,4 @@
-// Tools > Payees: the renaming rules for card download rows (#110).
+// Tools > Payees: the renaming rules for bank and card download rows (#110).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import type { Payee, PayeeRule, RuleMatch } from "../types/bindings";

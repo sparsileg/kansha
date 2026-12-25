@@ -1,8 +1,8 @@
 <script lang="ts">
   // File > Import > Bank or Card (OFX/QFX)… (MIG-207): choose or drop a
-  // card download, check which card account each statement goes to and
-  // what happens to each row: matched to an entry typed by hand, which
-  // becomes cleared (#107), or added to Review entries with no category
+  // checking, savings, money market, or card download, check which account each
+  // statement goes to and what happens to each row: matched to an entry
+  // typed by hand, which becomes cleared (#107), or added to Review entries with no category
   // yet. A row still waiting in Review entries from an earlier download
   // is not added again but may match now; a row approved, rejected, or
   // matched before is skipped; an entry in review that repeats such a row
@@ -28,10 +28,10 @@
     BankResult,
     BankRowPreview,
     BankStatementPreview,
-    CardAccount,
     ImportBatch,
     MatchEntry,
     ReconcileOffer,
+    StatementAccount,
   } from "../../types/bindings";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -39,8 +39,8 @@
   let options = $state<BankOptions>({ accounts: {}, rows: {} });
   let preview = $state<BankPreview | null>(null);
   let result = $state<BankResult | null>(null);
-  /** The card accounts of the preview imported, to name in the result. */
-  let cards = $state<CardAccount[]>([]);
+  /** The accounts of the preview imported, to name in the result. */
+  let accounts = $state<StatementAccount[]>([]);
   let batches = $state<ImportBatch[] | null>(null);
   let busy = $state<string | null>(null);
   let error = $state<string | null>(null);
@@ -51,9 +51,8 @@
     remembered: "Chosen before",
     number: "Account number ends the same",
     several: "Several end the same: choose one",
-    none: "No card account ends the same: choose one",
+    none: "No account ends the same: choose one",
     skipped: "Left out",
-    not_card: "A bank account: left out (card downloads only)",
   };
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -137,7 +136,7 @@
     });
   }
 
-  const describe = (t: MatchEntry) => `${displayDate(t.date)} ${t.payee || "(no payee)"} ${formatMoney(t.amount)}`;
+  const describe = (t: MatchEntry) => `${displayDate(t.date)} ${t.check_num ? `check ${t.check_num} ` : ""}${t.payee || "(no payee)"} ${formatMoney(t.amount)}`;
   // Rows to look at before importing: a match picked among several, or
   // a near match not taken. Choosing for the row clears the flag.
   const check = (r: BankRowPreview) =>
@@ -147,16 +146,16 @@
   async function run() {
     const r = await work("Importing…", () => call(commands.bankRun(options)));
     if (!r) return;
-    cards = preview?.cards ?? [];
+    accounts = preview?.accounts ?? [];
     result = r;
     preview = null;
     await entriesState.refreshCount();
   }
 
-  const cardName = (id: number) => cards.find((c) => c.id === id)?.name ?? "the card account";
+  const accountName = (id: number) => accounts.find((a) => a.id === id)?.name ?? "the account";
 
-  // Reconcile from the file (#107): its balance and date fill the
-  // start form; a session in progress is shown as it is.
+  // Reconcile from the file (#107): the start form shows its balance and
+  // date to take or leave; a session in progress is shown as it is.
   async function reconcile(o: ReconcileOffer) {
     reconcileState.offer = o;
     onclose();
@@ -196,7 +195,14 @@
   }
 </script>
 
-<Modal help="register/card-downloads" title={batches ? "All imports" : "Import a bank or card download"} fit onclose={cancel}>
+{#snippet experimental()}
+  <p class="bad">
+    <strong>⚠ Importing bank downloads is experimental.</strong> Checking, savings, and money market files are not very well tested yet. Check the
+    result against your bank's website; All imports… can roll an import back.
+  </p>
+{/snippet}
+
+<Modal help="register/bank-and-card-downloads" title={batches ? "All imports" : "Import a bank or card download"} fit onclose={cancel}>
   {#if batches}
     <AllImports {batches} busy={busy !== null} {rolledBack} onrollback={(b) => void rollBack(b)} onback={() => (batches = null)} />
   {:else if result}
@@ -209,20 +215,19 @@
       <p role="status">
         ✓ {formatCount(result.matched)} rows matched to entries you typed, now cleared; {formatCount(result.added)} rows added to Review entries{result.in_review
           ? `; ${formatCount(result.in_review)} already there, left as they were`
-          : ""}{result.updated ? `; ${formatCount(result.updated)} entries changed to the bank's amount` : ""}{result.skipped ? `; ${formatCount(result.skipped)} decided before, skipped` : ""}{result.removed ? `; ${formatCount(result.removed)} repeats removed from Review entries` : ""}.{#if result.added > 0}
-          Give each a category there, then approve it.{/if}
+          : ""}{result.updated ? `; ${formatCount(result.updated)} entries changed to the bank's amount` : ""}{result.skipped ? `; ${formatCount(result.skipped)} decided before, skipped` : ""}{result.removed ? `; ${formatCount(result.removed)} repeats removed from Review entries` : ""}.{#if result.added > 0}{" "}Give each a category there, then approve it.{/if}
       </p>
     {/if}
     {#each result.reconcile as o (o.account)}
       <p class="offer">
-        The download gives {cardName(o.account)}'s balance as {formatMoney(o.statement_balance)} on {displayDate(o.statement_date)}.
-        <button type="button" onclick={() => void reconcile(o)}>Reconcile {cardName(o.account)}…</button>
+        The download gives {accountName(o.account)}'s balance as {formatMoney(o.statement_balance)} on {displayDate(o.statement_date)}.
+        <button type="button" onclick={() => void reconcile(o)}>Reconcile {accountName(o.account)}…</button>
         {#if o.in_review > 0}
           <br /><small class="bad"
-            >⚠ {formatCount(o.in_review)} of its rows wait in Review entries: the difference cannot reach zero until you approve or reject them.</small
+            >⚠ {formatCount(o.in_review)} of its rows wait in Review entries: the difference may not reach zero until you approve or reject them.</small
           >
         {/if}
-        <br /><small>That is the balance when downloaded; a paper statement's differs if charges posted after its closing date.</small>
+        <br /><small>That is the balance on the day of the download. Reconcile asks for your statement's own date and balance.</small>
       </p>
     {/each}
     <div class="buttons">
@@ -232,11 +237,12 @@
     </div>
   {:else if !preview}
     <p>
-      Choose a download from your card's website (OFX or QFX). Each statement goes to the credit card account whose number ends in the same
-      digits. A row that matches an entry you typed (same amount, dates close enough: 10 days unless you change it) marks that entry cleared; the rest go to
+      Choose a download from your bank's or card's website (OFX or QFX). Each statement goes to the checking, savings, money market, or credit card account
+      whose number ends in the same digits. A row that matches an entry you typed (same amount, dates close enough: 10 days unless you change it) marks that entry cleared; the rest go to
       <strong>Review entries</strong> with no category, for you to fill in and approve. A row still in Review entries from an earlier download is not added twice, and may match now; a row
       approved, rejected, or matched before is skipped.
     </p>
+    {@render experimental()}
     <FileDrop label="Drop a bank or card download here" disabled={busy !== null} onchoose={() => void choose()} ondropfiles={(f) => void drop(f)} ondroppaths={(p) => void openPath(p[0])} />
     {#if busy}<p role="status">{busy}</p>{/if}
     <p class="row">
@@ -250,6 +256,7 @@
         ? `, ${formatCount(preview.repeats)} repeats to remove from Review entries`
         : ""}.
     </p>
+    {#if preview.statements.some((s) => !s.card)}{@render experimental()}{/if}
     {#if preview.statements.some((s) => s.lines.some(check))}
       <p class="bad">
         ⚠ {formatCount(preview.statements.reduce((n, s) => n + s.lines.filter(check).length, 0))} rows to check, shaded below: pick the
@@ -288,17 +295,13 @@
         {#each preview.statements as s (s.key)}
           <tr class:off={s.account === null}>
             <td>…{s.last4}</td>
-            <td>{s.acct_type.toLowerCase()}</td>
+            <td>{s.card ? "credit card" : s.acct_type.toLowerCase()}</td>
             <td>
-              {#if s.found === "not_card"}
-                <small>{FOUND[s.found]}</small>
-              {:else}
-                <select aria-label={`Import account ending ${s.last4} into`} value={s.account ?? ""} disabled={busy !== null} onchange={(e) => void setAccount(s, e.currentTarget.value)}>
-                  <option value="">{s.account === null && s.found !== "skipped" ? "Choose…" : "Leave out"}</option>
-                  {#each preview.cards as c (c.id)}<option value={c.id}>{c.name}{c.last4 ? ` (…${c.last4})` : ""}</option>{/each}
-                </select>
-                <br /><small class:bad={s.found === "several" || s.found === "none"}>{FOUND[s.found]}</small>
-              {/if}
+              <select aria-label={`Import account ending ${s.last4} into`} value={s.account ?? ""} disabled={busy !== null} onchange={(e) => void setAccount(s, e.currentTarget.value)}>
+                <option value="">{s.account === null && s.found !== "skipped" ? "Choose…" : "Leave out"}</option>
+                {#each preview.accounts.filter((a) => a.card === s.card) as a (a.id)}<option value={a.id}>{a.name}{a.last4 ? ` (…${a.last4})` : ""}</option>{/each}
+              </select>
+              <br /><small class:bad={s.found === "several" || s.found === "none"}>{FOUND[s.found]}</small>
             </td>
             <td>{range(s.first_date, s.last_date)}</td>
             <td class="num">{s.rows}</td>
@@ -322,7 +325,7 @@
             {#each open(s) as r (r.fitid)}
               <tr class:check={check(r)} class:review={!check(r) && r.fate === "review"}>
                 <td>{displayDate(r.date)}</td>
-                <td>{r.name}</td>
+                <td>{r.name}{#if r.check_num}<br /><small>Check {r.check_num}</small>{/if}</td>
                 <td class="num">{formatMoney(r.amount)}</td>
                 <td>
                   {#if r.deleted}
@@ -385,7 +388,7 @@
     {#each preview.statements.filter((s) => s.unmatched.length > 0) as s (s.key)}
       <h3>Not in the download: …{s.last4}</h3>
       <p class="note">
-        Entries in the card account dated {range(s.first_date, s.last_date)}, not cleared, that no bank row matches: not posted yet, or
+        Entries in the account dated {range(s.first_date, s.last_date)}, not cleared, that no bank row matches: not posted yet, or
         mistyped. Check them against the bank's site.
       </p>
       <div class="rows">
@@ -406,7 +409,7 @@
     {/if}
     <p class="note">
       A match marks the entry you typed cleared and changes nothing else, unless you chose to change it to the bank's amount. Rows for review arrive with no category; approving one makes it a
-      cleared transaction in the card's register.
+      cleared transaction in the account's register.
     </p>
     <div class="buttons">
       {#if busy}<span>{busy}</span>{/if}

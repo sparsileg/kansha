@@ -59,8 +59,9 @@ const OPENINGS = Object.entries(SOURCES).flatMap(([file, src]) =>
   [...src.matchAll(/<Modal\b[^>]*>/g)].map((m) => [file, m[0]] as const),
 );
 const DIALOG_SECTIONS = OPENINGS.flatMap(([file, tag]) => {
-  const help = /\bhelp="([^"]+)"/.exec(tag);
-  return help ? [[file, help[1]] as const] : [];
+  // help="…", or help={… ? "…" : "…"}.
+  const help = /\bhelp=("[^"]+"|\{[^}]+\})/.exec(tag);
+  return help ? [...help[1].matchAll(/"([^"]+)"/g)].map((m) => [file, m[1]] as const) : [];
 });
 const TOUR_SECTIONS = ["getting-started/take-the-tour", ...STEPS.map((s) => s.guide.section)];
 // Dialogs the guide has nothing to say about.
@@ -94,7 +95,7 @@ describe("dialog help (#86)", () => {
   });
 
   it("every dialog names its section, but those with nothing to say", () => {
-    const missing = OPENINGS.filter(([file, tag]) => !/\bhelp="/.test(tag) && !NO_HELP.includes(file)).map(([f]) => f);
+    const missing = OPENINGS.filter(([file, tag]) => !/\bhelp=["{]/.test(tag) && !NO_HELP.includes(file)).map(([f]) => f);
     expect(missing).toEqual([]);
   });
 

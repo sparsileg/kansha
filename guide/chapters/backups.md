@@ -119,6 +119,34 @@ A backup from a newer version of Kansha can't be opened by an older
 one. Install the newer Kansha first.
 :::
 
+## Take Your Data Out
+
+**File > Export > All Transactions (CSV)…** writes every transaction
+to one file that any spreadsheet opens, to keep, to look through, or
+to move to another program. Choose the dates (**All dates** to start
+with) and click **Export**. The file goes to your Downloads folder and
+never replaces an earlier one.
+
+Every account is in it, closed ones too. Each row has its date,
+account, payee, category, tags, memo and amount; an investment
+transaction also has its action, security, shares, price and
+commission.
+
+- A split has a row for each of its lines. The number in the
+  **Transaction** column is the same for all rows of one transaction.
+- A transfer has a row in each of its two accounts.
+- An account's amounts add up to its balance; an investment account's
+  add up to its cash.
+- A voided transaction is there at 0.00, with **Void** under
+  **Cleared**.
+- Notes attached to a transaction are not in the file.
+
+::: warning
+The file is not encrypted: anyone who has it can read it. Delete it
+when you no longer need it. It isn't a backup either; Kansha can't
+restore a book from it.
+:::
+
 ## Move to Another Computer
 
 1. On the old computer, choose **File > Back Up Now**.

@@ -1731,3 +1731,68 @@ fn migration_0034_keeps_each_download_rows_bank_date_and_amount() {
     )
     .unwrap();
 }
+
+#[test]
+fn migration_0035_gives_each_decided_download_row_its_account() {
+    let clock = clock();
+    let mut db = Db::open_in_memory_at(&clock, 34).unwrap();
+    let row = |n: i64, account: &str, status: &str, more: &str, values: &str| {
+        format!(
+            "INSERT INTO pending_entry (file_id, line_no, uid, txn_date, payee, amount,
+                     account_name, category_name, ofx_key, fitid, bank_date, bank_amount,
+                     status{more})
+                 VALUES (1, {n}, '1b4e28ba-2fa1-4d2a-9c3e-0f6a8b7c5d2{n}', '2026-01-02', 'Shop',
+                         100, '{account}', '', 'B|1', 'F{n}', '2026-01-02', -100, '{status}'{values});"
+        )
+    };
+    db.conn()
+        .execute_batch(&format!(
+            "INSERT INTO account (id, name, type, account_group, tax_treatment, created_at)
+                 VALUES (7, 'Card', 'credit_card', 'credit', 'taxable', '2026-01-01T00:00:00Z');
+             INSERT INTO import_batch (id, source_file, format, status, created_at, committed_at)
+                 VALUES (1, 'a.QFX', 'qfx', 'committed', '2026-01-01T00:00:00Z',
+                         '2026-01-01T00:00:00Z');
+             INSERT INTO entry_file (id, file_name, sha256, source, received_at, entry_count,
+                     import_batch_id)
+                 VALUES (1, 'a.QFX', printf('%064d', 0), 'ofx', '2026-01-01T00:00:00Z', 4, 1);
+             {}{}{}{}",
+            row(
+                1,
+                "card",
+                "approved",
+                ", decided_at",
+                ", '2026-01-03T00:00:00Z'"
+            ),
+            row(
+                2,
+                "Old name",
+                "approved",
+                ", decided_at, match_account_id, match_cleared",
+                ", '2026-01-03T00:00:00Z', 7, 'unmarked'"
+            ),
+            row(
+                3,
+                "Renamed",
+                "approved",
+                ", decided_at",
+                ", '2026-01-03T00:00:00Z'"
+            ),
+            row(4, "Card", "pending", "", ""),
+        ))
+        .unwrap();
+    assert_eq!(db.migrate(&clock).unwrap(), LATEST_VERSION);
+    let mut stmt = db
+        .conn()
+        .prepare("SELECT bank_account_id, check_num FROM pending_entry ORDER BY line_no")
+        .unwrap();
+    let got: Vec<(Option<i64>, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let e = String::new;
+    assert_eq!(
+        got,
+        [(Some(7), e()), (Some(7), e()), (None, e()), (None, e())]
+    );
+}

@@ -753,11 +753,20 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
             entries: 0,
             matched: 0,
         };
-        // A card download (MIG-207): the transactions approved from its
+        // A bank's or card's download (MIG-207): the transactions approved from its
         // entries, then the entries. A row matched to an entry typed by
         // hand (#107) leaves that entry, its cleared status put back.
-        for e in entries::of_batch(conn, batch)? {
+        let own = entries::of_batch(conn, batch)?;
+        // Transfers approved from one row of this import and joined by
+        // another (#131): the first one's to delete.
+        let approved: std::collections::HashSet<TxnId> = own
+            .iter()
+            .filter(|e| e.matched.is_none())
+            .filter_map(|e| e.txn_id)
+            .collect();
+        for e in own {
             match (e.txn_id, e.matched) {
+                (Some(id), Some(_)) if approved.contains(&id) => {}
                 (Some(id), Some((account, before))) => {
                     // Its amount changed to the bank's (#107): put back,
                     // unless changed again or reconciled since.
@@ -782,6 +791,20 @@ pub fn rollback(db: &mut Db, clock: &dyn Clock, batch: i64) -> Result<RollbackRe
                     out.matched += 1;
                 }
                 (Some(id), None) => {
+                    // The other account's download holds this transfer
+                    // too (#131): it stays, now that one's, and this
+                    // side is no longer cleared.
+                    let others = entries::matched_elsewhere(conn, id, batch)?;
+                    if let (Some(&first), Some(account)) = (others.first(), e.bank_account) {
+                        entries::take_over(tx, first)?;
+                        if ledger::get(conn, id)?
+                            .posting_for(account)
+                            .is_some_and(|p| p.cleared == Cleared::Cleared)
+                        {
+                            ledger_repo::set_cleared(tx, id, account, Cleared::Unmarked)?;
+                        }
+                        continue;
+                    }
                     ledger::delete(tx, id, true)
                         .map_err(|e| Error::Invalid(format!("transaction {}: {e}", id.0)))?;
                     out.transactions += 1;

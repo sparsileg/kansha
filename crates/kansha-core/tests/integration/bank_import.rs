@@ -1,4 +1,5 @@
-//! Card downloads into the review list (MIG-207, CLI-040): rows become
+//! Card downloads into the review list (MIG-207, CLI-040; a bank's are
+//! in `bank_statements`): rows become
 //! pending entries with no category, the card account found by its
 //! number's last digits or as chosen before, rows received before
 //! skipped, approval cleared and signed as CLI-040, and rollback taking
@@ -262,7 +263,7 @@ fn an_unmatched_card_is_chosen_once_and_remembered() {
         .unwrap();
     assert_eq!(p.statements[0].found, BankMatch::None);
     assert!(!p.ready);
-    assert_eq!(p.cards.len(), 2);
+    assert_eq!(p.accounts.iter().filter(|a| a.card).count(), 2);
     let err = import(&mut f, CREDITLINE, &BankOptions::default()).unwrap_err();
     assert!(matches!(err, Error::Invalid(_)), "{err}");
 
@@ -278,21 +279,6 @@ fn an_unmatched_card_is_chosen_once_and_remembered() {
         .unwrap();
     assert_eq!(p.statements[0].found, BankMatch::Remembered);
     assert_eq!(p.statements[0].account, Some(f.card));
-}
-
-#[test]
-fn a_bank_statement_is_left_out_for_now() {
-    let mut f = fx();
-    let checking = CREDITLINE.replace("CREDITLINE", "CHECKING");
-    let p = file(&checking)
-        .preview(f.book.conn(), &BankOptions::default())
-        .unwrap();
-    assert_eq!(p.statements[0].found, BankMatch::NotCard);
-    assert_eq!(p.new, 0);
-    assert_eq!(
-        import(&mut f, &checking, &BankOptions::default()).unwrap(),
-        0
-    );
 }
 
 #[test]
@@ -1365,6 +1351,7 @@ fn repeat_in_review(f: &mut Fx, sha: char, day: &str, amount: i64, name: &str) {
                     category_name: Some(String::new()),
                     memo: String::new(),
                     splits: Vec::new(),
+                    check_num: String::new(),
                     bank_row: Some(repo::BankRow {
                         key: "10898|290421826-5063".into(),
                         fitid: format!("again-{sha}"),

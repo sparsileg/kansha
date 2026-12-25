@@ -168,6 +168,17 @@ fn a_book_of_100000_transactions_over_12_accounts_stays_fast() {
     );
     assert!(csv.text.len() > inv_rows * 20);
 
+    // Every transaction of the book, every date (RPT-055).
+    let t = Instant::now();
+    let csv = kansha_core::export::transactions_csv(db.conn(), &all, today).unwrap();
+    check(
+        &format!("export all transactions, {} rows", csv.rows),
+        t.elapsed(),
+        5000,
+        &mut failures,
+    );
+    assert!(csv.rows > 100_000);
+
     // Reports (NFR-040).
     let custom = |from: &str, to: &str| DateRange {
         preset: DatePreset::Custom,

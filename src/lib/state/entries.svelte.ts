@@ -28,7 +28,7 @@ class EntriesState {
 
   /** Entries waiting, for File > Review Entries… (n). */
   count = $state(0);
-  list = $state<PendingList>({ entries: [], accounts: [], categories: [] });
+  list = $state<PendingList>({ entries: [], accounts: [], categories: [], income: [], money_market: [] });
   error = $state<string | null>(null);
   /** Inbox files already reported as refused, so focus does not repeat
    * the alert. */

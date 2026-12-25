@@ -58,6 +58,10 @@ export const MENUS: Menu[] = [
           { id: "file.export_names", label: "Names for Phones…" },
           // Written at once to the folder in Settings (INV-085).
           { id: "file.export_holdings", label: "Holdings" },
+          // One investment account's register (INV-080).
+          { id: "file.export_investment", label: "Investment Transactions (CSV)…" },
+          // The whole book (RPT-055).
+          { id: "file.export_all", label: "All Transactions (CSV)…" },
         ],
       },
       // The count of entries waiting is filled in (App.svelte).
@@ -161,7 +165,9 @@ export const MENUS: Menu[] = [
       { id: "help.guide_pdf", label: "User's Guide (PDF)" },
       // The short tour of the main areas (UI-076).
       { id: "help.tour", label: "Take a Tour" },
-      { id: "help.about", label: "About Kansha", divider: true },
+      // Goes online only when clicked (UI-077).
+      { id: "help.new_version", label: "Check for a New Version…", divider: true },
+      { id: "help.about", label: "About Kansha" },
     ],
   },
 ];
