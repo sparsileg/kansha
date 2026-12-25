@@ -98,6 +98,26 @@ jobs:
             src-tauri/help/kansha-guide.json
           if-no-files-found: error
 
+  # The guide by itself on the release, under a fixed name: astryx.tools
+  # serves releases/latest/download/kansha-guide.pdf.
+  attach-guide:
+    name: Guide on the release
+    needs: [prepare, guide]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide
+          path: help
+
+      - name: Upload the PDF
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s help/kansha-guide.pdf ]; then echo "::error::The guide is missing or empty"; exit 1; fi
+          gh release upload "$GITHUB_REF_NAME" help/kansha-guide.pdf -R "$GITHUB_REPOSITORY"
+
   build:
     name: Build (${{ matrix.os }})
     needs: [prepare, guide]
