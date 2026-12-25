@@ -110,9 +110,9 @@ Start from your question and go to the screen that answers it.
 ## Your Data Stays With You
 
 Everything you enter is stored on your own computer, in one file
-called a *book*. No account is needed, and nothing in your book is
-sent anywhere. Kansha connects to the internet for three things only,
-each one your choice:
+called a *book*. No account is needed, and your accounts, amounts, and
+transactions are never sent anywhere. Kansha connects to the internet
+for three things only, each one your choice:
 
 - **Prices**, if you turn on **Allow price download** in Settings. It
   sends the ticker symbols of the securities whose prices it fetches.
