@@ -12,6 +12,7 @@ use kansha_core::ledger::{
 use kansha_core::persistence::audit::{self, AuditAction, AuditEntity};
 use kansha_core::persistence::{categories, payees, tags};
 use kansha_core::reconcile::{self, StartInput};
+use kansha_core::settings::{self, DateFormat};
 use kansha_core::testkit::Book;
 use kansha_core::undo;
 use kansha_core::{Error, Money};
@@ -373,6 +374,112 @@ fn date_compares_as_a_date_or_as_shown() {
         cond(FindField::Date, FindComparison::Contains, "/10/"),
     );
     assert_eq!(txns(&r), vec![fx.t3, fx.t2, fx.t1]);
+}
+
+/// A book with one payment on each date, in order.
+fn dated(format: DateFormat, dates: &[&str]) -> (Book, Vec<TxnId>) {
+    let mut book = Book::new(date("2026-06-30")).unwrap();
+    let chk = book.account("Checking", AccountType::Checking).unwrap();
+    let fun = book.category("Fun", CategoryKind::Expense).unwrap();
+    let ids = dates
+        .iter()
+        .map(|d| {
+            book.entry(chk, date(d))
+                .payee("P")
+                .amount(m("-1.00"))
+                .category(fun)
+                .save()
+                .unwrap()
+                .id
+        })
+        .collect();
+    book.write(|tx| {
+        let mut s = settings::load(tx.conn())?;
+        s.date_format = format;
+        settings::save(tx, &s)
+    })
+    .unwrap();
+    (book, ids)
+}
+
+/// Which of `ids` a Date row finds, by position.
+fn dates_found(book: &Book, ids: &[TxnId], c: FindComparison, value: &str) -> Vec<usize> {
+    let found = txns(&find_one(book, cond(FindField::Date, c, value)));
+    (0..ids.len())
+        .filter(|i| found.contains(&ids[*i]))
+        .collect()
+}
+
+#[test]
+fn a_date_as_text_ignores_leading_zeros_and_compares_whole_numbers() {
+    use FindComparison::{Contains, EndsWith, Exactly, StartsWith};
+    let (book, ids) = dated(
+        DateFormat::Mdy,
+        &[
+            "2021-02-01", // 0
+            "2021-12-01", // 1
+            "2021-02-10", // 2
+            "2022-02-01", // 3
+            "2021-01-02", // 4
+            "2015-08-03", // 5
+            "2021-03-15", // 6
+        ],
+    );
+    let found = |c, v: &str| dates_found(&book, &ids, c, v);
+    for c in [Contains, StartsWith, EndsWith] {
+        for v in [
+            "2/1/2021",
+            "02/01/2021",
+            "2/01/2021",
+            "2-1-2021",
+            "2.1.21",
+            "2021-2-1",
+        ] {
+            assert_eq!(found(c, v), [0], "{c:?} {v}");
+        }
+        // Not a date in this format, or not whole.
+        for v in ["2//2021", "2/1/2021/3", "13/1/2021", "2/x"] {
+            assert!(found(c, v).is_empty(), "{c:?} {v}");
+        }
+    }
+    // Month and day, any year; "3/15" is not day 3 of 2015.
+    assert_eq!(found(Contains, "2/1"), [0, 3]);
+    assert_eq!(found(StartsWith, "02/01"), [0, 3]);
+    assert!(found(EndsWith, "2/1").is_empty());
+    assert_eq!(found(Contains, "3/15"), [6]);
+    // Day and year.
+    assert_eq!(found(EndsWith, "1/2021"), [0, 1]);
+    assert!(found(StartsWith, "1/2021").is_empty());
+    // A separator at an end: a number follows, or comes before.
+    assert_eq!(found(StartsWith, "2/"), [0, 2, 3]);
+    assert_eq!(found(Contains, "2/"), [0, 2, 3, 4]);
+    assert_eq!(found(EndsWith, "/2022"), [3]);
+    assert!(found(EndsWith, "2/").is_empty());
+    assert_eq!(found(Contains, "/").len(), ids.len());
+    // A number alone is text, as before.
+    assert_eq!(found(Contains, "2021"), [0, 1, 2, 4, 6]);
+    assert_eq!(found(StartsWith, "02"), [0, 2, 3]);
+    assert!(found(StartsWith, "2").is_empty());
+    // Compared as a date, as before.
+    assert_eq!(found(Exactly, "2021-02-01"), [0]);
+}
+
+#[test]
+fn a_date_as_text_follows_the_date_format() {
+    use FindComparison::{Contains, EndsWith, StartsWith};
+    let days = ["2021-02-01", "2021-01-02", "2021-12-01"];
+    let (book, ids) = dated(DateFormat::Dmy, &days);
+    for c in [Contains, StartsWith, EndsWith] {
+        assert_eq!(dates_found(&book, &ids, c, "2/1/2021"), [1], "{c:?}");
+    }
+    assert_eq!(dates_found(&book, &ids, StartsWith, "1/2"), [0]);
+    let (book, ids) = dated(DateFormat::Ymd, &days);
+    for c in [Contains, StartsWith, EndsWith] {
+        assert_eq!(dates_found(&book, &ids, c, "2021-2-1"), [0], "{c:?}");
+    }
+    assert_eq!(dates_found(&book, &ids, EndsWith, "2-1"), [0]);
+    assert_eq!(dates_found(&book, &ids, StartsWith, "2021-2"), [0]);
+    assert!(dates_found(&book, &ids, StartsWith, "2-1").is_empty());
 }
 
 #[test]

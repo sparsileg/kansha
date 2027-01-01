@@ -8,8 +8,9 @@
 //!
 //! Every comparison applies to every field. Amount and Date compare as
 //! numbers and dates for Exactly, Greater, and Less, and as the text the
-//! register shows for Contains, Starts with, and Ends with. A check
-//! number compares as a number when both sides are whole numbers. Any
+//! register shows for Contains, Starts with, and Ends with; a date typed
+//! with separators then compares number by number, so leading zeros do
+//! not matter (#179). A check number compares as a number when both sides are whole numbers. Any
 //! other field compares as text, ignoring case, alphabetically.
 
 use std::cmp::Ordering;
@@ -333,6 +334,8 @@ struct Prepared {
     text: String,
     amount: Option<Money>,
     date: Option<Date>,
+    /// A date to compare number by number.
+    date_parts: Option<DateParts>,
 }
 
 impl Prepared {
@@ -348,6 +351,7 @@ impl Prepared {
             text: value.to_lowercase(),
             amount: None,
             date: None,
+            date_parts: None,
         };
         match c.field {
             FindField::Amount => {
@@ -365,6 +369,7 @@ impl Prepared {
                         .map_err(|_| Error::Invalid(format!("Date: “{value}” is not a date")))?,
                 );
             }
+            FindField::Date => p.date_parts = DateParts::read(value),
             _ => {}
         }
         Ok(p)
@@ -379,7 +384,10 @@ impl Prepared {
             },
             FindField::Date => match self.date {
                 Some(v) => self.ordered(r.date.cmp(&v)),
-                None => self.text_match(&show_date(r.date, format)),
+                None => match &self.date_parts {
+                    Some(parts) => parts.matches(r.date, format, self.comparison),
+                    None => self.text_match(&show_date(r.date, format)),
+                },
             },
             FindField::CheckNum => {
                 match (r.check_num.trim().parse::<u64>(), self.text.parse::<u64>()) {
@@ -437,6 +445,64 @@ pub fn cleared_name(c: Cleared) -> &'static str {
         Cleared::Unmarked => "Unmarked",
         Cleared::Cleared => "Cleared",
         Cleared::Reconciled => "Reconciled",
+    }
+}
+
+/// A date, or part of one, typed with separators (REG-170, #179):
+/// "2/1/2021", "2/1", "2/", "/2021". `None` at an end: any number there.
+struct DateParts(Vec<Option<i32>>);
+
+impl DateParts {
+    /// `None` when `text` is not numbers between separators; it is then
+    /// compared as text.
+    fn read(text: &str) -> Option<DateParts> {
+        let typed: Vec<&str> = text.split(['/', '-', '.']).map(str::trim).collect();
+        let last = typed.len() - 1;
+        if !(1..=2).contains(&last) {
+            return None;
+        }
+        let mut parts = Vec::with_capacity(typed.len());
+        for (i, t) in typed.iter().enumerate() {
+            parts.push(match *t {
+                "" if i == 0 || i == last => None,
+                // A whole date's two-digit year is 20yy.
+                t if i == 2 && t.len() == 2 && typed[0].len() < 3 => {
+                    Some(2000 + t.parse::<u8>().ok().map(i32::from)?)
+                }
+                t => Some(t.parse::<u16>().ok().map(i32::from)?),
+            });
+        }
+        parts
+            .iter()
+            .any(Option::is_some)
+            .then_some(DateParts(parts))
+    }
+
+    fn matches(&self, d: Date, format: DateFormat, comparison: FindComparison) -> bool {
+        let typed = &self.0;
+        let (year, month, day) = (d.year(), d.month() as i32, d.day() as i32);
+        // A year typed first is year, month, day in every format, as in
+        // the other date fields.
+        let shown = match format {
+            _ if typed[0].is_some_and(|n| n > 999) => [year, month, day],
+            DateFormat::Mdy => [month, day, year],
+            DateFormat::Dmy => [day, month, year],
+            DateFormat::Ymd => [year, month, day],
+        };
+        let fits = |part: &[i32]| {
+            typed
+                .iter()
+                .zip(part)
+                .all(|(t, n)| t.is_none_or(|t| t == *n))
+        };
+        match comparison {
+            FindComparison::Contains => shown.windows(typed.len()).any(fits),
+            FindComparison::StartsWith => typed[0].is_some() && fits(&shown[..typed.len()]),
+            FindComparison::EndsWith => {
+                typed[typed.len() - 1].is_some() && fits(&shown[3 - typed.len()..])
+            }
+            _ => false,
+        }
     }
 }
 
