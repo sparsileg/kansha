@@ -53,6 +53,18 @@ fn unreadable() -> Error {
     Error::Invalid("GitHub's answer could not be read; try again later".into())
 }
 
+/// What to say when GitHub answers with the error `status`. 404 means it
+/// found no published release: there is none, or the project is private or
+/// has moved (#177).
+pub fn refused(status: u16) -> Error {
+    if status == 404 {
+        return Error::Invalid("No published version of Kansha was found on GitHub.".into());
+    }
+    Error::Invalid(format!(
+        "GitHub could not answer just now (error {status}). Try again later."
+    ))
+}
+
 /// Compare `current` with the release in GitHub's `reply`.
 pub fn check(reply: &str, current: &str) -> Result<VersionCheck> {
     let release: Release = serde_json::from_str(reply).map_err(|_| unreadable())?;
@@ -96,6 +108,23 @@ mod tests {
             assert_eq!(check(&reply, "0.111.0").unwrap().newer, None, "{flag}");
         }
         assert!(LATEST_URL.ends_with("/releases/latest"));
+    }
+
+    /// #177: 404 is GitHub's answer when nothing is published, not a
+    /// fault of GitHub's.
+    #[test]
+    fn nothing_published_is_told_apart_from_other_errors() {
+        let e = refused(404).to_string();
+        assert!(
+            e.contains("No published version of Kansha was found"),
+            "{e}"
+        );
+        assert!(!e.contains("could not answer"), "{e}");
+        for status in [403, 429, 503] {
+            let e = refused(status).to_string();
+            assert!(e.contains("could not answer just now"), "{e}");
+            assert!(e.contains(&status.to_string()), "{e}");
+        }
     }
 
     #[test]

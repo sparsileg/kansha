@@ -104,11 +104,7 @@ pub fn check_new_version(app: tauri::AppHandle) -> CmdResult<VersionCheck> {
             )
         })?;
         if r.status >= 400 {
-            return Err(Error::Invalid(format!(
-                "GitHub could not answer just now (error {}). Try again later.",
-                r.status
-            ))
-            .into());
+            return Err(update::refused(r.status).into());
         }
         Ok(update::check(
             &r.body,
