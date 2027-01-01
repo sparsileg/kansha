@@ -1,0 +1,77 @@
+/*
+  The User's Guide's text (UI-048): the Guide view and the help popup
+  (#86) show the same chapter HTML, styled alike.
+*/
+.guide-doc h1 {
+  font-size: var(--fs-title);
+}
+.guide-doc h2 {
+  font-size: var(--fs-heading);
+  margin-top: 1.6em;
+  border-bottom: 1px solid var(--line-soft);
+}
+.guide-doc h3 {
+  font-size: var(--fs-ui);
+  margin-top: 1.3em;
+}
+.guide-doc a {
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.guide-doc .callout {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  background: var(--row-alt);
+  padding: 0.2rem 0.9rem;
+  margin: 1rem 0;
+}
+.guide-doc .callout-title {
+  font-weight: 700;
+  margin-bottom: 0.2rem;
+}
+.guide-doc figure.shot {
+  margin: 1.2rem 0;
+}
+.guide-doc figure.shot img {
+  max-width: 100%;
+  max-height: 32rem;
+  border: 1px solid var(--line);
+}
+.guide-doc figcaption {
+  font-size: var(--fs-small);
+  opacity: 0.85;
+}
+.guide-doc figcaption p {
+  margin: 0.2rem 0;
+}
+.guide-doc table {
+  border-collapse: collapse;
+  margin: 0.8rem 0;
+}
+.guide-doc th,
+.guide-doc td {
+  border-bottom: 1px solid var(--line-soft);
+  padding: 0.25rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+.guide-doc th {
+  background: var(--head-bg);
+  color: var(--head-fg);
+}
+.guide-doc code,
+.guide-doc kbd {
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+  font-size: var(--fs-register);
+}
+.guide-doc mark {
+  background: var(--sel-bg);
+  color: var(--sel-fg);
+  outline: 1px solid var(--fg);
+}
+/* #90: the match stepped to now, apart from the other marks. */
+.guide-doc mark.now {
+  outline: 3px solid var(--focus-ring);
+  font-weight: 700;
+}

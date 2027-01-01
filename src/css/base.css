@@ -1,0 +1,299 @@
+/*
+  css/base.css
+  Global element styles, for every theme. Colors come from the theme
+  files (themes/*.css), which scope their variables with
+  [data-theme="…"] on <html>. The font (--font-ui) is a setting, put on
+  <html> by applyTheme; the default below shows until it runs. Layout
+  stays in each component's <style>.
+
+  One base font size: the Font size setting goes on <html> (1rem), so
+  text, padding, gaps, and column widths all scale with it. Components
+  size text only with the named sizes below, never px or em (print may
+  use pt). Borders (1px), scrollbars (12px), and the column gap (6px)
+  stay in px.
+
+  Element rules sit in :where(), which adds no specificity, so any
+  component rule wins over them.
+*/
+
+:root {
+    /* ── Font ───────────────────────────────────────────────────────── */
+    --font-ui: system-ui, "Noto Sans", "DejaVu Sans", sans-serif;
+
+    /* ── Named text sizes ───────────────────────────────────────────── */
+    /* Ratios measured from Quicken 2013 (cap heights: menu and filter
+       12, register rows 10, column headers 9, navigation 10 bold,
+       register totals 11 bold, account title 19). */
+    --fs-ui:       1rem;      /* menus, forms, body text */
+    --fs-register: 0.85rem;   /* register rows and filter bar, lists, notes */
+    --fs-header:   0.8rem;    /* column headers (normal weight) */
+    --fs-small:    0.75rem;   /* hints, badges, the Today label */
+    --fs-nav:      0.85rem;   /* navigation bar buttons (bold) */
+    --fs-total:    0.92rem;   /* register totals */
+    --fs-heading:  1.15rem;   /* dialog and panel headings */
+    --fs-title:    1.6rem;    /* account and view titles (bold) */
+    --fs-arrow:    1.3rem;    /* scroll arrows, about a capital letter high */
+
+    /* Button corners: just enough to take the square edge off; rem so
+       they scale with the text. */
+    --btn-radius: 0.4rem;
+
+    /* The least space between table columns, everywhere. */
+    --col-gap: 6px;
+
+    /* The account panel, and the Accounts header above it. */
+    --account-panel-w: 16rem;
+}
+
+/* ── Page ─────────────────────────────────────────────────────────── */
+/* The window itself never scrolls: the shell is pinned to it, and only
+   areas inside (views, lists, the account panel) scroll. */
+html,
+body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+}
+html {
+    color-scheme: var(--color-scheme);
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-ui);
+}
+body {
+    font-size: var(--fs-ui);
+}
+
+/* Controls take the page's font and the one base size. */
+:where(button, input, select, textarea) {
+    font: inherit;
+}
+
+/* Hint text in an empty field: the field's own text color, a little
+   softer, and still 4.5:1 on its background in every theme (NFR-080). */
+::placeholder {
+    color: color-mix(in srgb, currentColor 80%, transparent);
+    opacity: 1;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────── */
+:where(button) {
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    border: 1px solid var(--btn-border);
+    border-radius: var(--btn-radius);
+    padding: 0.15rem 0.6rem;
+}
+:where(button:hover:not(:disabled)) {
+    background: var(--btn-hover-bg);
+}
+:where(button:disabled) {
+    opacity: 0.55;
+}
+
+/* ── Scrollbars ───────────────────────────────────────────────────── */
+/* Classic scrollbars that take their own width. WebKitGTK otherwise
+   follows GTK's overlay scrollbars, which take no width and draw over
+   the rows' last column; the register measures this width to keep its
+   header, entry row, and footer in line with the rows. */
+*::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+}
+*::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+}
+*::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+    background: var(--scroll-thumb-hover);
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+*::-webkit-scrollbar-corner {
+    background: var(--scroll-track);
+}
+
+/* ── Tables ───────────────────────────────────────────────────────── */
+/* Cells split the column gap, half each side. A table that sets its
+   own, wider padding keeps it; grid-built tables (the register) use
+   `column-gap: var(--col-gap)`. */
+:where(th, td) {
+    padding-inline: calc(var(--col-gap) / 2);
+}
+
+/* ── Sheets ───────────────────────────────────────────────────────── */
+/* Content on the rows' surface (white in the light themes), set off
+   from the window by its edge and the window's padding around it: the
+   calendar, the Investments screen, the dashboard's cards. */
+.sheet {
+    background: var(--row-bg);
+    border: 1px solid var(--line);
+}
+/* A card: a sheet with rounded corners and a shaded title band (the
+   dashboard, Security Details). */
+.card {
+    border-radius: 6px;
+    overflow: hidden;
+}
+.card > header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    align-items: center;
+    background: var(--head-bg);
+    color: var(--head-fg);
+    border-bottom: 1px solid var(--line-soft);
+    padding: 0.35rem 0.8rem;
+}
+.card > header h2 {
+    flex: 1;
+    margin: 0;
+    font-size: var(--fs-ui);
+}
+.card > .body {
+    padding: 0.5rem 0.8rem 0.6rem;
+}
+
+/* A view's sheet: one outlined surface that fills the view. Convention: a
+   view's title sits in the shaded band at the top of its sheet (only the
+   Dashboard so far), and its content is inset from the sheet's border.
+     <section class="view-sheet">
+       <header class="view-title"><h1>Title</h1> …gear…</header>
+       <div class="view-body">…</div>
+     </section> */
+.view-sheet {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: var(--row-bg);
+    border: 1px solid var(--line);
+}
+.view-sheet > .view-title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: var(--head-bg);
+    color: var(--head-fg);
+    border-bottom: 1px solid var(--line-soft);
+    padding: 0.4rem 0.9rem;
+}
+.view-sheet > .view-title h1 {
+    flex: 1;
+    margin: 0;
+    font-size: var(--fs-title);
+}
+.view-sheet > .view-body {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+    padding: 0.75rem;
+}
+
+/* ── Focus & selection ────────────────────────────────────────────── */
+/* The field being typed in must be unmistakable (keyboard entry): its
+   background and text take the theme's focus colors. Buttons reached by
+   keyboard look the same. */
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+    /* Drawn inside the edge, so a neighbouring cell cannot cover it. */
+    outline: 3px solid var(--focus-ring);
+    outline-offset: -3px;
+    background: var(--focus-bg);
+    color: var(--focus-fg);
+    box-shadow: 0 0 0 4px var(--focus-glow);
+    position: relative;
+    z-index: 1;
+}
+/* ── Checkboxes ───────────────────────────────────────────────────── */
+/* Drawn here, not by the system: the native box is about 13px and does
+   not grow. About half again as big, in rem so it follows the base size; the
+   tick scales with it and sits in the middle. Checked uses the
+   selection pair, which every theme keeps far apart. Not in :where(),
+   so it wins over the focus colors above; the focus ring moves outside
+   the box, where it does not cover the tick. */
+input[type="checkbox"] {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    /* !important: dialogs size their inputs (width: auto or 100%,
+       min-width: 0), and a drawn box has no width of its own to fall
+       back on. */
+    flex: none !important;
+    width: 1.1rem !important;
+    min-width: 1.1rem !important;
+    max-width: 1.1rem !important;
+    height: 1.1rem !important;
+    margin: 0 0.15rem;
+    vertical-align: middle;
+    box-sizing: border-box;
+    background: var(--bg);
+    border: 2px solid var(--fg);
+    border-radius: 0.2rem;
+    cursor: pointer;
+}
+input[type="checkbox"]:checked {
+    background: var(--sel-bg);
+    border-color: var(--sel-bg);
+}
+input[type="checkbox"]:checked::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 32%;
+    height: 62%;
+    box-sizing: border-box;
+    border: solid var(--sel-fg);
+    border-width: 0 0.16rem 0.16rem 0;
+    /* Up a little: the tick's corner is its heavy end. */
+    transform: translate(-50%, -60%) rotate(45deg);
+}
+input[type="checkbox"]:focus {
+    outline-offset: 2px;
+    box-shadow: none;
+}
+input[type="checkbox"]:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+/* A dropdown's open list: the theme's plain colors, never the focus
+   colors its field has while open. */
+option,
+optgroup {
+    background: var(--opt-bg);
+    color: var(--opt-fg);
+}
+/* A focused field's contents, selected on focus: a stronger shade of
+   the focus background, same text color, so the field keeps its look. */
+input:focus::selection,
+textarea:focus::selection {
+    background: var(--focus-sel-bg);
+    color: var(--focus-fg);
+}
+/* Selected text elsewhere. */
+::selection {
+    background: var(--sel-bg);
+    color: var(--sel-fg);
+}
+
+/* ── Print ────────────────────────────────────────────────────────── */
+/* Printing (RPT-050): black on white, nothing clipped by the window. */
+@media print {
+    html,
+    body {
+        height: auto;
+        overflow: visible;
+        background: #fff;
+        color: #000;
+    }
+}

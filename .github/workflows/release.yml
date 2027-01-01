@@ -1,0 +1,236 @@
+# Builds the installers for a release (spec §21, issue #22).
+#
+# Makes a draft release vX.Y.Z with the Kubuntu .deb and the Windows
+# NSIS installer, which Stan publishes. Started by either:
+# - a commit on main with "[release]" in its message (Claude's cloud
+#   sessions cannot push tags): the tag is made last, once everything is
+#   built, so a failed build can be fixed and pushed again;
+# - a pushed vX.Y.Z tag.
+# Run by hand (workflow_dispatch), it builds both and keeps them as
+# workflow artifacts, with no release. "[deb only]" in the commit's
+# message skips Windows. No tests run here: /release runs them all
+# first. The User's Guide is built here first (#83).
+#
+# Third-party actions are pinned by commit; the tag is in the comment.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+
+# Only the jobs that write to the release or make the tag may write.
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Version check and draft release
+    permissions:
+      contents: write
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The tag output is empty for a run by hand: no release.
+      - name: Versions agree with each other and the tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pkg=$(jq -r .version package.json)
+          tauri=$(jq -r .version src-tauri/tauri.conf.json)
+          cargo=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n1)
+          echo "package.json $pkg, tauri.conf.json $tauri, Cargo.toml $cargo"
+          if [ "$pkg" != "$tauri" ] || [ "$pkg" != "$cargo" ]; then
+            echo "::error::Version files disagree"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$pkg" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not v$pkg"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != push ]; then exit 0; fi
+          if [ "$GITHUB_REF_TYPE" = branch ] &&
+             [ -n "$(git ls-remote --tags origin "refs/tags/v$pkg")" ]; then
+            echo "::error::v$pkg is already tagged; set a new version"
+            exit 1
+          fi
+          echo "tag=v$pkg" >> "$GITHUB_OUTPUT"
+
+      # One draft for both builds, made before they start, so the two
+      # jobs cannot each make their own.
+      - name: Draft release
+        id: release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # A draft left by a failed build of this version
+          if [ "$GITHUB_REF_TYPE" = branch ]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+              while read -r old; do
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$old"
+              done
+          fi
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            -f tag_name="$TAG" \
+            -f target_commitish="$GITHUB_SHA" \
+            -f name="Kansha $TAG" \
+            -f body="" \
+            -F draft=true \
+            --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  # The User's Guide, PDF and JSON (UI-048), built from guide/chapters
+  # once for both installers; not committed (#83). A failing build
+  # fails the release. Tool versions and checksums are pinned.
+  guide:
+    name: User's Guide
+    needs: prepare
+    runs-on: ubuntu-22.04
+    env:
+      PANDOC: "3.7.0.2"
+      PANDOC_SHA256: 8f8f67fdd540b6519326b0ac49d5c55c5d5d15e43920e80a086e02c8aff83268
+      TYPST: "0.15.1"
+      TYPST_SHA256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: pandoc and typst
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          gh release download "$PANDOC" -R jgm/pandoc -p "pandoc-$PANDOC-linux-amd64.tar.gz"
+          echo "$PANDOC_SHA256  pandoc-$PANDOC-linux-amd64.tar.gz" | sha256sum -c -
+          tar xzf "pandoc-$PANDOC-linux-amd64.tar.gz"
+          gh release download "v$TYPST" -R typst/typst -p typst-x86_64-unknown-linux-musl.tar.xz
+          echo "$TYPST_SHA256  typst-x86_64-unknown-linux-musl.tar.xz" | sha256sum -c -
+          tar xJf typst-x86_64-unknown-linux-musl.tar.xz
+          echo "$RUNNER_TEMP/tools/pandoc-$PANDOC/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/tools/typst-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+
+      - name: Build the guide
+        run: guide/build-guide.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guide
+          path: |
+            src-tauri/help/kansha-guide.pdf
+            src-tauri/help/kansha-guide.json
+          if-no-files-found: error
+
+  # The guide by itself on the release, under a fixed name: astryx.tools
+  # serves releases/latest/download/kansha-guide.pdf.
+  attach-guide:
+    name: Guide on the release
+    permissions:
+      contents: write
+    needs: [prepare, guide]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide
+          path: help
+
+      - name: Upload the PDF
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if [ ! -s help/kansha-guide.pdf ]; then echo "::error::The guide is missing or empty"; exit 1; fi
+          gh release upload "$TAG" help/kansha-guide.pdf -R "$GITHUB_REPOSITORY"
+
+  build:
+    name: Build (${{ matrix.os }})
+    permissions:
+      contents: write
+    needs: [prepare, guide]
+    strategy:
+      fail-fast: false
+      matrix:
+        # "[deb only]" in the tagged commit's message leaves Windows out.
+        include: >-
+          ${{ fromJSON(contains(github.event.head_commit.message, '[deb only]')
+          && '[{"os":"ubuntu-22.04","bundles":"deb"}]'
+          || '[{"os":"ubuntu-22.04","bundles":"deb"},{"os":"windows-latest","bundles":"nsis"}]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guide
+          path: src-tauri/help
+
+      # build.rs puts an empty stand-in where the in-app guide is missing;
+      # a release must not ship it. The PDF is not in the installers (#133).
+      - name: The guide is there
+        shell: bash
+        run: |
+          f=src-tauri/help/kansha-guide.json
+          if [ ! -s "$f" ]; then echo "::error::$f is missing or empty"; exit 1; fi
+
+      # ubuntu-22.04: older glibc than Kubuntu, so the .deb installs on
+      # current and older releases.
+      - name: Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev libxdo-dev
+
+      # The vendored OpenSSL builds with the runner's Perl; NASM lets it
+      # build its assembly, as on the Windows machine.
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        if: runner.os == 'Windows'
+
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          args: --bundles ${{ matrix.bundles }}
+          # Fixed names (Kansha_amd64.deb, Kansha_x64-setup.exe), so
+          # releases/latest/download/<name> on the downloads page
+          # always gets the newest release. The version is inside.
+          releaseAssetNamePattern: "[name]_[arch][setup][ext]"
+          uploadWorkflowArtifacts: ${{ needs.prepare.outputs.tag == '' }}
+
+  # Last, so the tag only ever names a commit that built.
+  tag:
+    name: Tag the release
+    permissions:
+      contents: write
+    needs: [prepare, attach-guide, build]
+    if: needs.prepare.outputs.tag != '' && github.ref_type == 'branch'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Make the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"

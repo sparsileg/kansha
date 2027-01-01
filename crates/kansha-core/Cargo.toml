@@ -1,0 +1,39 @@
+[package]
+name = "kansha-core"
+description = "Kansha accounting engine (no Tauri dependency)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+jiff.workspace = true
+rusqlite.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+specta = { workspace = true, optional = true }
+age = { version = "=0.13.0", features = ["armor"] }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }
+getrandom = "=0.4.4"
+flate2 = "=1.2.0"
+# SHA-256 of import files (MIG-170); already built for `age`.
+sha2 = "=0.11.3"
+# The Standard categories list (UI-085, P-06).
+toml.workspace = true
+
+[features]
+# Derive `specta::Type` on the types that cross IPC (D-120). Enabled by
+# src-tauri; the crate itself has no Tauri dependency.
+specta = ["dep:specta"]
+
+[dev-dependencies]
+# Report snapshots (TEST-090); review changes with `cargo insta review`.
+insta = "1"
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
