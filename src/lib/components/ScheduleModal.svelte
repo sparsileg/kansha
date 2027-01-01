@@ -15,6 +15,7 @@
     newScheduleDraft,
     type ScheduleDraft,
   } from "../schedule/form";
+  import { tabFills } from "../register/tabfills";
   import { confirmState } from "../state/confirm.svelte";
   import { dialogState } from "../state/dialogs.svelte";
   import { listsState } from "../state/lists.svelte";
@@ -45,6 +46,7 @@
 
   const editing = init.id !== null;
   const nextDue = init.id === null ? null : (scheduleState.row(init.id)?.due_date ?? null);
+  const payeeNames = () => listsState.payees.filter((p) => !p.hidden).map((p) => p.name);
   const payeeListId = `sched-payees-${Math.random().toString(36).slice(2)}`;
   /** One line: its memo is the transaction memo, as in the register. */
   const single = $derived(d.lines.length === 1);
@@ -164,7 +166,7 @@
       </label>
       <label>
         Payee
-        <input list={payeeListId} autocomplete="off" bind:value={d.payee} placeholder="Choose or type a new payee" />
+        <input list={payeeListId} autocomplete="off" bind:value={d.payee} use:tabFills={{ names: payeeNames, take: (n) => (d.payee = n) }} placeholder="Choose or type a new payee" />
         <datalist id={payeeListId}>
           {#each listsState.payees.filter((p) => !p.hidden) as p (p.id)}<option value={p.name}></option>{/each}
         </datalist>

@@ -89,8 +89,10 @@ emptied: type the first number yourself.
 
 **Payee.** As you type, Kansha offers the payees that start with what
 you've typed, in any case, and finishes the name, the rest selected:
-keep typing to replace it, or Tab to take it. Only the name is filled
-in. If the payee has a scheduled bill in this account, Kansha asks
+keep typing to replace it, or Tab to take it. For a new name that
+starts an old one, such as `Shell` when you have `Shell Oil`, press
+Delete to remove the rest: Tab then keeps what you typed. Only the
+name is filled in. If the payee has a scheduled bill in this account, Kansha asks
 about its next one, however far off: "Is this the scheduled payment
 to … due … for …?". **Yes** fills
 the transaction in from the schedule, the cursor on the amount, and
@@ -290,7 +292,10 @@ conditions and changes them all at once:
    Memo, Payee, or Tag), a comparison (Contains, Exactly, Starts
    with, Ends with, Greater, Less, and so on), and the value.
    Payee and Category list the names that match as you type. Choose
-   one, or leave part of a name for **Contains** to find.
+   one, or leave part of a name for **Contains** to find. With
+   **Exactly**, Tab fills in the only name left. Leading zeros in a
+   date don't matter: `2/1/2021` finds 02/01/2021, and with
+   **Contains**, `2/1` finds February 1 of any year.
 2. **Add row** for more conditions, joined by **And** or **Or**.
    **Show matches within splits** lists matching split lines.
 3. Tick the matches to change, or use **Select all**.
@@ -298,8 +303,8 @@ conditions and changes them all at once:
    click **Replace all**. The Replace field starts as Payee and
    changes to match whenever you change a Find field, so it's
    usually already right; changing it doesn't touch the Find rows. A
-   payee or category fills in as you type, as in the register; a new
-   name works too.
+   payee or category fills in as you type, as in the register, and Tab
+   takes the only payee, category, or tag left; a new name works too.
 
 ::: tip
 Kansha backs up the book before **Replace all**, and one Undo

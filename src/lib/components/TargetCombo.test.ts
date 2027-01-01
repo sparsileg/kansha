@@ -175,6 +175,31 @@ describe("TargetCombo: filling in a path level", () => {
     expect(listed()).toContain("+ Create new expense category “Car:B”");
   });
 
+  it("after a deletion Tab keeps a new name, and asks to create it (#178)", async () => {
+    const ask = vi.spyOn(confirmState, "ask").mockResolvedValue(false);
+    render(TargetCombo, { value: "", newKind: "expense" });
+    await type("Charit");
+    expect(box().value).toBe("Charity");
+    await type("Chari", "deleteContentForward");
+    await fireEvent.keyDown(box(), { key: "Tab" });
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('Create new expense category "Chari"?'));
+    // Typing more turns the filling in back on; an existing name is taken.
+    await type("Charit");
+    await fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("Charity");
+    await type("Car", "deleteContentBackward");
+    await fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("Car");
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a deletion Tab still takes the match where nothing can be created", async () => {
+    render(TargetCombo, { value: "" });
+    await type("Chari", "deleteContentBackward");
+    await fireEvent.keyDown(box(), { key: "Tab" });
+    expect(box().value).toBe("Charity");
+  });
+
   it("the top level fills in; the list still shows accounts typed for", async () => {
     render(TargetCombo, { value: "", newKind: "expense" });
     await type("Ch");

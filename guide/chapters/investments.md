@@ -191,7 +191,8 @@ Choose **Cash out** for money going to your bank account, or **Cash
 in** for money coming from it, and pick the account under **From or
 to**. With a checking or savings account there is a **Payee**, filled
 in with this account's **Institution** (see [Accounts](accounts.md)).
-Change it or clear it as you like. The bank account's register shows
+Change it or clear it as you like; when you type, Tab fills in the
+only payee left in the list. The bank account's register shows
 it too. To give an older transfer a payee, open it here and type one.
 
 ### Cash rollovers between investment accounts

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { completeSegment, matchTargets, type TargetOption } from "../../register/match";
+  import { completeSegment, matchTargets, onlyName, type TargetOption } from "../../register/match";
+  import { isDeleting } from "../../register/tabfills";
 
   /**
    * A name box for the review list's Edit row (CLI-040): type-ahead over
@@ -15,7 +16,9 @@
    * user moves to it, so text that names nothing stays as typed.
    * "find" never fills anything in: part of a name is a search. "replace"
    * fills in as the register does: the first name that starts with the
-   * text, or the category path level.
+   * text, or the category path level. In "replace", and in "find" with
+   * `tabFills`, Tab takes the only name listed (#178), unless the last
+   * change was a deletion.
    */
   let {
     value = $bindable(),
@@ -23,6 +26,7 @@
     label,
     paths = false,
     free,
+    tabFills = free === "replace",
     onenter,
   }: {
     value: string;
@@ -32,6 +36,8 @@
     paths?: boolean;
     /** Text need not be a name; see above. */
     free?: "find" | "replace";
+    /** With `free`: Tab takes the only name listed. */
+    tabFills?: boolean;
     /** Enter with no name highlighted. */
     onenter?: () => void;
   } = $props();
@@ -45,6 +51,8 @@
   let open = $state(false);
   /** The highlighted name; -1: none. */
   let active = $state(0);
+  /** The last change was a deletion: Tab keeps the text. */
+  let deleted = false;
   let input: HTMLInputElement;
   let pos = $state({ left: 0, top: 0, width: 0, up: false });
   const listId = `nc-${Math.random().toString(36).slice(2)}`;
@@ -76,8 +84,8 @@
     active = free ? -1 : 0;
     query = value;
     // Deleting removes a completion; it does not bring it back.
-    const deleting = (e as InputEvent).inputType?.startsWith("delete") ?? false;
-    const done = deleting ? null : completion();
+    deleted = isDeleting(e);
+    const done = deleted ? null : completion();
     if (done) {
       value = done.text;
       const at = matches.findIndex((m) => m.value === done.value);
@@ -117,6 +125,9 @@
       e.stopPropagation();
       open = false;
     } else if (e.key === "Tab" && open) {
+      const only =
+        active < 0 && tabFills && !deleted && !e.shiftKey ? onlyName(matches.map((m) => m.label), query) : null;
+      if (only !== null) value = only;
       choose(matches[active]);
     }
   }

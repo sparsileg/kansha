@@ -131,8 +131,9 @@ describe("Investment entry dialog (INV-030)", () => {
     expect(to.querySelector('optgroup[label="Accounts"]')).toBeNull();
     // The charity is the payee; its default category fills the category.
     const payee = screen.getByLabelText("Payee (charity)");
-    await fireEvent.input(payee, { target: { value: "Food Bank" } });
-    await fireEvent.change(payee);
+    // Tab fills in the only payee left, and its category with it (#178).
+    await fireEvent.input(payee, { target: { value: "food" } });
+    await fireEvent.keyDown(payee, { key: "Tab" });
     expect(to.value).toBe("c:7");
     await fireEvent.input(screen.getByLabelText("Amount"), { target: { value: "2,000" } });
     await fireEvent.click(screen.getByRole("button", { name: "Enter/Done" }));
@@ -399,5 +400,32 @@ describe("Investment entry dialog (INV-030)", () => {
     await waitFor(() => expect(total().value).toBe("2,004.95"));
     expect(price().classList.contains("calc")).toBe(false);
     expect(total().classList.contains("calc")).toBe(true);
+  });
+
+  it.each([
+    ["one left", "safew", "Safeway"],
+    ["several left", "she", "she"],
+    ["none left", "Corner Shop", "Corner Shop"],
+    ["an exact name beside a longer one", "shell", "Shell"],
+    ["an empty field", "", ""],
+  ])("Tab in Payee: %s (#178)", async (_, typed, want) => {
+    const chk = { id: 5, name: "Checking", status: "open", account_type: "checking", investment: null } as never;
+    const self = { id: 2, name: "Brokerage", status: "open", institution: "Safe", investment: { cash_mode: "internal" } } as never;
+    listsState.accounts = [self, chk] as never;
+    listsState.payees = ["Safeway", "Shell", "Shell Oil"].map((name, i) => ({ id: i + 1, name, hidden: false, default_category: null })) as never;
+    render(InvEntryModal, { account: self, txn: null, onclose: () => {} });
+    await fireEvent.change(screen.getByLabelText("Action"), { target: { value: "cash_out" } });
+    await fireEvent.change(screen.getByLabelText("From or to"), { target: { value: "a:5" } });
+    const payee = (await screen.findByLabelText("Payee")) as HTMLInputElement;
+    // The institution offered was not typed: Tab passes over it.
+    await waitFor(() => expect(payee.value).toBe("Safe"));
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe("Safe");
+    await fireEvent.input(payee, { target: { value: typed }, inputType: "insertText" });
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe(want);
+    await fireEvent.input(payee, { target: { value: "Safew" }, inputType: "deleteContentBackward" });
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe("Safew");
   });
 });

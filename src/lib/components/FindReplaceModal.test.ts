@@ -274,14 +274,73 @@ describe("Edit > Find/Replace (REG-170)", () => {
       await type("Replace with", "Kroma Foods");
       await fireEvent.keyDown(box("Replace with"), { key: "Tab" });
       expect(box("Replace with").value).toBe("Kroma Foods");
-      // Text inside a name lists it and is still a new name.
-      await type("Replace with", "flix");
-      expect(listed()).toEqual(["Netflix.com"]);
-      await fireEvent.keyDown(box("Replace with"), { key: "Tab" });
-      expect(box("Replace with").value).toBe("flix");
       await fireEvent.change(screen.getByLabelText("Replace field"), { target: { value: "category" } });
       await type("Replace with", "Food:G");
       expect(box("Replace with").value).toBe("Food:Groceries");
+    });
+
+    const tab = async (label: string, value: string, inputType = "insertText") => {
+      await fireEvent.input(box(label), { target: { value }, inputType });
+      await fireEvent.keyDown(box(label), { key: "Tab" });
+      return box(label).value;
+    };
+    const choose = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    it("Tab in Replace with takes the only payee or category listed (#178)", async () => {
+      listsState.payees = [
+        { id: 1, name: "Kroger", hidden: false },
+        { id: 2, name: "Netflix.com", hidden: false },
+        { id: 4, name: "Shell", hidden: false },
+        { id: 5, name: "Bob's Shell", hidden: false },
+      ] as never;
+      render(FindReplaceModal, { onclose: () => {} });
+      expect(await tab("Replace with", "flix")).toBe("Netflix.com");
+      expect(await tab("Replace with", "el")).toBe("el"); // both Shells
+      expect(await tab("Replace with", "SHELL")).toBe("Shell");
+      expect(await tab("Replace with", "Corner Shop")).toBe("Corner Shop");
+      expect(await tab("Replace with", "")).toBe("");
+      expect(await tab("Replace with", "flix", "deleteContentBackward")).toBe("flix");
+      await choose("Replace field", "category");
+      expect(await tab("Replace with", "groc")).toBe("Food:Groceries");
+      expect(await tab("Replace with", "oo")).toBe("oo"); // Food, Food:Groceries
+      expect(await tab("Replace with", "groc", "deleteContentBackward")).toBe("groc");
+    });
+
+    it("Tab in Replace with takes the only tag listed (#178)", async () => {
+      listsState.tags = ["Business", "Trip", "Trip 2026"].map((name, i) => ({ id: i + 1, name })) as never;
+      render(FindReplaceModal, { onclose: () => {} });
+      await choose("Replace field", "tag");
+      expect(await tab("Replace with", "bus")).toBe("Business");
+      expect(await tab("Replace with", "tri")).toBe("tri");
+      expect(await tab("Replace with", "trip")).toBe("Trip");
+      expect(await tab("Replace with", "New")).toBe("New");
+      expect(await tab("Replace with", "")).toBe("");
+      expect(await tab("Replace with", "bus", "deleteContentBackward")).toBe("bus");
+      // Other fields are not names.
+      await choose("Replace field", "memo");
+      expect(await tab("Replace with", "bus")).toBe("bus");
+    });
+
+    it("Tab in a Find row fills in only for Exactly (#178)", async () => {
+      listsState.tags = [{ id: 1, name: "Business" }] as never;
+      render(FindReplaceModal, { onclose: () => {} });
+      for (const [field, typed, full] of [
+        ["payee", "krog", "Kroger"],
+        ["category", "groc", "Food:Groceries"],
+        ["category", "sav", "[Savings]"],
+        ["tag", "bus", "Business"],
+      ]) {
+        await choose("Find field 1", field);
+        for (const c of ["contains", "starts_with", "ends_with", "greater"]) {
+          await choose("Comparison 1", c);
+          expect(await tab("Find value 1", typed)).toBe(typed);
+        }
+        await choose("Comparison 1", "exactly");
+        expect(await tab("Find value 1", typed)).toBe(full);
+      }
+      await choose("Find field 1", "payee");
+      expect(await tab("Find value 1", "netf")).toBe("netf"); // two left
     });
   });
 });

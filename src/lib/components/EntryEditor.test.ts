@@ -339,6 +339,19 @@ describe("Payee completion (PAY-020)", () => {
     expect(c.entryCreate).not.toHaveBeenCalled();
   });
 
+  it.each(["Tab", "Enter"])("%s keeps the text after a deletion, until more is typed (#178)", async (key) => {
+    render(EntryEditor, { account: 1 });
+    const payee = field("Payee");
+    const type = (value: string, inputType: string) => fireEvent.input(payee, { target: { value }, inputType });
+    await type("cost", "insertText");
+    await type("cos", "deleteContentBackward");
+    await fireEvent.keyDown(payee, { key });
+    expect(payee.value).toBe("cos");
+    await type("cost", "insertText");
+    await fireEvent.keyDown(payee, { key });
+    expect(payee.value).toBe("Costco");
+  });
+
   it("does nothing when nothing, or more than one payee, matches", async () => {
     listsState.payees = [
       ...listsState.payees,

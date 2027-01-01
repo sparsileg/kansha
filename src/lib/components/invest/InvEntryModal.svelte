@@ -11,6 +11,7 @@
   import { formatPrice, formatQuantity, parsePrice, parseQuantity } from "../../format/quantity";
   import { ACTIONS, LOT_METHODS, RETIREMENT_TO_DAF, TRUE_UP, buildInput, canConvert, canQcd, emptyForm, fieldsFor, formFromInput, isBank, type InvForm } from "../../invest/form";
   import { entryDrafts } from "../../register/entrydrafts";
+  import { tabFills } from "../../register/tabfills";
   import { confirmState } from "../../state/confirm.svelte";
   import { dialogState } from "../../state/dialogs.svelte";
   import { investState } from "../../state/invest.svelte";
@@ -127,6 +128,11 @@
     const p = payees.find((x) => x.name.toLowerCase() === name);
     const c = p?.default_category;
     if (!form.counterpart && c != null && categories.some((x) => x.id === c)) form.counterpart = `c:${c}`;
+  }
+
+  function takePayee(name: string) {
+    form.payee = name;
+    onPayeeChange();
   }
 
   // Editing: load the stored input once.
@@ -350,7 +356,7 @@
 {#snippet payeeField(label: string)}
   <label>
     {label}
-    <input bind:value={form.payee} list="inv-payees" autocomplete="off" oninput={() => (payeeTyped = true)} onchange={onPayeeChange} />
+    <input bind:value={form.payee} list="inv-payees" autocomplete="off" oninput={() => (payeeTyped = true)} onchange={onPayeeChange} use:tabFills={{ names: () => payees.map((p) => p.name), take: takePayee }} />
   </label>
   <datalist id="inv-payees">{#each payees as p (p.id)}<option value={p.name}></option>{/each}</datalist>
 {/snippet}

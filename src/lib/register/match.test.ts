@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { completeSegment, matchTargets, newCategoryPath, type TargetOption } from "./match";
+import { completeSegment, containing, matchTargets, newCategoryPath, onlyName, type TargetOption } from "./match";
 
 const opts: TargetOption[] = [
   { value: "split", label: "--Split--" },
@@ -100,4 +100,17 @@ describe("completeSegment", () => {
     expect(done("Car:BlueWagon:R")).toEqual({ text: "Car:BlueWagon:Repairs", value: "c:4" });
     expect(done("Car:Bl")).toEqual({ text: "Car:BlueWagon", value: "c:2" });
   });
+});
+
+describe("onlyName: what Tab fills in (#178)", () => {
+  const names = ["Safeway", "Shell", "Shell Oil", "Bob's Market"];
+  it.each([
+    ["one left", "safew", "Safeway"],
+    ["one left, from the middle", "market", "Bob's Market"],
+    ["several left", "s", null],
+    ["none left", "zzz", null],
+    ["an exact name beside a longer one", "SHELL", "Shell"],
+    ["an empty field", "", null],
+    ["only spaces", "  ", null],
+  ])("%s", (_, typed, want) => expect(onlyName(containing(names, typed), typed)).toBe(want));
 });

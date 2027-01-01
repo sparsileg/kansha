@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { call, commands } from "../../api";
+  import { onlyName } from "../../register/match";
+  import { isDeleting } from "../../register/tabfills";
   import { listsState } from "../../state/lists.svelte";
   import type { Payee } from "../../types/bindings";
 
@@ -15,8 +17,12 @@
   let suggestions = $state<Payee[]>([]);
   const listId = `payee-box-${Math.random().toString(36).slice(2)}`;
 
+  /** The text as last typed; null after a deletion, which Tab keeps (#178). */
+  let typedText: string | null = null;
+
   async function oninput(e: Event) {
     const typed = value;
+    typedText = isDeleting(e) ? null : typed;
     const text = typed.trim();
     const input = e.currentTarget as HTMLInputElement;
     // Deleting removes a completion; it does not bring it back.
@@ -53,14 +59,15 @@
   }
 
   /** Tab or Enter takes an exact match, else the only payee whose name
-   * starts with the text. */
+   * starts with the text, unless the last change was a deletion. */
   function onkeydown(e: KeyboardEvent) {
     if ((e.key !== "Tab" && e.key !== "Enter") || e.shiftKey) return;
     const t = value.trim().toLowerCase();
     if (!t) return;
-    const hits = listsState.payees.filter((p) => !p.hidden && p.name.toLowerCase().startsWith(t));
-    const p = exact() ?? (hits.length === 1 ? hits[0] : undefined);
-    if (p) value = p.name;
+    const names = listsState.payees.filter((p) => !p.hidden).map((p) => p.name);
+    const only = value === typedText ? onlyName(names.filter((n) => n.toLowerCase().startsWith(t)), t) : null;
+    const name = exact()?.name ?? only;
+    if (name) value = name;
   }
 </script>
 

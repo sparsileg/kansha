@@ -57,6 +57,7 @@ A short date is completed: `3/5` is March 5 of this year.
 |:---|:---|
 | ↑ ↓ | Move through the matches |
 | Enter, Tab | Take the match |
+| Delete, then Tab | Keep what you typed |
 | `:` | Go down a level in a category |
 | Escape | Close the list |
 

@@ -142,4 +142,24 @@ describe("ScheduleModal", () => {
     await fireEvent.input(amount, { target: { value: "-5-00" } });
     expect(amount.value).toBe("-5-00");
   });
+
+  it.each([
+    ["one left", "safew", "Safeway"],
+    ["several left", "she", "she"],
+    ["none left", "Corner Shop", "Corner Shop"],
+    ["an exact name beside a longer one", "shell", "Shell"],
+    ["an empty field", "", ""],
+  ])("Tab in Payee: %s (#178)", async (_, typed, want) => {
+    listsState.today = "2026-09-24";
+    listsState.payees = ["Safeway", "Shell", "Shell Oil"].map((name, i) => ({ id: i + 1, name, hidden: false, default_category: null })) as never;
+    render(ScheduleModal, { id: null, fields: null, start: "2026-10-01" });
+    const payee = screen.getByLabelText("Payee") as HTMLInputElement;
+    await fireEvent.input(payee, { target: { value: typed }, inputType: "insertText" });
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe(want);
+    // After a deletion the text stays.
+    await fireEvent.input(payee, { target: { value: "Safe" }, inputType: "deleteContentBackward" });
+    await fireEvent.keyDown(payee, { key: "Tab" });
+    expect(payee.value).toBe("Safe");
+  });
 });

@@ -30,11 +30,12 @@ The **Payment** shows as soon as the terms are in, principal and
 interest only. If your lender's figure differs, tick **Use the
 lender's payment figure** and type it.
 
-**Payment:** the next due date, the lender, the account payments come
-from, and the category for interest. Then add any **other lines**,
-such as escrow or insurance, each with a category and an amount, and
-any **extra principal** you pay each time. The screen shows the next
-payment's principal and interest and the total.
+**Payment:** the next due date, the lender (Tab fills in the only
+payee left in the list), the account payments come from, and the
+category for interest. Then add any **other lines**, such as escrow
+or insurance, each with a category and an amount, and any **extra
+principal** you pay each time. The screen shows the next payment's
+principal and interest and the total.
 
 Click **Save**.
 

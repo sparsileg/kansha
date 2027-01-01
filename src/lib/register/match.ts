@@ -40,6 +40,24 @@ export function matchTargets(
   return ranked.slice(0, limit).map((r) => r.o);
 }
 
+/** The names that contain `typed`, ignoring case: what the browser's own
+ * list shows for it. */
+export function containing(names: string[], typed: string): string[] {
+  const t = typed.trim().toLowerCase();
+  return t === "" ? [] : names.filter((n) => n.toLowerCase().includes(t));
+}
+
+/**
+ * The name Tab fills in (#178), from the names `listed` for the text
+ * `typed`: the one that is the text, ignoring case, else the only one
+ * left. Null when none or several are left, or nothing was typed.
+ */
+export function onlyName(listed: string[], typed: string): string | null {
+  const t = typed.trim().toLowerCase();
+  if (t === "") return null;
+  return listed.find((n) => n.toLowerCase() === t) ?? (listed.length === 1 ? listed[0] : null);
+}
+
 /**
  * The `Parent:Child` path to create when the typed text names no existing
  * category or account, or null when there is nothing to create: empty

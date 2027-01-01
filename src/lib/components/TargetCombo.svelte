@@ -3,6 +3,7 @@
   import { call, commands } from "../api";
   import { SPLIT, type TargetValue } from "../register/draft";
   import { completeSegment, matchTargets, newCategoryPath, type TargetOption } from "../register/match";
+  import { isDeleting } from "../register/tabfills";
   import { confirmState } from "../state/confirm.svelte";
   import { listsState } from "../state/lists.svelte";
   import type { AccountId } from "../types/bindings";
@@ -22,7 +23,8 @@
    * With `newKind` set, text that names no category or account can be
    * created (after a confirmation): "Fuel", or "Charity:Fast Offering"
    * for a subcategory. A new top-level category gets `newKind`; a new
-   * subcategory takes its parent's kind.
+   * subcategory takes its parent's kind. After a deletion the create row
+   * is the highlighted one, so Tab keeps the text typed (#178).
    */
   let {
     value = $bindable(),
@@ -126,7 +128,7 @@
     createError = null;
     query = text;
     // Deleting removes a completion; it does not bring it back.
-    const deleting = (e as InputEvent).inputType?.startsWith("delete") ?? false;
+    const deleting = isDeleting(e);
     const done = deleting ? null : completeSegment(options, text);
     if (done) {
       text = done.text;
@@ -135,6 +137,7 @@
       const from = query.length;
       void tick().then(() => input?.setSelectionRange(from, done.text.length));
     }
+    if (deleting && toCreate) active = matches.length;
     if (text.trim() === "") {
       // An emptied box clears the choice.
       if (value !== "") {

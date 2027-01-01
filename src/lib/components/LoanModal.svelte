@@ -14,6 +14,7 @@
     rateChanged,
     type LoanDraft,
   } from "../loan/form";
+  import { tabFills } from "../register/tabfills";
   import { confirmState } from "../state/confirm.svelte";
   import { dialogState } from "../state/dialogs.svelte";
   import { listsState } from "../state/lists.svelte";
@@ -36,6 +37,7 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let showTable = $state(false);
+  const payeeNames = () => listsState.payees.filter((p) => !p.hidden).map((p) => p.name);
   const payeeListId = `loan-payees-${Math.random().toString(36).slice(2)}`;
 
   const today = $derived(listsState.today);
@@ -169,7 +171,7 @@
       </label>
       <label>
         Lender
-        <input class="lender" list={payeeListId} autocomplete="off" bind:value={d.lender} placeholder="Choose or type a payee" />
+        <input class="lender" list={payeeListId} autocomplete="off" bind:value={d.lender} use:tabFills={{ names: payeeNames, take: (n) => (d.lender = n) }} placeholder="Choose or type a payee" />
         <datalist id={payeeListId}>
           {#each listsState.payees.filter((p) => !p.hidden) as p (p.id)}<option value={p.name}></option>{/each}
         </datalist>

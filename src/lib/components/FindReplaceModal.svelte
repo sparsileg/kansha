@@ -17,6 +17,7 @@
   } from "../findreplace/form";
   import { completeDate, displayDate } from "../format/date";
   import { formatMoney } from "../format/money";
+  import { tabFills } from "../register/tabfills";
   import { confirmState } from "../state/confirm.svelte";
   import { listsState } from "../state/lists.svelte";
   import { everythingChanged } from "../state/refresh";
@@ -54,6 +55,7 @@
   ];
   const CLR: Record<string, string> = { unmarked: "", cleared: "c", reconciled: "R" };
 
+  const tagNames = () => listsState.tags.map((t) => t.name);
   const listFor = (f: FindField) => (f === "tag" ? "fr-tags" : undefined);
 
   // Payee and Category complete as in the register (#132). Find also
@@ -199,6 +201,7 @@
           <NameCombo
             label="Find value {i + 1}"
             free="find"
+            tabFills={row.comparison === "exactly"}
             names={row.field === "category" ? findCategories : findPayees}
             bind:value={row.value}
             onenter={() => void find()}
@@ -209,6 +212,10 @@
             aria-label="Find value {i + 1}"
             list={listFor(row.field)}
             bind:value={row.value}
+            use:tabFills={{
+              names: () => (row.field === "tag" && row.comparison === "exactly" ? tagNames() : []),
+              take: (n) => (row.value = n),
+            }}
             onkeydown={onValueKey}
             onblur={() => (row.value = completeFindValue(row, listsState.today))}
           />
@@ -310,6 +317,7 @@
           aria-label="Replace with"
           list={listFor(replaceField)}
           bind:value={replaceWith}
+          use:tabFills={{ names: () => (replaceField === "tag" ? tagNames() : []), take: (n) => (replaceWith = n) }}
           onblur={() => replaceField === "date" && (replaceWith = completeDate(replaceWith, listsState.today))}
         />
       {/if}

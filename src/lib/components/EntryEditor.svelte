@@ -31,6 +31,7 @@
     type Draft,
   } from "../register/draft";
   import { type KeptDraft, entryDrafts } from "../register/entrydrafts";
+  import { isDeleting } from "../register/tabfills";
   import { bookSettings } from "../state/booksettings.svelte";
   import { confirmState } from "../state/confirm.svelte";
   import { dateFormatState } from "../state/dateformat.svelte";
@@ -349,8 +350,12 @@
   /** Deleting, not typing: no completion is offered (#76). */
   let completing = false;
 
+  /** Payee as last typed; null after a deletion, which Tab keeps (#178). */
+  let typedPayee: string | null = null;
+
   async function onPayeeInput(e: Event) {
     const typed = d.payee;
+    typedPayee = isDeleting(e) ? null : typed;
     const text = typed.trim();
     const input = e.currentTarget as HTMLInputElement;
     completing = (e as InputEvent).inputType?.startsWith("insert") ?? false;
@@ -388,12 +393,13 @@
   }
 
   /** The payee typed: an exact match (any case), else the only one whose
-   * name starts with the text (#76). Hidden payees are not offered. */
+   * name starts with the text (#76), unless the last change was a
+   * deletion (#178). Hidden payees are not offered. */
   function matchedPayee(): Payee | null {
     const exact = exactPayee();
     if (exact) return exact;
     const t = d.payee.trim().toLowerCase();
-    if (!t) return null;
+    if (!t || d.payee !== typedPayee) return null;
     const hits = listsState.payees.filter((p) => !p.hidden && p.name.toLowerCase().startsWith(t));
     return hits.length === 1 ? hits[0] : null;
   }

@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.235 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.236 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2027-01-01                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -443,7 +443,17 @@ splits into principal and interest and drive the payment reminder
   the user types (not after a deletion), the first one completes the
   text in its own spelling, the part not typed selected. Tab or Enter
   takes an exact match, in any case, or else the only payee the text
-  starts; the payee's spelling replaces what was typed. A payee fills
+  starts; the payee's spelling replaces what was typed.
+  *Tab rule* (0.7.236, #178), the same in every field that completes
+  names: when one name is left in the list for the text typed, or one
+  is exactly the text, ignoring case, Tab fills it in, in its own
+  spelling. With none or several left nothing more is filled in, an
+  empty field stays empty, and text not typed there (a stored name) is
+  left alone. When the last change was Backspace or Delete, Tab keeps
+  the text, so a new name can be the start of an old one; typing more
+  turns the rule back on. It covers the register, schedules (REC-010),
+  a loan's lender (LOAN-015), investment transactions (INV-300),
+  Review entries, and Find/Replace (REG-170). A payee fills
   in only its name. A payee with a scheduled transaction on this
   account (the schedule's next occurrence however far ahead, not only
   one in REC-130's list (0.7.133); not one that moves investment cash)
@@ -568,7 +578,9 @@ splits into principal and interest and drive the payment reminder
   child starting with B. Typing goes on over it, `:` keeps it and
   starts the next level, Backspace or Delete removes it. Top level
   too; accounts and split are not filled in. Register lines, split
-  lines, and the schedule form alike. Leaving the field takes a row of
+  lines, and the schedule form alike. Tab follows PAY-020's rule: after
+  Backspace or Delete, text that is no category highlights the create
+  row, so Tab asks to create it (0.7.236, #178). Leaving the field takes a row of
   the list only when something was typed or a row was moved to; an
   emptied field stays empty (0.7.199). With nothing typed the list
   shows every category and account (0.7.199).
@@ -703,11 +715,17 @@ splits into principal and interest and drive the payment reminder
     blank value leaves its row out. Payee and Category offer the names
     that match as text is typed (0.7.189, #132), hidden ones and
     accounts as `[Account]` too; the text is never filled in or
-    changed unless a name is chosen, so part of a name still works. Text ignores case; Greater and
+    changed unless a name is chosen, so part of a name still works. Only
+    with Exactly does Tab fill in the one name left, Tag too (PAY-020's
+    rule; 0.7.236, #178). Text ignores case; Greater and
     Less on text are alphabetical. Amount is signed (a payment is
     negative) and Date is a date for Exactly, Greater, and Less; for
     Contains, Starts with, and Ends with both are the text the
-    register shows. A check number compares as a number when both
+    register shows. A date typed there with separators (`/`, `-`, `.`)
+    compares number by number in the user's date format, so leading
+    zeros do not matter: 2/1/2021 finds 02/01/2021 and not 12/01/2021,
+    and 2/1 finds February 1 of any year. A whole date's two-digit year
+    is 20yy (0.7.236, #179). A check number compares as a number when both
     sides are whole numbers. Cleared status compares its name
     (Unmarked, Cleared, Reconciled). Tag matches when any one of a
     row's tags does; a row with none is blank.
@@ -732,7 +750,8 @@ splits into principal and interest and drive the payment reminder
     Unmarked or Cleared, never Reconciled. Memo on a split line row
     is the line's memo. A blank With clears Memo, Check #, or Payee.
     With completes a payee or category as the register does (0.7.189,
-    #132); a new name can still be typed.
+    #132); Tab fills in the only name left, a tag too (PAY-020's rule;
+    0.7.236, #178); a new name can still be typed.
   - Replace all asks once for the batch when the date changes or any
     checked transaction is reconciled (TXN-050). It takes a bulk
     backup first (BAK-020), saves every change in one write, one
@@ -4988,6 +5007,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.236 | 2027-01-01 | PAY-020, REG-030, REG-170, REC-010, LOAN-015, INV-300 (#178): one rule for Tab in every field that completes names: it fills in the only name left. New in a schedule's Payee, a loan's Lender, an investment transaction's Payee, and Find/Replace (Replace With, and a Find row compared Exactly); after Backspace or Delete, Tab keeps the text. REG-170 (#179): a Date row compared by Contains, Starts with, or Ends with ignores leading zeros and compares whole numbers. No schema or API change. |
 | 0.7.235 | 2027-01-01 | UI-077 (#177): when GitHub has no published release, Help > Check for a New Version… says so, not that GitHub could not answer. No schema or API change. |
 | 0.7.234 | 2027-01-01 | DR-03, §16.4: the first stable `specta` set: `specta` 2.0.0, `specta-typescript` 0.1.0 and `tauri-specta` 2.0.0, pinned exactly; the minimum Rust version is 1.100. The generated types are the same as before. No behavior, schema or API change. |
 | 0.7.233 | 2027-01-01 | Wording only: another example for shares and price at full precision (INV-080). No schema change. No API change. |

@@ -491,11 +491,16 @@ describe("ReviewEntries", () => {
       await type("walm", "deleteContentBackward");
       await new Promise((r) => setTimeout(r, 10));
       expect(payee.value).toBe("walm");
+      // Nor does Tab, until more is typed (#178).
+      await fireEvent.keyDown(payee, { key: "Tab" });
+      await tick();
+      expect(payee.value).toBe("walm");
       // Tab takes the only payee that starts so; not when two do.
+      await fireEvent.input(payee, { target: { value: "walma" } });
       await fireEvent.keyDown(payee, { key: "Tab" });
       await tick();
       expect(payee.value).toBe("Walmart");
-      await type("wal", "deleteContentBackward");
+      await fireEvent.input(payee, { target: { value: "wal" } });
       await fireEvent.keyDown(payee, { key: "Tab" });
       await tick();
       expect(payee.value).toBe("wal");

@@ -48,7 +48,8 @@ category, and the Scheduling section set to Monthly on a day.
 ### What it enters
 
 - **Account**: the account it's entered in.
-- **Payee** and **Memo**.
+- **Payee** and **Memo**. Tab fills in the payee when only one is left
+  in the list.
 - **Transaction type**: payment or deposit (charge or payment for a
   card, and so on).
 - **Amount and category**. The split button beside the category
