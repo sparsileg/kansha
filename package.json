@@ -22,7 +22,7 @@
     "@tauri-apps/cli": "^2",
     "@testing-library/svelte": "^5",
     "@tsconfig/svelte": "^5",
-    "jsdom": "^29",
+    "jsdom": "^31",
     "svelte": "^5",
     "svelte-check": "^4",
     "typescript": "^7",
