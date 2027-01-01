@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "kansha"
-version = "0.120.1"
+version = "0.121.0"
 dependencies = [
  "gtk",
  "kansha-core",
@@ -2429,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "kansha-core"
-version = "0.120.1"
+version = "0.121.0"
 dependencies = [
  "age",
  "flate2",
