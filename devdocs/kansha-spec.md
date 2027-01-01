@@ -2,7 +2,7 @@
 
 |                      |                                                                                                                                                                  |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Document version** | 0.7.233 (draft)                                                                                                                                                  |
+| **Document version** | 0.7.234 (draft)                                                                                                                                                  |
 | **Target release**   | Kansha 1.0.0                                                                                                                                                     |
 | **Last updated**     | 2027-01-01                                                                                                                                                       |
 | **Owner**            | Stan                                                                                                                                                             |
@@ -4079,7 +4079,8 @@ Rationale:
 **DR-03 — Rust→TypeScript type generation: `tauri-specta` (D-120,
 decided 2026-09-24).**  `tauri-specta` + `specta` +
 `specta-typescript`, pinned to exact versions that belong together:
-`2.0.0-rc.30`, `2.0.0-rc.29` and `0.0.16` (0.7.196; first `rc.25`).
+`2.0.0`, `2.0.0` and `0.1.0`, the first stable ones (0.7.234; before
+that release candidates, from `rc.25`).
 `tauri-specta`'s last version compatible with Tauri v1 pulls in a
 conflicting `gtk-sys`, so it cannot be used with Tauri v2 at all.
 Verified in Phase 0: a command registered through
@@ -4096,17 +4097,16 @@ matching `commands.appVersion()` wrapper in `src/lib/types/bindings.ts`
 - `ts-rs` (the alternative) only derives per-struct TypeScript types;
   it does not generate command wrappers, so `src/lib/api/` would still
   be hand-written and could still drift from the Rust signatures.
-- Risk accepted: both `tauri-specta` and `specta` are pre-1.0 (release
-  candidates) and their API has changed across `rc` versions before.
-  The versions are pinned exactly rather than with a caret range;
-  bumping them is a deliberate, tested change, not an automatic
-  `cargo update`.
-- Set in `specta_builder()` since `rc.29`, whose defaults changed:
-  commands return their error as a value (`ErrorHandlingMode::Result`),
-  and one TypeScript type stands for each Rust type in both directions
+- The versions are pinned exactly rather than with a caret range: they
+  must belong together, and a new one can change the generated types, as
+  release candidates did. Bumping them is a deliberate, tested change,
+  not an automatic `cargo update`.
+- Set in `specta_builder()`, because the defaults differ: commands
+  return their error as a value (`ErrorHandlingMode::Result`), and one
+  TypeScript type stands for each Rust type in both directions
   (`disable_serde_phases`).
 - An `Option` field is required in TypeScript (`x: T | null`), though
-  `specta` `rc.29` makes it optional by default: Kansha always sends the
+  `specta` 2.0 makes it optional by default: Kansha always sends the
   key, and one the frontend forgets must be a type error, not a silent
   `None`. Only `serde(default)` or `skip_serializing_if` makes a field
   optional. `src-tauri/src/bindings.rs` sees to it (0.7.196).
@@ -4167,14 +4167,13 @@ reaches the page (PRC-030).
 
 #### 16.4 Software held below its newest version
 
-Everything else is at its latest stable release (0.7.196). `just
-outdated` lists what has a newer one. The minimum Rust version is 1.95,
-which the `specta` set needs.
+Everything else is at its latest stable release (0.7.234). `just
+outdated` lists what has a newer one. The minimum Rust version is
+1.100, which the `specta` set needs.
 
 | Held | Newest | Reason |
 |---|---|---|
 | `windows-core` 0.62.2 | 0.101.0 | Must be the version `webview2-com` 0.39.1 and `wry` use |
-| `specta` rc.29, `specta-typescript` 0.0.16, `tauri-specta` rc.30 | 2.0.0, 0.1.0, 2.0.0 | Released 2026-12-31, need Rust 1.100; for the next release |
 | `jsdom` 29 (tests only) | 31.3.0 | 30 and later need Node 22.22.2 (#136) |
 | X25519 keys in `age` 0.13 | | Kept, though `age` marks them deprecated: the key file and every backup made so far use them |
 
@@ -4988,6 +4987,7 @@ created, decisions made, known gaps.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.7.234 | 2027-01-01 | DR-03, §16.4: the first stable `specta` set: `specta` 2.0.0, `specta-typescript` 0.1.0 and `tauri-specta` 2.0.0, pinned exactly; the minimum Rust version is 1.100. The generated types are the same as before. No behavior, schema or API change. |
 | 0.7.233 | 2027-01-01 | Wording only: another example for shares and price at full precision (INV-080). No schema change. No API change. |
 | 0.7.232 | 2027-01-01 | Wording only, outside this file: CONVENTIONS (colors), tax-module-spec 0.6, phase notes. No schema change. No API change. |
 | 0.7.231 | 2027-01-01 | Wording only: invented names in the category examples (TXN, CARD sections). CONVENTIONS: commit blocks are for SourceGit, not GitKraken. No schema change. No API change. |

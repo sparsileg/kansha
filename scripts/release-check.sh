@@ -122,14 +122,14 @@ fi
 
 # 9. Builds on the minimum supported Rust version.
 step "MSRV"
-if rustup toolchain list | grep -q '^1\.95\.0'; then
-    if cargo +1.95.0 check --workspace >"$log/msrv.txt" 2>&1; then
-        pass "builds with Rust 1.95"
+if rustup toolchain list | grep -q '^1\.100\.0'; then
+    if cargo +1.100.0 check --workspace >"$log/msrv.txt" 2>&1; then
+        pass "builds with Rust 1.100"
     else
-        fail "cargo +1.95.0 check (see $log/msrv.txt)"
+        fail "cargo +1.100.0 check (see $log/msrv.txt)"
     fi
 else
-    note "MSRV not checked: run once: rustup toolchain install 1.95.0"
+    note "MSRV not checked: run once: rustup toolchain install 1.100.0"
 fi
 
 # 10. No library in the app has a published vulnerability. Warnings

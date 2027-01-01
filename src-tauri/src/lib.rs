@@ -4,9 +4,8 @@
 //!
 //! Commands are registered through [`tauri_specta`], which also generates
 //! the TypeScript bindings consumed by `src/lib/api/` (D-120: pinned to
-//! `tauri-specta` rc.30 and `specta` rc.29 (spec DR-03); both are release
-//! candidates, so a version bump should be treated as a breaking change
-//! and re-verified).
+//! `tauri-specta` 2.0.0 and `specta` 2.0.0 (spec DR-03); a version bump
+//! can change the generated types, so re-verify them).
 
 use std::path::PathBuf;
 

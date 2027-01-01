@@ -169,14 +169,14 @@ if (Run "$log/perf.txt" -Show just perf) {
 
 # 9. Builds on the minimum supported Rust version.
 Step 'MSRV'
-if (Lines rustup toolchain list | Where-Object { $_ -match '^1\.95\.0' }) {
-    if (Run "$log/msrv.txt" cargo +1.95.0 check --workspace) {
-        Pass 'builds with Rust 1.95'
+if (Lines rustup toolchain list | Where-Object { $_ -match '^1\.100\.0' }) {
+    if (Run "$log/msrv.txt" cargo +1.100.0 check --workspace) {
+        Pass 'builds with Rust 1.100'
     } else {
-        Fail "cargo +1.95.0 check (see $log/msrv.txt)"
+        Fail "cargo +1.100.0 check (see $log/msrv.txt)"
     }
 } else {
-    Note 'MSRV not checked: run once: rustup toolchain install 1.95.0'
+    Note 'MSRV not checked: run once: rustup toolchain install 1.100.0'
 }
 
 # 10. No library in the app has a published vulnerability. Warnings

@@ -3,7 +3,7 @@
 Kansha: local, single-user, cross-platform personal finance app replacing
 Quicken 2013. Kubuntu primary; Windows later; macOS not precluded.
 Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
-(`bundled-sqlcipher-vendored-openssl`). MSRV 1.95.
+(`bundled-sqlcipher-vendored-openssl`). MSRV 1.100.
 
 ## Read first
 
@@ -67,7 +67,7 @@ Tauri v2 + Rust core + Svelte 5 (Vite, not SvelteKit). SQLite via rusqlite
   handed over to try, whichever comes first. Never edit it; add a new
   one. Tables STRICT.
 - No `unsafe` (sole exception: Windows PDF module, CONVENTIONS §3); no `unwrap`/`expect` outside tests except documented
-  invariants. Let-chains allowed (MSRV 1.95).
+  invariants. Let-chains allowed (MSRV 1.100).
 - Scenario TOML: amounts as strings; inline tables on one line only.
 - Every engine bug fix adds a test that fails first.
 - Do not bump specta or other pinned deps without asking.

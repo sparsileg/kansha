@@ -67,7 +67,7 @@ picks the right one.
    | snapshots | No pending report snapshots (TEST-090) | `just snap-review` |
    | migrations | No released migration was edited | Undo the edit; add a new migration instead |
    | trace | Every uncited requirement is one §23 lists as not built (TEST-070) | Add a test, or list it in §23 |
-   | MSRV | The workspace builds with Rust 1.95 | Replace the newer language feature |
+   | MSRV | The workspace builds with Rust 1.100 | Replace the newer language feature |
    | perf | The large-book timings are within limits (NFR-040, NFR-050) | Known issue in the release notes, or fix |
    | vulnerabilities | No library in the app has a published vulnerability (`cargo audit`, `npm audit --omit=dev`) | Update that library, rerun; it blocks the release |
 
@@ -85,7 +85,7 @@ picks the right one.
    - **MSRV not checked**: install the toolchain once, then rerun:
 
      ```sh
-     rustup toolchain install 1.95.0
+     rustup toolchain install 1.100.0
      ```
 
    - **cargo audit warnings**: libraries no longer maintained or

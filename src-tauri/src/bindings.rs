@@ -1,6 +1,6 @@
 //! Writes `src/lib/types/bindings.ts` (DR-03).
 //!
-//! Since `specta` rc.29 an `Option` field is also optional in TypeScript
+//! In `specta` 2.0 an `Option` field is also optional in TypeScript
 //! (`x?: T | null`), because serde accepts a missing one. Kansha always
 //! sends the key, and a key the frontend forgets must be a type error, not
 //! a silent `None`. So a field may be left out only when Rust says so, with

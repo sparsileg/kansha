@@ -5,7 +5,7 @@ members = ["crates/kansha-core", "src-tauri"]
 [workspace.package]
 version = "0.121.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
@@ -26,7 +26,7 @@ rust_decimal = { version = "1", features = ["maths"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "cache", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 # Optional in kansha-core (feature `specta`); pinned exactly (D-120, DR-03).
-specta = { version = "=2.0.0-rc.29", features = ["derive", "std"] }
+specta = { version = "=2.0.0", features = ["derive", "std"] }
 serde_json = { version = "1", features = ["raw_value"] }
 tempfile = "3"
 thiserror = "2"
